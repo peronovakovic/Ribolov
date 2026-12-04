@@ -87,7 +87,7 @@ Liveness je na `/actuator/health/liveness`, readiness na `/actuator/health/readi
 
 ## Prvi administrator i MFA
 
-Prvo pokreni backend da Flyway primijeni V001–V005. U Keycloaku kreiraj ili odaberi namjenski korisnički nalog unutar realma `ribolov`; provjeri identitet osobe i kopiraj njegov **ID** iz korisničkog pregleda (OIDC `sub`). Keycloak administratorski nalog ne dobija poslovna prava u aplikaciji.
+Prvo pokreni backend da Flyway primijeni V001–V006. U Keycloaku kreiraj ili odaberi namjenski korisnički nalog unutar realma `ribolov`; provjeri identitet osobe i kopiraj njegov **ID** iz korisničkog pregleda (OIDC `sub`). Keycloak administratorski nalog ne dobija poslovna prava u aplikaciji.
 
 Razvojni realm definiše `ribolov-browser` s lozinkom i obaveznim OTP za nivo 2. Web klijent zahtijeva `acr=2`, a backend za svaki upis traži prijavu staru najviše pet minuta. Korisniku postavi potrebnu radnju **Configure OTP**, dovrši podešavanje autentikatorske aplikacije pri prijavi i provjeri ID token preko kontrolisane razvojne dijagnostike, bez spremanja tokena u log: `acr` mora biti `2`, a `auth_time` vrijeme prijave.
 
@@ -106,7 +106,7 @@ Issuer mora tačno odgovarati konfigurisanom OIDC issuer-u. Skripta je montirana
 
 Bootstrap u jednoj transakciji povezuje lokalnog korisnika, dodjeljuje `SYSTEM_ADMIN` i zapisuje audit. Odbija ponovno pokretanje ako postoji bilo koja sistemska dodjela. Nema automatskog privilegovanja prvog prijavljenog korisnika ni HTTP rute za dodjelu sistemske uloge.
 
-Nakon prijave SYS može napraviti Ministarstvo → Savez → udruženje i poslati pozive administratorima/analitičarima. ADM poziva operatera ili ribočuvara svog udruženja. Nalog i uloga povezuju se tek prihvatanjem uz potvrđenu e-poštu i MFA. SYS zatim u kartici „Područja” evidentira područje i nadležnost udruženja, a ADM u kartici „Ovlaštenja ribočuvara” dodjeljuje to područje svom ribočuvaru. Mailpit poruke su na http://localhost:8025. Podesi nove lokalne parametre i postojeći Keycloak realm prema [uputama za pozive](Pozivi_i_prijava.md).
+Nakon prijave SYS može napraviti Ministarstvo → Savez → udruženje i poslati pozive administratorima/analitičarima. ADM poziva operatera ili ribočuvara svog udruženja. Nalog i uloga povezuju se tek prihvatanjem uz potvrđenu e-poštu i MFA. SYS zatim u kartici „Područja” evidentira područje i nadležnost udruženja, a ADM u kartici „Ovlaštenja ribočuvara” dodjeljuje to područje svom ribočuvaru. ADM i operater u kartici „Osobe” evidentiraju osobe i potvrđuju njihov identitet. Mailpit poruke su na http://localhost:8025. Podesi nove lokalne parametre i postojeći Keycloak realm prema [uputama za pozive](Pozivi_i_prijava.md).
 
 ## Automatske provjere
 
@@ -121,7 +121,7 @@ Pop-Location
 
 Backend testovi provjeravaju svih 12 modula, zabranu nepredviđenih zavisnosti, sesijske/mobilne rute, CSRF i audience tokena. Za ove testove nije potreban Keycloak ili PostgreSQL; koriste testne identitete i H2 uz isključene migracije. H2 nije zamjena za provjeru PostgreSQL migracija.
 
-Browser scenarij koristi kontrolisane API odgovore: provjerava izbor konteksta, kreiranje organizacije, područja i nadležnost, ovlaštenja ribočuvara, dodjelu i opoziv, CSRF, konflikt verzije, istek MFA i širinu mobilnog prikaza. Ne potvrđuje stvarnu OIDC integraciju. Po potrebi se putanja već instaliranog Chromium/Chrome preglednika zadaje kroz PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.
+Browser scenarij koristi kontrolisane API odgovore: provjerava izbor konteksta, kreiranje organizacije, područja i nadležnost, ovlaštenja ribočuvara, evidenciju osoba, dodjelu i opoziv, CSRF, konflikt verzije, istek MFA i širinu mobilnog prikaza. Ne potvrđuje stvarnu OIDC integraciju. Po potrebi se putanja već instaliranog Chromium/Chrome preglednika zadaje kroz PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.
 
 Web build uključuje TypeScript provjeru. Web CI trenutno koristi Windows runner, kao i početna lokalna provjera. Prije uvođenja drugih build platformi treba provjeriti da lockfile obuhvata njihove opcionalne native pakete za Vite/Rolldown; početni lockfile pripremljen je iz dostupnih Windows zavisnosti.
 
@@ -137,7 +137,7 @@ $env:IT_DATABASE_USERNAME = 'ribolov_app'
 mvn -Ppostgres-it verify
 ```
 
-Test primjenjuje stvarne migracije. Zato koristiti razvojnu/testnu bazu, ne produkcijsku. Provjerava šeme, ponovljeno izvršenje, runtime prava, JPA mapiranje, strane ključeve, preklapanja perioda, RLS i dozvoljene administrativne upise, zabranu tuđeg opsega, teritorijalna ovlaštenja ribočuvara, nepromjenjive kolone i audit, svježi MFA kontekst te rollback poslovne promjene kada audit nije ispravan. Privremene probne tabele se rollback-uju.
+Test primjenjuje stvarne migracije. Zato koristiti razvojnu/testnu bazu, ne produkcijsku. Provjerava šeme, ponovljeno izvršenje, runtime prava, JPA mapiranje, strane ključeve, preklapanja perioda, RLS i dozvoljene administrativne upise, zabranu tuđeg opsega, teritorijalna ovlaštenja ribočuvara, evidenciju osoba, nepromjenjive kolone i audit, svježi MFA kontekst te rollback poslovne promjene kada audit nije ispravan. Privremene probne tabele se rollback-uju.
 
 GitHub Actions podiže zaseban PostGIS servis i pokreće ovaj profil. Lokalni obični `mvn verify` ne pokreće `*IT` testove.
 

@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { loadAccessContexts, roleNames } from '../../shared/api/access'
-import type { AccessContext } from '../../shared/api/access'
+import type { AccessContext, Role } from '../../shared/api/access'
 import AdminConsole from './AdminConsole.vue'
 const contexts = ref<AccessContext[]>([])
 const selectedId = ref('')
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
-const administrative = computed(() => contexts.value.filter(c => c.role === 'SYSTEM_ADMIN' || c.role === 'ASSOCIATION_ADMIN'))
+// Roles that work with records in this portal; every other role only sees its own authorizations.
+const workspaceRoles: Role[] = ['SYSTEM_ADMIN', 'ASSOCIATION_ADMIN', 'OPERATOR']
+const administrative = computed(() => contexts.value.filter(c => workspaceRoles.includes(c.role)))
+const heading = computed(() => !administrative.value.length ? 'Vaša ovlaštenja'
+  : administrative.value.some(c => c.role !== 'OPERATOR') ? 'Administracija' : 'Evidencije udruženja')
 const selected = computed(() => administrative.value.find(c => c.id === selectedId.value))
 async function refresh() {
   if (busy.value) return
@@ -27,7 +31,7 @@ onMounted(refresh)
 </script>
 <template>
   <section class="workspace" aria-labelledby="workspace-heading">
-    <div class="section-heading"><h2 id="workspace-heading">{{ administrative.length ? 'Administracija' : 'Vaša ovlaštenja' }}</h2>
+    <div class="section-heading"><h2 id="workspace-heading">{{ heading }}</h2>
       <button class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
     </div>
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>

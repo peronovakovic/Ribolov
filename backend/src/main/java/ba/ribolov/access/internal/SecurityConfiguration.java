@@ -87,6 +87,8 @@ class SecurityConfiguration {
                         .requestMatchers("/oauth2/**", "/login/**", "/error").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/session", "/api/v1/access-contexts", "/api/v1/access-contexts/{id}").authenticated()
                         .requestMatchers("/api/v1/admin/**").authenticated()
+                        // Each module authorizes the selected role and association on every request.
+                        .requestMatchers("/api/v1/people/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors.defaultAuthenticationEntryPointFor(

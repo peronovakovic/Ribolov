@@ -1,3 +1,4 @@
-/** Module boundary. Domain use cases are added within this package. */
-@org.springframework.modulith.ApplicationModule(displayName = "Osobe", allowedDependencies = {})
+/** One person per individual, the associations that keep that person's data and identity checks. */
+@org.springframework.modulith.ApplicationModule(displayName = "Osobe",
+        allowedDependencies = {"access :: api", "access :: model", "organizations :: model"})
 package ba.ribolov.people;
