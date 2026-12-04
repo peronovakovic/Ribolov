@@ -41,7 +41,7 @@ Tačne verzije su u Maven/Gradle konfiguraciji, `frontend/package-lock.json` i C
 | --- | --- |
 | `organizations` | Organizacije, kontakti i vremenska historija hijerarhije |
 | `access` | Korisnički pristup, dodjele uloga, teritorijalna ovlaštenja ribočuvara i veze na OIDC identitete |
-| `people` | Jedinstvena osoba i pravila povezivanja/duplikata |
+| `people` | Osobe, veza s udruženjem koje ih vodi i provjere identiteta; povezivanje naloga i spajanje duplikata tek slijede |
 | `membership` | Članstvo osobe u organizaciji i sezoni |
 | `waters` | Ribolovna područja i nadležnost udruženja; vode, prostorne granice i režimi tek slijede |
 | `billing` | Uplate, raspodjele, ispravke i finansijske reference |
@@ -52,9 +52,9 @@ Tačne verzije su u Maven/Gradle konfiguraciji, `frontend/package-lock.json` i C
 | `notifications` | SMTP transport; ostala asinhrona obavještenja tek slijede |
 | `audit` | Evidencija poslovnih i sigurnosnih promjena |
 
-Postoji 12 modula. `organizations` i `access` sadrže JPA entitete, migracije, pregled vlastitih ovlaštenja i administrativne API/web tokove s auditom. Detalji i granice ovog koraka su u [Organizacije i pristup](Organizacije_i_pristup.md). `waters` sadrži područja i nadležnost udruženja, a `access` teritorijalna ovlaštenja ribočuvara; vidi [Teritorijalna ovlaštenja](Teritorijalna_ovlastenja.md). Modul notifications pruža SMTP transport; red poziva i retry podaci ostaju u vlasništvu access modula. Ostali moduli još nemaju domenske tabele ili ekrane.
+Postoji 12 modula. `organizations` i `access` sadrže JPA entitete, migracije, pregled vlastitih ovlaštenja i administrativne API/web tokove s auditom. Detalji i granice ovog koraka su u [Organizacije i pristup](Organizacije_i_pristup.md). `waters` sadrži područja i nadležnost udruženja, a `access` teritorijalna ovlaštenja ribočuvara; vidi [Teritorijalna ovlaštenja](Teritorijalna_ovlastenja.md). `people` sadrži evidenciju osoba s vlastitim rutama i auditom; vidi [Osobe](Osobe.md). Modul notifications pruža SMTP transport; red poziva i retry podaci ostaju u vlasništvu access modula. Ostali moduli još nemaju domenske tabele ili ekrane.
 
-Moduli izlažu DTO-ove i servisne ugovore kroz named interface `api`. Za stvarne međumodulske JPA veze organizacije izlažu `organizations :: model`, a područja `waters :: model`; to ne otvara pravo tuđeg upisa. Pri dodavanju funkcionalnosti struktura je:
+Moduli izlažu DTO-ove i servisne ugovore kroz named interface `api`. Za stvarne međumodulske JPA veze organizacije izlažu `organizations :: model`, područja `waters :: model`, nalozi i dodjele uloga `access :: model`, a osobe `people :: model`; to ne otvara pravo tuđeg upisa. Pri dodavanju funkcionalnosti struktura je:
 
 ```text
 ba.ribolov.<modul>
@@ -71,7 +71,7 @@ Prazne slojeve ne dodajemo unaprijed. Postojeći mali sigurnosni adapteri nalaze
 Pravila razvoja:
 
 1. Modul koristi drugi modul preko odobrenog named interface-a (`api`, odnosno `model` za JPA reference). Ne koristi tuđi repozitorij, internu klasu ili SQL tabelu za upis.
-2. Svaka nova zavisnost eksplicitno se dodaje u `@ApplicationModule(allowedDependencies = ...)`, npr. `people :: api`. Postojeće zavisnosti su `access` → `organizations :: model`, `organizations :: api`, `waters :: model`, `waters :: api` i `notifications :: api` te `waters` → `organizations :: model`.
+2. Svaka nova zavisnost eksplicitno se dodaje u `@ApplicationModule(allowedDependencies = ...)`, npr. `people :: api`. Postojeće zavisnosti su `access` → `organizations :: model`, `organizations :: api`, `waters :: model`, `waters :: api` i `notifications :: api`, `waters` → `organizations :: model` te `people` → `access :: api`, `access :: model` i `organizations :: model`.
 3. Transakciju započinje aplikacijski slučaj upotrebe. U istoj bazi dozvoljeno je pozvati drugi javni ugovor u istoj transakciji kada poslovni invariant to traži.
 4. Slanje poruka, izrada dokumenata i obavještavanje idu poslije potvrde transakcije preko trajnog outbox-a. Trajni red poziva je implementiran; opšti outbox drugih slučajeva tek slijedi.
 5. Arhitektonski test provjerava postojanje svih modula, cikluse i neovlaštene zavisnosti. Novi poslovni slučaj dobija test koji provjerava njegovo pravilo, a ne samo strukturu metoda.
@@ -85,7 +85,7 @@ Postoje dva odvojena sigurnosna lanca:
 - Web `/api/v1/**`: backend je OIDC klijent; preglednik dobija HttpOnly sesijski kolačić, bez pohrane access/refresh tokena u JavaScriptu. Mutacije zahtijevaju CSRF token. Prijava počinje na `/oauth2/authorization/keycloak`, a odjava je POST `/logout` uz CSRF.
 - Android `/api/mobile/**`: stateless bearer autentikacija; provjeravaju se potpis, issuer, vrijeme važenja i audience `ribolov-api`. CSRF je isključen samo za ovaj lanac. Klijent je public s obaveznim PKCE S256; mobilni login još nije povezan.
 
-Dostupni su identitet sesije, pregled vlastitih aktivnih ovlaštenja, CSRF token, administracija organizacija/korisnika/uloga, područja i teritorijalnih ovlaštenja te zdravstvene provjere. Administrativne rute zahtijevaju tačno jednu aktivnu dodjelu i MFA, a upis i prijavu ne stariju od pet minuta. Ostale poslovne rute imaju `denyAll` dok se ne uvedu ovlaštenja. Prijavljen korisnik ne dobija automatski pravo pristupa članovima ili dozvolama.
+Dostupni su identitet sesije, pregled vlastitih aktivnih ovlaštenja, CSRF token, administracija organizacija/korisnika/uloga, područja i teritorijalnih ovlaštenja te zdravstvene provjere. Administrativne rute zahtijevaju tačno jednu aktivnu dodjelu i MFA, a upis i prijavu ne stariju od pet minuta. Rute `/api/v1/people/**` pripadaju modulu `people`. On preko `access :: api` (`OperationalAccess`) pri svakom zahtjevu traži vlastitu aktivnu dodjelu administratora ili operatera udruženja i sesiju s drugim faktorom; za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. Operativni rad ima zaseban transakcijski kontekst baze, odvojen od administrativnog. Ostale poslovne rute imaju `denyAll` dok se ne uvedu ovlaštenja. Prijavljen korisnik ne dobija automatski pravo pristupa osobama, članovima ili dozvolama.
 
 Web sesije su trenutno u memoriji jednog procesa. Prije više backend instanci potreban je zajednički session store, npr. Spring Session JDBC, uz definisanu politiku opoziva. Razvojni realm sadrži MFA tok; postojeći realm treba namjenski ažurirati. Stvarna OIDC/OTP integracija, obnova prijave i odjava potvrđene su u [CI provjeri od 24.11.2026.](https://github.com/peronovakovic/Ribolov/actions/runs/45369955061). Web klijent mora imati podrazumijevani `basic` scope za potpisani `auth_time`.
 
@@ -106,7 +106,7 @@ Pri kreiranju prvih domenskih tabela uvode se:
 - Optimističko zaključavanje promjenjivih zapisa, jedinstveni indeksi i strani ključevi za ključne invariante.
 - Iznosi kao decimalni novčani tipovi s valutom; bez floating-point računanja.
 
-RLS je implementiran za pregled vlastitih ovlaštenja i administrativne slučajeve. V003 dodaje upis samo dozvoljenih uloga/organizacija uz svježi MFA kontekst, pregled historije za SYS i audit u opsegu aktivne dodjele. Runtime prava ažuriranja ograničena su na promjenjive kolone; audit se ne može mijenjati ili brisati. V005 dodaje područja, nadležnost i teritorijalna ovlaštenja: politike su ograničene na udruženje aktivne dodjele, a ribočuvar čita samo područja u kojima njegovo ovlaštenje trenutno važi. Ostale domenske tabele još ne postoje i dobit će zasebne politike uz implementaciju; odvojene šeme same ne pružaju izolaciju.
+RLS je implementiran za pregled vlastitih ovlaštenja i administrativne slučajeve. V003 dodaje upis samo dozvoljenih uloga/organizacija uz svježi MFA kontekst, pregled historije za SYS i audit u opsegu aktivne dodjele. Runtime prava ažuriranja ograničena su na promjenjive kolone; audit se ne može mijenjati ili brisati. V005 dodaje područja, nadležnost i teritorijalna ovlaštenja: politike su ograničene na udruženje aktivne dodjele, a ribočuvar čita samo područja u kojima njegovo ovlaštenje trenutno važi. V006 dodaje evidenciju osoba: službenik vidi samo osobe koje je evidentiralo njegovo udruženje, a administrator sistema nijednu. Ostale domenske tabele još ne postoje i dobit će zasebne politike uz implementaciju; odvojene šeme same ne pružaju izolaciju.
 
 ## Uplate, dozvole i događaji
 

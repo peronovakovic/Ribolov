@@ -1,8 +1,9 @@
 package ba.ribolov.access.internal.administration;
 
+import ba.ribolov.access.api.ReauthenticationRequired;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.internal.application.AccessContextService;
-import ba.ribolov.access.internal.domain.RoleAssignment;
+import ba.ribolov.access.model.RoleAssignment;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.util.UUID;
@@ -37,7 +38,8 @@ public class AdminAuthorization {
         if (databaseContext) {
             em.createNativeQuery("""
                     select set_config('ribolov.assignment_id', :id, true), set_config('ribolov.acr', '2', true),
-                           set_config('ribolov.auth_time', :time, true), set_config('ribolov.target_user_id', '', true)
+                           set_config('ribolov.auth_time', :time, true), set_config('ribolov.target_user_id', '', true),
+                           set_config('ribolov.operation_assignment_id', '', true)
                     """).setParameter("id", contextId.toString())
                     .setParameter("time", caller.authenticatedAt() == null ? "" : Long.toString(caller.authenticatedAt().getEpochSecond()))
                     .getSingleResult();

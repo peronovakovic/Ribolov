@@ -1,4 +1,4 @@
-package ba.ribolov.access.internal.domain;
+package ba.ribolov.access.model;
 
 import jakarta.persistence.*;
 import java.util.ArrayList;

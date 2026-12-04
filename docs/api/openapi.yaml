@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Ribolov API
   version: 0.4.0
-  description: Identitet, organizacije, administracija i jednokratni pozivi. Nove uloge se dodjeljuju tek prihvatanjem
+  description: Identitet, organizacije, administracija, osobe i jednokratni pozivi. Nove uloge se dodjeljuju tek prihvatanjem
     poziva uz potvrđenu e-poštu i svježi MFA.
 servers:
 - url: http://localhost:8081
@@ -1359,6 +1359,334 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
+  /api/v1/people:
+    get:
+      operationId: listPeople
+      summary: Pretraga osoba izabranog udruženja po imenu i prezimenu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/Search'
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ne postoji ili je nije evidentiralo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Svaka riječ pretrage mora se nalaziti u imenu ili prezimenu, bez obzira na redoslijed, veličinu slova i dijakritike.
+    post:
+      operationId: registerPerson
+      summary: Unos osobe; nalog i e-pošta nisu potrebni
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterPerson'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ne postoji ili je nije evidentiralo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili mogući duplikat
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/DuplicateCandidatesProblem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Ako u evidenciji udruženja postoji osoba s istim imenom, prezimenom i datumom rođenja, odgovor je 409 s listom candidates; osoba se čuva tek uz confirmedDistinct=true.
+  /api/v1/people/{id}:
+    get:
+      operationId: getPerson
+      summary: Podaci o osobi i historija provjera identiteta
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ne postoji ili je nije evidentiralo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži.
+    put:
+      operationId: updatePerson
+      summary: Izmjena podataka uz obavezan razlog
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePerson'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ne postoji ili je nije evidentiralo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili mogući duplikat
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Promjena imena, prezimena ili datuma rođenja vraća identitet u stanje UNVERIFIED.
+  /api/v1/people/{id}/identity-verifications:
+    post:
+      operationId: verifyPersonIdentity
+      summary: Evidentiranje lične provjere identiteta
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyIdentity'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ne postoji ili je nije evidentiralo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili mogući duplikat
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Broj i kopija dokumenta se ne unose.
+  /api/v1/people/{id}/events:
+    get:
+      operationId: listPersonEvents
+      summary: Historija promjena osobe; samo administrator udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonEventPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ne postoji ili je nije evidentiralo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži.
   /api/v1/invitations/preview:
     post:
       operationId: previewInvitation
@@ -2398,6 +2726,301 @@ components:
           minLength: 1
           maxLength: 1000
           description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
+    Person:
+      type: object
+      required:
+      - id
+      - version
+      - firstName
+      - lastName
+      - birthDate
+      - residenceCountry
+      - email
+      - phone
+      - identityStatus
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        birthDate:
+          type: string
+          format: date
+          description: Kalendarski datum; osoba mora imati najmanje 18 navršenih godina na dan unosa (Europe/Sarajevo).
+        residenceCountry:
+          type:
+          - string
+          - 'null'
+          pattern: '^[A-Z]{2}$'
+          description: Država prebivališta (ISO 3166-1 alpha-2), ne državljanstvo; null znači nepoznato.
+        email:
+          type:
+          - string
+          - 'null'
+          maxLength: 254
+        phone:
+          type:
+          - string
+          - 'null'
+          maxLength: 50
+        identityStatus:
+          type: string
+          enum:
+          - UNVERIFIED
+          - VERIFIED
+    IdentityCheck:
+      type: object
+      required:
+      - id
+      - method
+      - verifiedAt
+      - verifiedBy
+      - note
+      properties:
+        id:
+          type: string
+          format: uuid
+        method:
+          $ref: '#/components/schemas/VerificationMethod'
+        verifiedAt:
+          type: string
+          format: date-time
+        verifiedBy:
+          type: string
+          description: Ime za prikaz službenika koji je provjerio identitet.
+        note:
+          type:
+          - string
+          - 'null'
+    VerificationMethod:
+      type: string
+      enum:
+      - ID_CARD
+      - PASSPORT
+      - DRIVING_LICENCE
+      - OTHER
+    PersonDetails:
+      type: object
+      required:
+      - person
+      - registeredAt
+      - registeredBy
+      - verifications
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        registeredAt:
+          type: string
+          format: date-time
+        registeredBy:
+          type: string
+        verifications:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/IdentityCheck'
+    PersonPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Person'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    RegisterPerson:
+      type: object
+      required:
+      - firstName
+      - lastName
+      - birthDate
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        birthDate:
+          type: string
+          format: date
+          description: Kalendarski datum; osoba mora imati najmanje 18 navršenih godina na dan unosa (Europe/Sarajevo).
+        residenceCountry:
+          type:
+          - string
+          - 'null'
+          pattern: '^[A-Z]{2}$'
+          description: Država prebivališta (ISO 3166-1 alpha-2), ne državljanstvo; null znači nepoznato.
+        email:
+          type:
+          - string
+          - 'null'
+          maxLength: 254
+        phone:
+          type:
+          - string
+          - 'null'
+          maxLength: 50
+        confirmedDistinct:
+          type: boolean
+          default: false
+          description: Postavlja se tek nakon što je službenik vidio kandidate za duplikat i odlučio da je riječ o drugoj osobi.
+    UpdatePerson:
+      type: object
+      required:
+      - version
+      - firstName
+      - lastName
+      - birthDate
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        birthDate:
+          type: string
+          format: date
+          description: Kalendarski datum; osoba mora imati najmanje 18 navršenih godina na dan unosa (Europe/Sarajevo).
+        residenceCountry:
+          type:
+          - string
+          - 'null'
+          pattern: '^[A-Z]{2}$'
+          description: Država prebivališta (ISO 3166-1 alpha-2), ne državljanstvo; null znači nepoznato.
+        email:
+          type:
+          - string
+          - 'null'
+          maxLength: 254
+        phone:
+          type:
+          - string
+          - 'null'
+          maxLength: 50
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    VerifyIdentity:
+      type: object
+      required:
+      - version
+      - method
+      properties:
+        version:
+          type: integer
+          format: int64
+        method:
+          $ref: '#/components/schemas/VerificationMethod'
+        note:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+          description: Obavezno za OTHER.
+    PersonEvent:
+      type: object
+      required:
+      - id
+      - occurredAt
+      - action
+      - actor
+      - actorRole
+      - reason
+      - previousFirstName
+      - previousLastName
+      - previousBirthDate
+      properties:
+        id:
+          type: string
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+        action:
+          type: string
+          enum:
+          - PERSON_REGISTERED
+          - PERSON_UPDATED
+          - IDENTITY_VERIFIED
+        actor:
+          type: string
+        actorRole:
+          $ref: '#/components/schemas/Role'
+        reason:
+          type:
+          - string
+          - 'null'
+        previousFirstName:
+          type:
+          - string
+          - 'null'
+          description: Popunjeno samo kada su promijenjeni ime, prezime ili datum rođenja.
+        previousLastName:
+          type:
+          - string
+          - 'null'
+        previousBirthDate:
+          type:
+          - string
+          - 'null'
+          format: date
+    PersonEventPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PersonEvent'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    DuplicateCandidatesProblem:
+      allOf:
+      - $ref: '#/components/schemas/Problem'
+      - type: object
+        properties:
+          candidates:
+            type: array
+            maxItems: 10
+            description: Osobe istog udruženja s istim imenom, prezimenom i datumom rođenja; izostaje kod ostalih sukoba.
+            items:
+              $ref: '#/components/schemas/Person'
   parameters:
     AdminContext:
       name: X-Access-Context
@@ -2407,6 +3030,14 @@ components:
         type: string
         format: uuid
       description: ID vlastite trenutno važeće administrativne dodjele; ne ID organizacije.
+    StaffContext:
+      name: X-Access-Context
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID vlastite trenutno važeće dodjele administratora ili operatera udruženja; ne ID organizacije.
     CsrfToken:
       name: X-CSRF-TOKEN
       in: header

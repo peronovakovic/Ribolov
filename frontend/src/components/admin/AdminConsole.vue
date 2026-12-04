@@ -8,17 +8,21 @@ import AreaAdmin from './AreaAdmin.vue'
 import InvitationAdmin from './InvitationAdmin.vue'
 import TerritoryAdmin from './TerritoryAdmin.vue'
 import OrganizationLookup from './OrganizationLookup.vue'
+import PeopleAdmin from './PeopleAdmin.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories'
+type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories' | 'people'
 // These tabs are separate components with their own loading and forms.
-const componentTabs: Tab[] = ['invitations', 'areas', 'territories']
+const componentTabs: Tab[] = ['invitations', 'areas', 'territories', 'people']
 type Form = '' | 'organization' | 'parent' | 'user' | 'revoke' | 'history'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
-const tabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
-  { id: 'areas', name: 'Područja' }, { id: 'territories', name: 'Ovlaštenja ribočuvara' }, { id: 'events', name: 'Historija promjena' }]
-const tab = ref<Tab>('organizations')
+const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
+  { id: 'areas', name: 'Područja' }, { id: 'territories', name: 'Ovlaštenja ribočuvara' }, { id: 'people', name: 'Osobe' }, { id: 'events', name: 'Historija promjena' }]
+// People are kept by association staff only; an operator has no administrative records.
+const tabs = computed(() => props.context.role === 'OPERATOR' ? allTabs.filter(item => item.id === 'people')
+  : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => item.id !== 'people') : allTabs)
+const tab = ref<Tab>(props.context.role === 'OPERATOR' ? 'people' : 'organizations')
 const organizations = ref<Organization[]>([])
 const users = ref<User[]>([])
 const assignments = ref<Assignment[]>([])
@@ -133,7 +137,7 @@ const actionNames: Record<string, string> = {
   AREA_CREATED: 'Novo područje', AREA_UPDATED: 'Izmjena područja', JURISDICTION_ASSIGNED: 'Dodjela nadležnosti nad područjem',
   TERRITORY_GRANTED: 'Dodjela područja ribočuvaru', TERRITORY_REVOKED: 'Opoziv područja ribočuvaru',
 }
-onMounted(load)
+onMounted(() => { if (!componentTabs.includes(tab.value)) void load() })
 onBeforeUnmount(() => { requestNumber++; controller?.abort() })
 </script>
 
@@ -145,6 +149,7 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
     <InvitationAdmin v-if="tab === 'invitations'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <AreaAdmin v-else-if="tab === 'areas'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <TerritoryAdmin v-else-if="tab === 'territories'" :context="context" @busy="saving = $event; emit('busy', $event)" />
+    <PeopleAdmin v-else-if="tab === 'people'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <template v-else>
     <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name ?? 'Sistemski nivo' }}</p>
     <div v-if="error" class="admin-notice error" role="alert">

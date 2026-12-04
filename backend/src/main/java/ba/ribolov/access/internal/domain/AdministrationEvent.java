@@ -1,5 +1,6 @@
 package ba.ribolov.access.internal.domain;
 
+import ba.ribolov.access.model.*;
 import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.organizations.model.OrganizationAffiliation;
 import ba.ribolov.waters.model.AreaJurisdiction;

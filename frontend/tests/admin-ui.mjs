@@ -14,6 +14,13 @@ const wardenContexts = [{ id: wardenRole, role: 'WARDEN', organization: { id: or
   areas: [{ id: areaId, name: 'Vrbas – gornji tok', validUntil: null }] }]
 const wardens = [{ id: wardenRole, version: 0, user: { id: uuid(8), displayName: 'Čuvar Marko' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null }]
 let areas = [], territories = [], contextMode = 'admin'
+const operator = uuid(9)
+contexts.push({ id: operator, role: 'OPERATOR', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null, areas: [] })
+let people = [], personEvents = []
+const personView = ({ checks, ...person }) => person
+const personDetails = person => ({ person: personView(person), registeredAt: date, registeredBy: 'Test operater', verifications: person.checks })
+const personEvent = (action, extra = {}) => personEvents.unshift({ id: uuid(80 + personEvents.length), occurredAt: date, action, actor: 'Test operater', actorRole: 'OPERATOR',
+  reason: null, previousFirstName: null, previousLastName: null, previousBirthDate: null, ...extra })
 const calls = [], errors = []
 let responseMode = 'ok', created = [], invitations = [], assignments = [{ id: uuid(6), version: 0, user: { id: userId, displayName: 'Novi operater' }, organization: { id: orgId, name: org.name }, role: 'OPERATOR', validFrom: date, validUntil: null, revokedAt: null }], browser
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--configLoader', 'native', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -45,6 +52,44 @@ try {
       assert.equal(req.postDataJSON().token, uuid(20)+'.'+'A'.repeat(43))
       calls.push({ resource: path, body: req.postDataJSON() })
       return respond(path.endsWith('/preview') ? { role:'OPERATOR', organization:org.name, expiresAt:date, validUntil:null } : { assignmentId:uuid(21), role:'OPERATOR', organization:org.name })
+    }
+    if (path === '/api/v1/people' || path.startsWith('/api/v1/people/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/people'.length)
+      assert.ok([association, operator].includes(staff), 'People are kept by association staff only')
+      if (req.method() === 'GET') {
+        if (rest === '') return respond({ items: people.map(personView), page: 0, hasNext: false })
+        if (rest.endsWith('/events')) {
+          assert.equal(staff, association, 'Only the administrator reads the audit of people')
+          return respond({ items: personEvents, page: 0, hasNext: false })
+        }
+        return respond(personDetails(people.find(person => '/' + person.id === rest)))
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON()
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'people' + rest, context: staff, body })
+      if (rest === '') {
+        const same = people.filter(person => person.firstName === body.firstName && person.lastName === body.lastName && person.birthDate === body.birthDate)
+        if (same.length && !body.confirmedDistinct) return respond({ detail: 'U evidenciji udruženja već postoji osoba s istim imenom, prezimenom i datumom rođenja.', candidates: same.map(personView) }, 409)
+        const { confirmedDistinct, ...data } = body
+        const item = { id: uuid(50 + people.length), version: 0, ...data, identityStatus: 'UNVERIFIED', checks: [] }
+        people.push(item); personEvent('PERSON_REGISTERED')
+        return respond(personDetails(item), 201)
+      }
+      const person = people.find(item => rest.startsWith('/' + item.id))
+      assert.equal(body.version, person.version, 'Writes carry the version that was shown')
+      if (rest.endsWith('/identity-verifications')) {
+        person.version++; person.identityStatus = 'VERIFIED'
+        person.checks.unshift({ id: uuid(70 + person.checks.length), method: body.method, verifiedAt: date, verifiedBy: 'Test operater', note: body.note })
+        personEvent('IDENTITY_VERIFIED')
+        return respond(personDetails(person))
+      }
+      assert.ok(body.reason, 'A change of personal data states its reason')
+      const identityChanged = person.firstName !== body.firstName || person.lastName !== body.lastName || person.birthDate !== body.birthDate
+      personEvent('PERSON_UPDATED', { reason: body.reason, ...(identityChanged ? { previousFirstName: person.firstName, previousLastName: person.lastName, previousBirthDate: person.birthDate } : {}) })
+      const { version, reason, ...data } = body
+      Object.assign(person, data, { version: person.version + 1, identityStatus: identityChanged ? 'UNVERIFIED' : person.identityStatus })
+      return respond(personDetails(person))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -206,6 +251,50 @@ try {
   await checkText(page, 'Opozvano')
   assert.equal(await page.getByRole('button', { name: 'Opozovi', exact: true }).count(), 0)
 
+  // An operator keeps people of the association and has no administrative records.
+  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await checkText(page, 'Udruženje još nema evidentiranih osoba.')
+  assert.equal(await page.getByRole('button', { name: 'Organizacije', exact: true }).count(), 0)
+  assert.equal(calls.filter(call => call.context === operator && !call.resource.startsWith('people')).length, 0)
+  const fillPerson = async () => {
+    await page.getByRole('button', { name: 'Nova osoba', exact: true }).click()
+    await page.getByLabel('Ime', { exact: true }).fill('Marko')
+    await page.getByLabel('Prezime', { exact: true }).fill('Šarić')
+    await page.getByLabel('Datum rođenja').fill('1990-05-17')
+    await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  }
+  await fillPerson()
+  await checkText(page, 'Promjena je sačuvana.')
+  await page.getByRole('cell', { name: /Šarić Marko/ }).waitFor()
+  assert.equal(calls.at(-1).body.birthDate, '1990-05-17', 'A birth date is sent as a calendar date')
+  assert.equal(calls.at(-1).body.residenceCountry, 'BA')
+  assert.equal(calls.at(-1).body.email, null, 'A person needs no e-mail address')
+  assert.equal(calls.at(-1).body.confirmedDistinct, false)
+  await fillPerson()
+  await page.getByRole('button', { name: 'Sačuvaj kao novu osobu', exact: true }).waitFor()
+  assert.equal(people.length, 1, 'A possible duplicate is not saved before the operator decides')
+  await page.getByRole('button', { name: 'Otvori postojeću osobu', exact: true }).click()
+  await checkText(page, 'Identitet još nije provjeren lično.')
+  await page.getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await page.getByLabel('Način provjere').selectOption('PASSPORT')
+  await page.locator('.editor form').getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await checkText(page, 'Identitet: Potvrđen')
+  assert.equal(calls.at(-1).body.method, 'PASSPORT')
+  assert.equal(await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).count(), 0, 'Operators do not read the audit')
+  await page.getByRole('button', { name: 'Uredi podatke', exact: true }).click()
+  await page.getByLabel('Prezime', { exact: true }).fill('Šarić-Ilić')
+  await page.getByLabel('Razlog promjene').fill('Promjena prezimena')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, 'Identitet: Nije potvrđen')
+  await mkdir('../.cache', { recursive: true })
+  await page.screenshot({ path: '../.cache/people-admin.png', fullPage: true })
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await page.getByRole('button', { name: 'Osobe', exact: true }).click()
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).click()
+  await checkText(page, 'Unos osobe')
+  await checkText(page, 'Razlog: Promjena prezimena')
+
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
@@ -249,7 +338,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
 } finally {
   await browser?.close()
   server.kill()
