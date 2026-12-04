@@ -20,9 +20,9 @@ class AdministrationErrors {
     @ExceptionHandler(EntityNotFoundException.class)
     ResponseEntity<ProblemDetail> missing(EntityNotFoundException error) { return problem(HttpStatus.NOT_FOUND, "Zapis nije dostupan."); }
     @ExceptionHandler({OptimisticLockException.class, org.springframework.orm.ObjectOptimisticLockingFailureException.class})
-    ResponseEntity<ProblemDetail> stale(Exception error) { return problem(HttpStatus.CONFLICT, "Podaci su promijenjeni. OsvjeĹľite pregled i ponovite izmjenu."); }
+    ResponseEntity<ProblemDetail> stale(Exception error) { return problem(HttpStatus.CONFLICT, "Podaci su promijenjeni. Osvježite pregled i ponovite izmjenu."); }
     @ExceptionHandler({DataIntegrityViolationException.class, org.hibernate.exception.ConstraintViolationException.class})
-    ResponseEntity<ProblemDetail> conflict(Exception error) { return problem(HttpStatus.CONFLICT, "Zapis veÄ‡ postoji, periodi se preklapaju ili povezana evidencija nije ispravna."); }
+    ResponseEntity<ProblemDetail> conflict(Exception error) { return problem(HttpStatus.CONFLICT, "Zapis već postoji, periodi se preklapaju ili povezana evidencija nije ispravna."); }
     @ExceptionHandler(IllegalStateException.class)
     ResponseEntity<ProblemDetail> state(IllegalStateException error) { return problem(HttpStatus.CONFLICT, error.getMessage()); }
     @ExceptionHandler(IllegalArgumentException.class)

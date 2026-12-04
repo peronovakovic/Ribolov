@@ -35,7 +35,7 @@ public class AdministrationEvent {
     public AdministrationEvent(ApplicationUser actor, Organization organization, ApplicationUser targetUser,
             RoleAssignment assignment, OrganizationAffiliation affiliation, Action action, String reason, Instant now) {
         if (actor == null || action == null || now == null || reason == null || reason.isBlank() || reason.strip().length() > 1000)
-            throw new IllegalArgumentException("Unesite razlog promjene, najviĹˇe 1000 znakova.");
+            throw new IllegalArgumentException("Unesite razlog promjene, najviše 1000 znakova.");
         this.id = UUID.randomUUID(); this.actor = actor; this.organization = organization; this.targetUser = targetUser;
         this.assignment = assignment; this.affiliation = affiliation; this.action = action; this.reason = reason.strip(); this.occurredAt = now;
     }
