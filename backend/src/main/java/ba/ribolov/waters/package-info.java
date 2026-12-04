@@ -1,3 +1,3 @@
-/** Module boundary. Domain use cases are added within this package. */
-@org.springframework.modulith.ApplicationModule(displayName = "Područja i pravila", allowedDependencies = {})
+/** Fishing areas and the association jurisdiction over them; waters, boundaries and rules follow. */
+@org.springframework.modulith.ApplicationModule(displayName = "Područja i pravila", allowedDependencies = {"organizations :: model"})
 package ba.ribolov.waters;

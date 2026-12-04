@@ -872,6 +872,493 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ChangeInvitation'
+  /api/v1/admin/areas:
+    get:
+      operationId: listAreas
+      summary: Pregled ribolovnih područja i nadležnosti
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - $ref: '#/components/parameters/Search'
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AreaPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge. Administrator udruženja vidi područja nad kojima je njegovo udruženje imalo ili ima nadležnost.
+    post:
+      operationId: createArea
+      summary: Novo područje; samo administrator sistema
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateArea'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Area'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
+  /api/v1/admin/areas/{id}:
+    put:
+      operationId: updateArea
+      summary: Izmjena naziva područja; samo administrator sistema
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateArea'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Area'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
+  /api/v1/admin/areas/{id}/jurisdictions:
+    get:
+      operationId: getAreaJurisdictions
+      summary: Historija nadležnosti nad područjem
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 1000
+                items:
+                  $ref: '#/components/schemas/Jurisdiction'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge. Administrator udruženja vidi samo periode vlastitog udruženja.
+  /api/v1/admin/areas/{id}/jurisdiction:
+    post:
+      operationId: assignAreaJurisdiction
+      summary: Dodjela nadležnosti udruženju; samo administrator sistema
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignJurisdiction'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Area'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog. Prethodna nadležnost prestaje na početku nove i ostaje u historiji; retroaktivni početak i druga zakazana promjena se odbijaju.
+  /api/v1/admin/wardens:
+    get:
+      operationId: listWardens
+      summary: Ribočuvari izabranog udruženja čija uloga nije prestala
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Dostupno samo administratoru udruženja, za vlastito udruženje.
+  /api/v1/admin/territories:
+    get:
+      operationId: listTerritorialAuthorizations
+      summary: Pregled teritorijalnih ovlaštenja ribočuvara
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerritorialAuthorizationPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge. Administrator sistema ima samo pregled.
+    post:
+      operationId: grantTerritorialAuthorization
+      summary: Dodjela područja ribočuvaru; samo administrator njegovog udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantTerritorialAuthorization'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerritorialAuthorization'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog. Na početku ovlaštenja moraju važiti uloga ribočuvara i nadležnost udruženja nad područjem. Tuđi ribočuvar ili područje daju 404.
+  /api/v1/admin/territories/{id}/revoke:
+    post:
+      operationId: revokeTerritorialAuthorization
+      summary: Trenutni i konačni opoziv uz čuvanje historije
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeRole'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TerritorialAuthorization'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, preklapanje perioda ili sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
   /api/v1/invitations/preview:
     post:
       operationId: previewInvitation
@@ -1001,6 +1488,7 @@ components:
       - organization
       - validFrom
       - validUntil
+      - areas
       properties:
         id:
           type: string
@@ -1027,6 +1515,27 @@ components:
           - string
           - 'null'
           format: date-time
+        areas:
+          type: array
+          description: Područja u kojima ribočuvar trenutno smije raditi; prazno za ostale uloge.
+          items:
+            type: object
+            required:
+            - id
+            - name
+            - validUntil
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              validUntil:
+                type:
+                - string
+                - 'null'
+                format: date-time
+                description: Najraniji kraj ovlaštenja, uloge i nadležnosti udruženja.
     OrganizationSummary:
       type: object
       required:
@@ -1207,6 +1716,7 @@ components:
       - targetUser
       - role
       - reason
+      - area
       properties:
         id:
           type: string
@@ -1229,6 +1739,11 @@ components:
           - INVITATION_REVOKED
           - INVITATION_RESENT
           - INVITATION_ACCEPTED
+          - AREA_CREATED
+          - AREA_UPDATED
+          - JURISDICTION_ASSIGNED
+          - TERRITORY_GRANTED
+          - TERRITORY_REVOKED
         actor:
           type: string
         organization:
@@ -1248,6 +1763,11 @@ components:
           minLength: 1
           maxLength: 1000
           description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
+        area:
+          type:
+          - string
+          - 'null'
+          description: Trenutni naziv područja na koje se radnja odnosi.
     OrganizationPage:
       type: object
       required:
@@ -1631,6 +2151,253 @@ components:
           $ref: '#/components/schemas/Role'
         organization:
           type: string
+    AreaSummary:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    Jurisdiction:
+      type: object
+      description: Vremenski određena nadležnost jednog udruženja nad područjem; interval je [validFrom, validUntil).
+      required:
+      - id
+      - organization
+      - validFrom
+      - validUntil
+      - basis
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization:
+          $ref: '#/components/schemas/OrganizationSummary'
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        basis:
+          type: string
+          maxLength: 500
+          description: Osnov nadležnosti, npr. broj i datum rješenja.
+    Area:
+      type: object
+      required:
+      - id
+      - version
+      - name
+      - jurisdiction
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 240
+        jurisdiction:
+          anyOf:
+          - $ref: '#/components/schemas/Jurisdiction'
+          - type: 'null'
+          description: Nadležnost koja važi; ako je nema, naredna zakazana; inače posljednja. Administratoru udruženja samo period vlastitog udruženja.
+    AreaPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Area'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    CreateArea:
+      type: object
+      required:
+      - name
+      - reason
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 240
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
+    UpdateArea:
+      type: object
+      required:
+      - version
+      - name
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 240
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
+    AssignJurisdiction:
+      type: object
+      required:
+      - version
+      - organizationId
+      - basis
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija područja iz posljednjeg pregleda.
+        organizationId:
+          type: string
+          format: uuid
+          description: Aktivno udruženje.
+        effectiveFrom:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Izostavljeno ili null znači odmah; ne može biti u prošlosti.
+        validUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        basis:
+          type: string
+          minLength: 1
+          maxLength: 500
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
+    TerritorialAuthorization:
+      type: object
+      required:
+      - id
+      - version
+      - assignmentId
+      - warden
+      - organization
+      - area
+      - validFrom
+      - validUntil
+      - revokedAt
+      - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        assignmentId:
+          type: string
+          format: uuid
+          description: Dodjela uloge ribočuvara na koju se ovlaštenje odnosi.
+        warden:
+          $ref: '#/components/schemas/UserSummary'
+        organization:
+          $ref: '#/components/schemas/OrganizationSummary'
+        area:
+          $ref: '#/components/schemas/AreaSummary'
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        revokedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SCHEDULED
+          - EXPIRED
+          - REVOKED
+          - ROLE_INACTIVE
+          - NO_JURISDICTION
+          description: Izvedeno stanje. ROLE_INACTIVE i NO_JURISDICTION znače da zapis postoji, ali ribočuvar ne može raditi u području jer ne važi njegova uloga, odnosno nadležnost udruženja.
+    TerritorialAuthorizationPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/TerritorialAuthorization'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    GrantTerritorialAuthorization:
+      type: object
+      required:
+      - assignmentId
+      - areaId
+      - reason
+      properties:
+        assignmentId:
+          type: string
+          format: uuid
+          description: Dodjela uloge ribočuvara u izabranom udruženju, iz GET /api/v1/admin/wardens.
+        areaId:
+          type: string
+          format: uuid
+        validFrom:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Izostavljeno ili null znači odmah; ne može biti u prošlosti.
+        validUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
   parameters:
     AdminContext:
       name: X-Access-Context

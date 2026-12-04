@@ -7,8 +7,13 @@ const uuid = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const sys = uuid(1), association = uuid(2), orgId = uuid(3), userId = uuid(4)
 const date = '2026-11-23T10:00:00Z'
 const org = { id: orgId, version: 0, name: 'Udruženje Vrbas', type: 'ASSOCIATION', status: 'ACTIVE', parent: null, contactEmail: 'vrbas@example.test', contactPhone: null }
-const contexts = [{ id: sys, role: 'SYSTEM_ADMIN', organization: null, validFrom: date, validUntil: null },
-  { id: association, role: 'ASSOCIATION_ADMIN', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null }]
+const contexts = [{ id: sys, role: 'SYSTEM_ADMIN', organization: null, validFrom: date, validUntil: null, areas: [] },
+  { id: association, role: 'ASSOCIATION_ADMIN', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null, areas: [] }]
+const areaId = uuid(30), wardenRole = uuid(7)
+const wardenContexts = [{ id: wardenRole, role: 'WARDEN', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null,
+  areas: [{ id: areaId, name: 'Vrbas – gornji tok', validUntil: null }] }]
+const wardens = [{ id: wardenRole, version: 0, user: { id: uuid(8), displayName: 'Čuvar Marko' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null }]
+let areas = [], territories = [], contextMode = 'admin'
 const calls = [], errors = []
 let responseMode = 'ok', created = [], invitations = [], assignments = [{ id: uuid(6), version: 0, user: { id: userId, displayName: 'Novi operater' }, organization: { id: orgId, name: org.name }, role: 'OPERATOR', validFrom: date, validUntil: null, revokedAt: null }], browser
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--configLoader', 'native', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -34,7 +39,7 @@ try {
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
     if (path === '/api/v1/session') return respond({ subject: 'admin', displayName: 'Test administrator' })
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
-    if (path === '/api/v1/access-contexts') return respond(contexts)
+    if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contexts)
     if(path.startsWith('/api/v1/invitations/')) {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       assert.equal(req.postDataJSON().token, uuid(20)+'.'+'A'.repeat(43))
@@ -69,6 +74,33 @@ try {
         invitations[0]={...invitations[0],version:1,status:'REVOKED'}
         return respond(invitations[0])
       }
+      if (resource === 'areas') {
+        assert.equal(context, sys, 'Only the system level records areas')
+        const item = { id: areaId, version: 0, name: body.name, jurisdiction: null }
+        areas.push(item)
+        return respond(item, 201)
+      }
+      if (/^areas\/[^/]+\/jurisdiction$/.test(resource)) {
+        assert.equal(context, sys, 'Only the system level assigns jurisdiction')
+        assert.equal(body.organizationId, orgId)
+        assert.ok(body.basis)
+        areas[0] = { ...areas[0], version: areas[0].version + 1, jurisdiction: { id: uuid(31), organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null, basis: body.basis } }
+        return respond(areas[0])
+      }
+      if (resource === 'territories') {
+        assert.equal(context, association, 'Only the association administrator authorizes wardens')
+        assert.equal(body.assignmentId, wardenRole)
+        assert.equal(body.areaId, areaId)
+        const item = { id: uuid(32), version: 0, assignmentId: wardenRole, warden: wardens[0].user, organization: { id: orgId, name: org.name },
+          area: { id: areaId, name: areas[0].name }, validFrom: date, validUntil: body.validUntil, revokedAt: null, status: 'ACTIVE' }
+        territories.push(item)
+        return respond(item, 201)
+      }
+      if (resource.startsWith('territories/') && resource.endsWith('/revoke')) {
+        assert.equal(context, association)
+        territories[0] = { ...territories[0], version: 1, revokedAt: date, status: 'REVOKED' }
+        return respond(territories[0])
+      }
       if (resource === 'roles') {
         assert.equal(context, association)
         assert.equal(body.organizationId, orgId)
@@ -83,7 +115,10 @@ try {
       }
       return respond({ ...org, ...body, version: 1 })
     }
-    const items = resource === 'organizations' ? context === sys ? [org, ...created] : [org]
+    if (/^areas\/[^/]+\/jurisdictions$/.test(resource)) return respond(areas[0].jurisdiction ? [areas[0].jurisdiction] : [])
+    if (resource === 'wardens') assert.equal(context, association)
+    const items = resource === 'areas' ? areas : resource === 'wardens' ? wardens : resource === 'territories' ? territories
+      : resource === 'organizations' ? context === sys ? [org, ...created] : [org]
       : resource === 'users' ? [{ id: userId, version: 0, subject: 'operator-subject', displayName: 'Novi operater', active: true }]
       : resource === 'roles' ? assignments : resource === 'invitations' ? invitations : []
     return respond({ items, page: 0, hasNext: false })
@@ -101,6 +136,29 @@ try {
   await checkText(page, 'Testno ministarstvo')
   assert.equal(calls.at(-1).body.parentId, null)
   assert.equal(calls.at(-1).body.type, 'MINISTRY')
+
+  await page.getByRole('button', { name: 'Područja', exact: true }).click()
+  await page.getByRole('button', { name: 'Novo područje', exact: true }).click()
+  await page.getByLabel('Naziv područja').fill('Vrbas – gornji tok')
+  await page.getByLabel('Razlog promjene').fill('Evidencija nadležnosti')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, 'Vrbas – gornji tok')
+  await checkText(page, 'Bez nadležnog udruženja')
+  await page.getByRole('button', { name: 'Dodijeli nadležnost', exact: true }).click()
+  await page.getByLabel('Nadležno udruženje').selectOption(orgId)
+  await page.getByLabel('Osnov nadležnosti').fill('Rješenje 01/26')
+  await page.getByLabel('Razlog promjene').fill('Potvrđena nadležnost')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, 'Osnov: Rješenje 01/26')
+  assert.equal(calls.at(-1).body.version, 0)
+  assert.equal(calls.at(-1).body.effectiveFrom, null, 'An empty start means immediately')
+  assert.equal(calls.at(-1).body.validUntil, null)
+  await page.getByRole('button', { name: 'Historija', exact: true }).click()
+  await checkText(page, 'Osnov: Rješenje 01/26')
+  await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).click()
+  await checkText(page, 'Nema ovlaštenja za ovaj pregled.')
+  assert.equal(await page.getByRole('button', { name: 'Dodijeli područje', exact: true }).count(), 0, 'The system level only reads warden authorizations')
 
   await page.getByLabel('Aktivna uloga').selectOption(association)
   await checkText(page, org.name)
@@ -127,6 +185,26 @@ try {
   await page.getByLabel('Razlog promjene').fill('Povlačenje')
   await page.getByRole('button',{name:'Potvrdi',exact:true}).click()
   await checkText(page,'Opozvan')
+
+  await page.getByRole('button', { name: 'Područja', exact: true }).click()
+  await checkText(page, 'Vrbas – gornji tok')
+  assert.equal(await page.getByRole('button', { name: 'Novo područje', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Dodijeli nadležnost', exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).click()
+  await page.getByRole('button', { name: 'Dodijeli područje', exact: true }).click()
+  await page.locator('.editor').getByLabel('Ribočuvar').selectOption(wardenRole)
+  await page.locator('.editor').getByLabel('Područje').selectOption(areaId)
+  await page.getByLabel('Razlog promjene').fill('Raspored za sezonu')
+  await page.getByRole('button', { name: 'Dodijeli', exact: true }).click()
+  await checkText(page, 'Važi')
+  assert.equal(calls.at(-1).body.validFrom, null)
+  await mkdir('../.cache',{recursive:true})
+  await page.screenshot({path:'../.cache/territories-admin.png',fullPage:true})
+  await page.getByRole('button', { name: 'Opozovi', exact: true }).click()
+  await page.getByLabel('Razlog promjene').fill('Promjena rasporeda')
+  await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
+  await checkText(page, 'Opozvano')
+  assert.equal(await page.getByRole('button', { name: 'Opozovi', exact: true }).count(), 0)
 
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
@@ -166,8 +244,12 @@ try {
   await page.getByLabel('Aktivna uloga').waitFor()
   assert.equal(calls.filter(c=>c.resource==='/api/v1/invitations/accept').length,1)
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('ribolov.pending-invitation')),null)
+  contextMode = 'warden'
+  await page.reload()
+  await checkText(page, 'Područja: Vrbas – gornji tok')
+  assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

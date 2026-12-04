@@ -7,6 +7,8 @@ export interface AccessContext {
   organization: { id: string; name: string } | null
   validFrom: string
   validUntil: string | null
+  /** Areas where a warden may work right now; empty for every other role. */
+  areas: { id: string; name: string; validUntil: string | null }[]
 }
 
 export const roleNames: Record<Role, string> = {
@@ -28,6 +30,8 @@ function isContext(value: unknown): value is AccessContext {
       || !Object.prototype.hasOwnProperty.call(roleNames, value.role)
       || typeof value.validFrom !== 'string'
       || (value.validUntil !== null && typeof value.validUntil !== 'string')) return false
+  if (!Array.isArray(value.areas) || !value.areas.every(area => isRecord(area) && typeof area.id === 'string'
+      && typeof area.name === 'string' && (area.validUntil === null || typeof area.validUntil === 'string'))) return false
   return value.organization === null || (isRecord(value.organization)
     && typeof value.organization.id === 'string' && typeof value.organization.name === 'string')
 }

@@ -4,15 +4,20 @@ import type { AccessContext, Role } from '../../shared/api/access'
 import { roleNames } from '../../shared/api/access'
 import { adminRequest, ApiError, dateLabel, organizationTypes } from '../../shared/api/admin'
 import type { Organization, OrganizationType, User, Assignment, AuditEvent, Affiliation, Page } from '../../shared/api/admin'
+import AreaAdmin from './AreaAdmin.vue'
 import InvitationAdmin from './InvitationAdmin.vue'
+import TerritoryAdmin from './TerritoryAdmin.vue'
 import OrganizationLookup from './OrganizationLookup.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations'
+type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories'
+// These tabs are separate components with their own loading and forms.
+const componentTabs: Tab[] = ['invitations', 'areas', 'territories']
 type Form = '' | 'organization' | 'parent' | 'user' | 'revoke' | 'history'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
-const tabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' }, { id: 'events', name: 'Historija promjena' }]
+const tabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
+  { id: 'areas', name: 'Područja' }, { id: 'territories', name: 'Ovlaštenja ribočuvara' }, { id: 'events', name: 'Historija promjena' }]
 const tab = ref<Tab>('organizations')
 const organizations = ref<Organization[]>([])
 const users = ref<User[]>([])
@@ -63,7 +68,7 @@ async function load() {
 }
 function switchTab(value: Tab) {
   if (saving.value) return
-  tab.value = value; page.value = 0; search.value = ''; form.value = ''; success.value = ''; if(value!=='invitations') void load()
+  tab.value = value; page.value = 0; search.value = ''; form.value = ''; success.value = ''; if (!componentTabs.includes(value)) void load()
 }
 function clearForm() {
   error.value = ''; success.value = ''; reauthenticate.value = false
@@ -125,6 +130,8 @@ const actionNames: Record<string, string> = {
   INVITATION_CREATED: 'Kreiranje poziva', INVITATION_REVOKED: 'Opoziv poziva', INVITATION_RESENT: 'Ponovno slanje poziva', INVITATION_ACCEPTED: 'Prihvatanje poziva',
   BOOTSTRAP_ADMIN: 'Početni administrator', ORGANIZATION_CREATED: 'Nova organizacija', ORGANIZATION_UPDATED: 'Izmjena organizacije',
   PARENT_CHANGED: 'Promjena pripadnosti', USER_CONNECTED: 'Povezivanje naloga', USER_UPDATED: 'Izmjena korisnika', ROLE_GRANTED: 'Dodjela uloge', ROLE_REVOKED: 'Opoziv uloge',
+  AREA_CREATED: 'Novo područje', AREA_UPDATED: 'Izmjena područja', JURISDICTION_ASSIGNED: 'Dodjela nadležnosti nad područjem',
+  TERRITORY_GRANTED: 'Dodjela područja ribočuvaru', TERRITORY_REVOKED: 'Opoziv područja ribočuvaru',
 }
 onMounted(load)
 onBeforeUnmount(() => { requestNumber++; controller?.abort() })
@@ -136,6 +143,8 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
       <button v-for="item in tabs" :key="item.id" :class="{ active: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" :disabled="saving" @click="switchTab(item.id)">{{ item.name }}</button>
     </nav>
     <InvitationAdmin v-if="tab === 'invitations'" :context="context" @busy="saving = $event; emit('busy', $event)" />
+    <AreaAdmin v-else-if="tab === 'areas'" :context="context" @busy="saving = $event; emit('busy', $event)" />
+    <TerritoryAdmin v-else-if="tab === 'territories'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <template v-else>
     <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name ?? 'Sistemski nivo' }}</p>
     <div v-if="error" class="admin-notice error" role="alert">
@@ -208,7 +217,7 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
         </td></tr><tr v-if="!assignments.length"><td colspan="4">Nema dodjela za ovaj pregled.</td></tr>
       </tbody></table>
       <table v-if="tab === 'events'"><caption class="sr-only">Historija administrativnih promjena</caption><thead><tr><th>Vrijeme i radnja</th><th>Odgovorna osoba</th><th>Evidencija</th><th>Razlog</th></tr></thead><tbody>
-        <tr v-for="item in events" :key="item.id"><td>{{ dateLabel(item.occurredAt) }}<small>{{ actionNames[item.action] ?? item.action }}</small></td><td>{{ item.actor }}</td><td>{{ item.organization ?? item.targetUser ?? 'Sistemski nivo' }}<small v-if="item.role">{{ roleNames[item.role] }}</small></td><td>{{ item.reason }}</td></tr>
+        <tr v-for="item in events" :key="item.id"><td>{{ dateLabel(item.occurredAt) }}<small>{{ actionNames[item.action] ?? item.action }}</small></td><td>{{ item.actor }}</td><td>{{ item.organization ?? item.targetUser ?? 'Sistemski nivo' }}<small v-if="item.role">{{ roleNames[item.role] }}</small><small v-if="item.area">Područje: {{ item.area }}</small></td><td>{{ item.reason }}</td></tr>
         <tr v-if="!events.length"><td colspan="4">Nema zabilježenih promjena.</td></tr>
       </tbody></table>
     </div>

@@ -49,6 +49,10 @@ public class AdminAuthorization {
         if (context.getRole() != Role.SYSTEM_ADMIN) throw new AccessDeniedException("Radnja zahtijeva sistemskog administratora.");
     }
 
+    public void association(RoleAssignment context) {
+        if (context.getRole() != Role.ASSOCIATION_ADMIN) throw new AccessDeniedException("Radnja zahtijeva administratora udruženja.");
+    }
+
     public void organization(RoleAssignment context, UUID id) {
         if (context.getRole() != Role.SYSTEM_ADMIN && !context.getOrganization().getId().equals(id))
             throw new AccessDeniedException("Organizacija nije dostupna u izabranoj ulozi.");

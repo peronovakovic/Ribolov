@@ -7,7 +7,8 @@ import org.springframework.http.*;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
-@RestControllerAdvice(assignableTypes = {AdministrationController.class, ba.ribolov.access.internal.invitations.InvitationController.class})
+@RestControllerAdvice(assignableTypes = {AdministrationController.class, ba.ribolov.access.internal.invitations.InvitationController.class,
+        ba.ribolov.access.internal.territory.TerritoryController.class})
 class AdministrationErrors {
     @ExceptionHandler(ReauthenticationRequired.class)
     ResponseEntity<ProblemDetail> reauthenticate(ReauthenticationRequired error) {

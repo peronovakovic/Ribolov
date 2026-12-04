@@ -42,7 +42,8 @@ onMounted(refresh)
       <p v-else>Odaberite ulogu za rad s evidencijama.</p>
     </template>
     <ul v-else-if="contexts.length" class="context-list">
-      <li v-for="context in contexts" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Vlastiti profil' }}</span></li>
+      <li v-for="context in contexts" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Vlastiti profil' }}</span>
+        <span v-if="context.role === 'WARDEN'">{{ context.areas.length ? 'Područja: ' + context.areas.map(area => area.name).join(', ') : 'Trenutno nemate dodijeljeno područje.' }}</span></li>
     </ul>
     <p v-else>Vaš nalog još nema aktivna poslovna ovlaštenja. Obratite se administratoru.</p>
   </section>

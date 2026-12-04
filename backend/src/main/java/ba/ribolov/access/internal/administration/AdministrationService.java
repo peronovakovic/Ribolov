@@ -126,7 +126,7 @@ public class AdministrationService {
     public AdminViews.Page<AdminViews.Event> events(AdminCaller caller, UUID contextId, int page) {
         var context = authorization.require(caller, contextId, false);
         var q = em.createQuery("select e from AdministrationEvent e join fetch e.actor left join fetch e.organization"
-                + " left join fetch e.targetUser left join fetch e.assignment"
+                + " left join fetch e.targetUser left join fetch e.assignment left join fetch e.area"
                 + (context.getRole() == Role.SYSTEM_ADMIN ? "" : " where e.organization.id = :organization")
                 + " order by e.occurredAt desc, e.id", AdministrationEvent.class).setFirstResult(offset(page)).setMaxResults(51);
         if (context.getRole() != Role.SYSTEM_ADMIN) q.setParameter("organization", context.getOrganization().getId());
@@ -134,7 +134,8 @@ public class AdministrationService {
         return new AdminViews.Page<>(events.stream().limit(50).map(e -> new AdminViews.Event(e.getId(), e.getOccurredAt(),
                 e.getAction().name(), e.getActor().getDisplayName(), e.getOrganization() == null ? null : e.getOrganization().getName(),
                 e.getTargetUser() == null ? null : e.getTargetUser().getDisplayName(),
-                e.getAssignment() == null ? null : e.getAssignment().getRole(), e.getReason())).toList(), page, events.size() > 50);
+                e.getAssignment() == null ? null : e.getAssignment().getRole(), e.getReason(),
+                e.getArea() == null ? null : e.getArea().getName())).toList(), page, events.size() > 50);
     }
 
     private void record(RoleAssignment actor, Organization organization, ApplicationUser target,
