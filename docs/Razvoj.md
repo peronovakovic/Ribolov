@@ -9,6 +9,20 @@
 
 U IntelliJ IDEA uvezi korijenski `pom.xml`. Android projekt se otvara iz `mobile/android`. Za web se koristi `frontend/package.json`.
 
+## Pokretanje jednim pozivom
+
+Pokreni Docker Desktop, pa iz korijena projekta izvrši:
+
+```powershell
+.\scripts\Start-Local.ps1
+```
+
+Skripta kreira `.env` samo ako ne postoji, a postojeće postavke i kredencijale čuva. Očekuje portove web 5174, backend 8081, PostgreSQL 5433 i Keycloak 8180. Podigne infrastrukturu, ažurira redirect/origin adrese klijenta `ribolov-web`, dodaje njegov `basic` scope i primjenjuje lokalnu temu prijave. Postojeće korisnike i tokove prijave zadržava. Stariji realm bez MFA tokova i dalje treba nadograditi prema uputama niže.
+
+Backend i web rade u pozadini, uz logove u `.cache/local-runtime`. Backend koristi postojeći izvršni JAR ako je noviji od glavnog izvornog koda i konfiguracije; inače ga prvo izgradi Mavenom. Skripta ponovo koristi procese koje je već pokrenula i za nove procese provjerava zauzetost portova. Ne dodjeljuje aplikacijske uloge; prvi administrator se postavlja postupkom niže.
+
+Ako terminal nema pristup Docker daemonu (`permission denied`), infrastruktura se ne može pokrenuti iz njega. Pokreni skriptu iz svog lokalnog PowerShell terminala koji ima pristup Docker Desktopu.
+
 ## Infrastruktura
 
 Iz korijena, prvi put:
@@ -23,11 +37,11 @@ Postojeći `.env` ne treba prepisivati. Primjer sadrži javne lokalne lozinke; z
 
 | Servis | Adresa |
 | --- | --- |
-| Web razvojni server | http://localhost:5173 |
-| Backend | http://localhost:8080 |
+| Web razvojni server | http://localhost:5174 |
+| Backend | http://localhost:8081 |
 | Keycloak | http://localhost:8180 |
 | Mailpit razvojni sandučić | http://localhost:8025; SMTP localhost:1025 |
-| PostgreSQL | localhost:5432, baza `ribolov` |
+| PostgreSQL | localhost:5433, baza `ribolov` |
 
 Compose portovi baze i Keycloaka vezani su za lokalni računar. PostgreSQL volume čuva podatke između pokretanja. Init skripta izvršava se samo na praznom volume-u. Promjena lozinke u `.env` ne mijenja već kreirani DB račun; tada lozinke treba uskladiti u bazi.
 
@@ -64,7 +78,7 @@ Za provjeru prijave:
 
 1. Otvori Keycloak na portu 8180; prijavi se kao `admin` s lokalnom administratorskom lozinkom.
 2. Odaberi realm `ribolov`, kreiraj testnog korisnika i postavi mu lozinku.
-3. Otvori web na portu 5173 i odaberi „Prijavite se”.
+3. Otvori web na portu 5174 i odaberi „Prijavite se”.
 4. Provjeri da se nakon prijave prikazuje identitet korisnika i da odjava završava na početnom ekranu.
 
 Testni korisnik nema poslovna ovlaštenja. Nisu kreirani demo članovi, dozvole ili uplate. Keycloak administratorski nalog nije aplikacijski korisnik.
@@ -116,7 +130,7 @@ Web build uključuje TypeScript provjeru. Web CI trenutno koristi Windows runner
 Na pokrenutoj razvojnoj bazi ili zasebnoj testnoj bazi postavi:
 
 ```powershell
-$env:IT_DATABASE_URL = 'jdbc:postgresql://localhost:5432/ribolov'
+$env:IT_DATABASE_URL = 'jdbc:postgresql://localhost:5433/ribolov'
 $env:IT_MIGRATION_USERNAME = 'ribolov_owner'
 $env:IT_DATABASE_USERNAME = 'ribolov_app'
 # IT_MIGRATION_PASSWORD i IT_DATABASE_PASSWORD postavi iz lokalne konfiguracije.
@@ -165,3 +179,20 @@ Android CI eksplicitno instalira `platform-tools`, `platforms;android-35` i `bui
 Lokalno ograničeno Windows okruženje i dalje ne može pristupiti Docker daemonu, a puni Maven lifecycle nailazi na zabranu zatvaranja javac arhiva. Raniji odvojeni lokalni testovi i PostgreSQL 15.1 provjera nisu zamjena za gore navedeni puni CI rezultat. Dodatno je lokalno prošlo svih 10 sigurnosnih testova, uključujući izdavanje stvarnog CSRF tokena i slanje zaštićenog zahtjeva s njim.
 
 OIDC test koristi testnog korisnika s unaprijed potvrđenom adresom. Samostalna registracija i klik na Keycloak verifikacijsku e-poruku još nisu obuhvaćeni tim testom. CI ne potvrđuje spremnost kompletne operativne verzije: osobe, članstvo, dozvole, naplata i teren još slijede.
+## Izgled prijave
+
+Tema `ribolov` je u `infra/keycloak/themes/ribolov/login`. Prijava, registracija, obnova lozinke, potvrda e-mail adrese i OTP koriste zajednički izgled portala. Podržani su bosanski i engleski jezik. Lozinke i OTP i dalje obrađuje Keycloak kroz postojeći OIDC tok; portal ne prima lozinku.
+
+Za postojeće lokalno okruženje, iz korijena projekta:
+
+```powershell
+docker compose --env-file .env -f infra/compose.yml up -d keycloak
+# Kada se Keycloak pokrene:
+.\scripts\Set-LocalLoginTheme.ps1
+```
+
+Prva naredba dodaje read-only mount teme bez brisanja baze. Druga provjerava da je tema dostupna, postavlja je na postojećem realmu, uključuje jezike i podešava link nazad na portal. Ne prepisuje korisnike, lozinke, uloge ili tokove prijave. `Start-Local.ps1` već izvršava oba koraka.
+
+Otvorite portal na http://localhost:5174 i odaberite „Prijavite se”. Keycloak ostaje na portu 8180, a ekran nosi izgled Ribolova. Administratorska konzola zadržava svoj postojeći izgled.
+
+CSS, SVG ilustracije i prevodi mogu se mijenjati u folderu teme. Lokalni Compose isključuje keširanje teme radi razvoja; u produkciji keširanje treba uključiti. `template.ftl` je izveden iz Keycloak 26.7.0 rasporeda, dok se obrasci nasljeđuju. Pri nadogradnji Keycloaka uporediti predložak i ponoviti `npm --prefix frontend run test:oidc` u testnom okruženju. Ovaj test sada provjerava i temu na desktopu/telefonu, jezike, greške, registracijski ekran i obnovu lozinke. Izvor: [Keycloak upute za teme](https://www.keycloak.org/ui-customization/themes).

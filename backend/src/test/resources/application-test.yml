@@ -13,7 +13,7 @@ spring:
   flyway:
     enabled: false
 ribolov:
-  web-url: http://localhost:5173/
+  web-url: http://localhost:5174/
   database:
     identity-context: false
   security:

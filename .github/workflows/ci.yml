@@ -65,7 +65,7 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium
       - name: Start isolated Keycloak
-        run: docker run --detach --name ribolov-keycloak-ci --network host -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-idp-password quay.io/keycloak/keycloak:26.7.0 start-dev --http-port=8180 --hostname=http://localhost:8180
+        run: docker run --detach --name ribolov-keycloak-ci --network host --volume "$GITHUB_WORKSPACE/infra/keycloak/themes/ribolov:/opt/keycloak/themes/ribolov:ro" -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-idp-password quay.io/keycloak/keycloak:26.7.0 start-dev --http-port=8180 --hostname=http://localhost:8180
       - name: Verify real OIDC and OTP
         working-directory: frontend
         env:

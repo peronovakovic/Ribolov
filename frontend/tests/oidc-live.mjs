@@ -6,6 +6,7 @@ import { resolve, dirname, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { createOtpGenerator } from './support/otp.mjs'
+import { verifyLoginTheme } from './support/login-theme.mjs'
 import { spawn } from 'node:child_process'
 
 // Creates only a uniquely named test realm. Requires an isolated development/CI database.
@@ -33,14 +34,15 @@ async function kc(path,method='GET',body){
 }
 const nextOtp = createOtpGenerator()
 async function authenticate(page,renew=false){
- await page.goto('http://localhost:5173/oauth2/authorization/keycloak')
+ await page.goto('http://localhost:5174/oauth2/authorization/keycloak')
  let submittedOtp=false
  for(let step=0;step<30;step++){
-  if(page.url().startsWith('http://localhost:5173/')&&!page.url().includes('/oauth2/')&&!page.url().includes('/login/')){
+  if(page.url().startsWith('http://localhost:5174/')&&!page.url().includes('/oauth2/')&&!page.url().includes('/login/')){
    assert.ok(submittedOtp,'MFA must be exercised during '+(renew?'renewal':'login'));return
   }
   const secret=page.locator('#kc-totp-secret-key')
   if(await secret.isVisible()){
+   assert.equal(await page.locator('body.ribolov-auth').count(),1,'OTP setup uses the Ribolov theme')
    otpSecret=await secret.innerText()
    await page.locator('#totp').fill(await nextOtp(otpSecret))
    const label=page.locator('#userLabel');if(await label.isVisible())await label.fill('CI authenticator')
@@ -50,6 +52,7 @@ async function authenticate(page,renew=false){
    await page.locator('#username').fill(email);await page.locator('#password').fill(password)
    await page.locator('#kc-login').click()
   }else if(await page.locator('#otp').isVisible()){
+   assert.equal(await page.locator('body.ribolov-auth').count(),1,'OTP login uses the Ribolov theme')
    assert.ok(otpSecret,'OTP setup must have completed')
    await page.locator('#otp').fill(await nextOtp(otpSecret));await page.locator('#kc-login').click();submittedOtp=true
   }else if(await page.locator('#mode-manual').isVisible()){
@@ -101,18 +104,19 @@ try{
    res.end(await readFile(file))
   }catch{res.writeHead(404);res.end()}
  })
- await new Promise((ok,fail)=>{web.once('error',fail);web.listen(5173,'127.0.0.1',ok)})
+ await new Promise((ok,fail)=>{web.once('error',fail);web.listen(5174,'127.0.0.1',ok)})
  await mkdir(resolve(root,'.cache'),{recursive:true});logFile=await open(resolve(root,'.cache/oidc-backend.log'),'w')
  backend=spawn(process.env.JAVA_HOME?resolve(process.env.JAVA_HOME,'bin',process.platform==='win32'?'java.exe':'java'):'java',
   ['-jar',resolve(root,'backend/target/ribolov-backend-0.1.0-SNAPSHOT.jar')],{
    cwd:root,stdio:['ignore',logFile.fd,logFile.fd],env:{...process.env,
     DATABASE_URL:process.env.IT_DATABASE_URL,DATABASE_USERNAME:process.env.IT_DATABASE_USERNAME,DATABASE_PASSWORD:process.env.IT_DATABASE_PASSWORD,
     MIGRATION_USERNAME:process.env.IT_MIGRATION_USERNAME,MIGRATION_PASSWORD:process.env.IT_MIGRATION_PASSWORD,
-    OIDC_ISSUER:keycloak+'/realms/'+realmName,OIDC_WEB_SECRET:clientSecret,WEB_URL:'http://localhost:5173/',SESSION_COOKIE_SECURE:'false',
+    OIDC_ISSUER:keycloak+'/realms/'+realmName,OIDC_WEB_SECRET:clientSecret,WEB_URL:'http://localhost:5174/',SESSION_COOKIE_SECURE:'false',
     SERVER_PORT:'8080',INVITATION_DELIVERY_ENABLED:'false'}})
  backend.once('error',error=>{backendError=error})
  await waitFor('http://localhost:8080/actuator/health/liveness')
  browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH})
+ await verifyLoginTheme(browser,'http://localhost:5174/oauth2/authorization/keycloak')
  const page=await browser.newPage()
  await authenticate(page);await assertSession(page)
  for(let renewal=0;renewal<2;renewal++){await authenticate(page,true);await assertSession(page)}
