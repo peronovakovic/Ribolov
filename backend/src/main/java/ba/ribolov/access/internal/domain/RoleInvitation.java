@@ -36,16 +36,16 @@ public class RoleInvitation {
         this.id=id; this.email=normalizeEmail(email); this.role=role; this.organization=organization; this.invitedBy=invitedBy;
         this.tokenHash=tokenHash; this.createdAt=now; this.expiresAt=now.plus(Duration.ofHours(48)); this.nextAttemptAt=now;
         if (validUntil!=null && !validUntil.isAfter(expiresAt))
-            throw new IllegalArgumentException("Kraj ovlaĹˇtenja mora biti poslije isteka poziva (48 sati).");
+            throw new IllegalArgumentException("Kraj ovlaštenja mora biti poslije isteka poziva (48 sati).");
         this.validUntil=validUntil;
         // Validate scope with the same domain invariant as the resulting assignment.
         RoleAssignment.validateScope(role, organization);
     }
     public static String normalizeEmail(String value) {
-        if(value==null) throw new IllegalArgumentException("Unesite adresu e-poĹˇte.");
+        if(value==null) throw new IllegalArgumentException("Unesite adresu e-pošte.");
         String email=value.strip().toLowerCase(Locale.ROOT);
         if(email.length()>254 || !email.matches("[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\\.[a-z]{2,63}"))
-            throw new IllegalArgumentException("Adresa e-poĹˇte nije ispravna.");
+            throw new IllegalArgumentException("Adresa e-pošte nije ispravna.");
         return email;
     }
     public boolean pendingAt(Instant now) { return acceptedAt==null && revokedAt==null && now.isBefore(expiresAt); }
@@ -57,17 +57,17 @@ public class RoleInvitation {
                   && (role==Role.OPERATOR || role==Role.WARDEN));
     }
     public void accept(RoleAssignment assignment, Instant now) {
-        if(!pendingAt(now)) throw new IllegalStateException("Poziv viĹˇe nije vaĹľeÄ‡i.");
+        if(!pendingAt(now)) throw new IllegalStateException("Poziv više nije važeći.");
         acceptedAssignment=assignment; acceptedAt=now;
     }
     public void revoke(Instant now) {
-        if(!pendingAt(now)) throw new IllegalStateException("Poziv viĹˇe nije na ÄŤekanju.");
+        if(!pendingAt(now)) throw new IllegalStateException("Poziv više nije na čekanju.");
         revokedAt=now;
     }
     public void delivered(Instant now) { attempts++; sentAt=now; deliveryFailure=null; }
     public void failed(Instant now) { attempts++; deliveryFailure="DELIVERY_FAILED"; nextAttemptAt=now.plusSeconds(Math.min(3600,60L << Math.min(attempts,6))); }
     public void retry(Instant now) {
-        if(!pendingAt(now) || !authorizesAt(now)) throw new IllegalStateException("Poziv viĹˇe nije vaĹľeÄ‡i.");
+        if(!pendingAt(now) || !authorizesAt(now)) throw new IllegalStateException("Poziv više nije važeći.");
         attempts=0; sentAt=null; deliveryFailure=null; nextAttemptAt=now;
     }
     public String status(Instant now) {

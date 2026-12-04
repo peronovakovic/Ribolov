@@ -13,7 +13,7 @@ public final class AdminViews {
     public record Assignment(UUID id, Long version, UserSummary user, ParentView organization, Role role,
                              Instant validFrom, Instant validUntil, Instant revokedAt) {}
     public record Event(UUID id, Instant occurredAt, String action, String actor, String organization,
-                        String targetUser, Role role, String reason) {}
+                        String targetUser, Role role, String reason, String area) {}
     public record Page<T>(List<T> items, int page, boolean hasNext) {}
     public record CreateUser(String subject, String displayName, String reason) {}
     public record UpdateUser(Long version, String displayName, boolean active, String reason) {}

@@ -2,7 +2,7 @@
 
 Informacioni sistem za upravljanje sportskim ribolovom Republike Srpske.
 
-Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz MFA provjeru, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Evidencija članova, izdavanje dozvola i terenske kontrole tek slijede.
+Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz MFA provjeru, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Evidencija članova, izdavanje dozvola i terenske kontrole tek slijede.
 
 ## Struktura
 
@@ -69,6 +69,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [JPA relacije bez poslovnih šifara](docs/adr/0002-jpa-relacije-bez-poslovnih-sifara.md)
 - [Organizacije i pristup: implementirano i naredni koraci](docs/Organizacije_i_pristup.md)
 - [Pozivi, e-pošta i provjera prijave](docs/Pozivi_i_prijava.md)
+- [Područja, nadležnost i teritorijalna ovlaštenja ribočuvara](docs/Teritorijalna_ovlastenja.md)
 - [OpenAPI ugovor](docs/api/openapi.yaml)
 
-Slijede teritorijalna ovlaštenja te osobe i članstvo. Detaljan implementirani opseg i preostali posao opisani su u dokumentu o organizacijama i pristupu.
+Slijede osobe i članstvo. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu te o teritorijalnim ovlaštenjima.

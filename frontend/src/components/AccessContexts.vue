@@ -31,6 +31,7 @@ onMounted(refresh)
       <li v-for="context in contexts" :key="context.id">
         <strong>{{ roleNames[context.role] }}</strong>
         <span>{{ context.organization?.name ?? (context.role === 'ANGLER' ? 'Vlastiti profil' : 'Sistemski nivo') }}</span>
+        <span v-if="context.role === 'WARDEN'">{{ context.areas.length ? 'Područja: ' + context.areas.map(area => area.name).join(', ') : 'Trenutno nemate dodijeljeno područje.' }}</span>
       </li>
     </ul>
   </section>

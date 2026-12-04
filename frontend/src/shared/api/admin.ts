@@ -3,7 +3,11 @@ export type OrganizationType = 'MINISTRY' | 'FEDERATION' | 'ASSOCIATION'
 export interface Organization { id: string; version: number; name: string; type: OrganizationType; status: string; contactEmail: string | null; contactPhone: string | null; parent: { id: string; name: string } | null }
 export interface User { id: string; version: number; subject: string; displayName: string; active: boolean }
 export interface Assignment { id: string; version: number; user: { id: string; displayName: string }; organization: { id: string; name: string } | null; role: Role; validFrom: string; validUntil: string | null; revokedAt: string | null }
-export interface AuditEvent { id: string; occurredAt: string; action: string; actor: string; organization: string | null; targetUser: string | null; role: Role | null; reason: string }
+export interface AuditEvent { id: string; occurredAt: string; action: string; actor: string; organization: string | null; targetUser: string | null; role: Role | null; reason: string; area: string | null }
+export interface Jurisdiction { id: string; organization: { id: string; name: string }; validFrom: string; validUntil: string | null; basis: string }
+export interface Area { id: string; version: number; name: string; jurisdiction: Jurisdiction | null }
+export type TerritoryStatus = 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' | 'REVOKED' | 'ROLE_INACTIVE' | 'NO_JURISDICTION'
+export interface TerritoryAuthorization { id: string; version: number; assignmentId: string; warden: { id: string; displayName: string }; organization: { id: string; name: string }; area: { id: string; name: string }; validFrom: string; validUntil: string | null; revokedAt: string | null; status: TerritoryStatus }
 export interface Affiliation { id: string; parent: { id: string; name: string }; validFrom: string; validUntil: string | null }
 export interface Page<T> { items: T[]; page: number; hasNext: boolean }
 export const organizationTypes: Record<OrganizationType, string> = { MINISTRY: 'Ministarstvo', FEDERATION: 'Savez', ASSOCIATION: 'Udruženje' }
@@ -33,4 +37,11 @@ export async function adminRequest<T>(context: string, path: string, method = 'G
 }
 export function dateLabel(value: string | null): string {
   return value ? new Date(value).toLocaleString('sr-Latn-BA', { dateStyle: 'medium', timeStyle: 'short' }) : 'Bez krajnjeg roka'
+}
+/** Converts a datetime-local value in the device time zone to a UTC instant; an empty field means "not set". */
+export function instantOrNull(value: string): string | null {
+  if (!value) return null
+  const result = new Date(value)
+  if (Number.isNaN(result.getTime())) throw new Error('Datum nije ispravan.')
+  return result.toISOString()
 }

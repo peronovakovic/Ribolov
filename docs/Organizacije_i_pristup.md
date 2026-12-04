@@ -37,9 +37,11 @@ Sve mutacije i njihov audit izvršavaju se u istoj transakciji. Audit ima autora
 | Ime i aktivnost lokalnog korisnika | Da, uz zaštitu sistemskih administratora | Nije dostupno |
 | Pregled korisnika | Svi lokalni nalozi | Korisnici s dodjelom u izabranom udruženju |
 | Poziv i opoziv uloge | Analitičar Ministarstva/Saveza, administrator udruženja | Operater i ribočuvar vlastitog udruženja |
+| Područja i nadležnost udruženja | Unos, izmjena naziva i dodjela nadležnosti | Pregled za vlastito udruženje |
+| Teritorijalna ovlaštenja ribočuvara | Pregled | Dodjela i opoziv za vlastite ribočuvare i područja |
 | Historija administrativnih radnji | Sistemski pregled | Samo izabrano udruženje |
 
-Sistemska uloga i uloga ribolovca nisu dostupne za dodjelu kroz ovaj API. Dodjela ribočuvara još ne daje teritorijalni pristup kontrolama ili dozvolama.
+Sistemska uloga i uloga ribolovca nisu dostupne za dodjelu kroz ovaj API. Uloga ribočuvara sama ne daje pristup području: područja mu dodjeljuje administrator udruženja kroz [teritorijalna ovlaštenja](Teritorijalna_ovlastenja.md). Primjena tog opsega na provjeru dozvola i kontrole slijedi s tim modulima.
 
 Svaki zahtjev bira tačno jednu vlastitu važeću dodjelu kroz `X-Access-Context`. Privilegije različitih uloga se ne sabiraju. Web pri promjeni konteksta uklanja prethodne podatke i obrazac. Aktivnost naloga, organizacije i dodjele provjerava se pri svakom zahtjevu.
 
@@ -54,7 +56,7 @@ Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-a
 - Keycloak razvojni realm ima tok lozinka + OTP i nivo autentikacije 2 za web. Promjena JSON-a ne mijenja ranije uvezeni realm; vidi razvojni vodič.
 - Transakcijski PostgreSQL kontekst koristi `set_config(..., true)`. RLS nezavisno ograničava izabrano udruženje, dozvoljene uloge, MFA i svježinu prijave.
 - Primalac poziva dobija pristup samo svom pozivu i potrebnim povezanim zapisima; ne otvara se globalna pretraga korisnika.
-- V002 uvodi organizacije, korisnike, pripadnosti i dodjele, FK i exclusion ograničenja. V003 uvodi administrativni audit, ime za prikaz, uske write politike i prava ažuriranja pojedinih kolona. V004 dodaje pozive i njihove politike.
+- V002 uvodi organizacije, korisnike, pripadnosti i dodjele, FK i exclusion ograničenja. V003 uvodi administrativni audit, ime za prikaz, uske write politike i prava ažuriranja pojedinih kolona. V004 dodaje pozive i njihove politike. V005 dodaje područja, nadležnost udruženja i teritorijalna ovlaštenja ribočuvara.
 - Runtime `ribolov_app` nije vlasnik tabela niti ima `BYPASSRLS`. Migracije i jednokratni bootstrap koristi zaseban vlasnik.
 - Odgovori su DTO objekti s `Cache-Control: no-store`. Zastarjele verzije i konflikt perioda daju 409; odbijeni upisi ne ponavljaju se automatski.
 
@@ -68,7 +70,8 @@ Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-a
 - `GET /users`, `PUT /users/{id}`;
 - `GET /roles`, `POST /roles/{id}/revoke`;
 - `GET /events`;
-- `GET/POST /invitations`, `POST /invitations/{id}/revoke` i `POST /invitations/{id}/retry`.
+- `GET/POST /invitations`, `POST /invitations/{id}/revoke` i `POST /invitations/{id}/retry`;
+- rute za područja, nadležnost i ovlaštenja ribočuvara, opisane u [zasebnom dokumentu](Teritorijalna_ovlastenja.md#api-i-web).
 
 Primalac koristi `POST /api/v1/invitations/preview` i `POST /api/v1/invitations/accept`.
 
@@ -84,4 +87,4 @@ TypeScript provjera i produkcijski web build prolaze. Browser test u `frontend/t
 
 [CI provjera](https://github.com/peronovakovic/Ribolov/actions/runs/45369955061) potvrdila je puni `mvn -Ppostgres-it verify`, stvarni Keycloak OIDC/OTP tok s obnovom prijave i odjavom te Android unit testove i debug APK. Novi sigurnosni test provjerava stvarno izdati CSRF token i odbija nedostajući ili neispravan token. Lokalno ograničenje javac arhiva ostaje specifično za ograničeni Windows izvršni prostor.
 
-Naredne cjeline su teritorijalna ovlaštenja, arhiviranje uz provjeru obaveza te osobe i članstvo. Pozivni tok iz IAM-06 je implementiran, a stvarna Keycloak prijava potvrđena u CI-ju. Samostalna registracija i klik na verifikacijsku e-poruku ostaju zaseban scenarij prihvatanja. Opšti audit, dozvole, naplata i terenske kontrole još nisu završeni.
+Teritorijalna ovlaštenja ribočuvara implementirana su 4.12.2026. Naredne cjeline su arhiviranje uz provjeru obaveza te osobe i članstvo. Pozivni tok iz IAM-06 je implementiran, a stvarna Keycloak prijava potvrđena u CI-ju. Samostalna registracija i klik na verifikacijsku e-poruku ostaju zaseban scenarij prihvatanja. Opšti audit, dozvole, naplata i terenske kontrole još nisu završeni.
