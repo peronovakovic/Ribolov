@@ -41,7 +41,7 @@ Tačne verzije su u Maven/Gradle konfiguraciji, `frontend/package-lock.json` i C
 | --- | --- |
 | `organizations` | Organizacije, kontakti i vremenska historija hijerarhije |
 | `access` | Korisnički pristup, dodjele uloga, teritorijalna ovlaštenja ribočuvara i veze na OIDC identitete |
-| `people` | Osobe, veza s udruženjem koje ih vodi i provjere identiteta; povezivanje naloga i spajanje duplikata tek slijede |
+| `people` | Osobe, veza s udruženjem koje ih vodi, provjere identiteta i veza osobe s korisničkim nalogom; spajanje duplikata tek slijedi |
 | `membership` | Članstvo osobe u organizaciji i sezoni |
 | `waters` | Ribolovna područja i nadležnost udruženja; vode, prostorne granice i režimi tek slijede |
 | `billing` | Uplate, raspodjele, ispravke i finansijske reference |
@@ -52,7 +52,7 @@ Tačne verzije su u Maven/Gradle konfiguraciji, `frontend/package-lock.json` i C
 | `notifications` | SMTP transport; ostala asinhrona obavještenja tek slijede |
 | `audit` | Evidencija poslovnih i sigurnosnih promjena |
 
-Postoji 12 modula. `organizations` i `access` sadrže JPA entitete, migracije, pregled vlastitih ovlaštenja i administrativne API/web tokove s auditom. Detalji i granice ovog koraka su u [Organizacije i pristup](Organizacije_i_pristup.md). `waters` sadrži područja i nadležnost udruženja, a `access` teritorijalna ovlaštenja ribočuvara; vidi [Teritorijalna ovlaštenja](Teritorijalna_ovlastenja.md). `people` sadrži evidenciju osoba s vlastitim rutama i auditom; vidi [Osobe](Osobe.md). Modul notifications pruža SMTP transport; red poziva i retry podaci ostaju u vlasništvu access modula. Ostali moduli još nemaju domenske tabele ili ekrane.
+Postoji 12 modula. `organizations` i `access` sadrže JPA entitete, migracije, pregled vlastitih ovlaštenja i administrativne API/web tokove s auditom. Detalji i granice ovog koraka su u [Organizacije i pristup](Organizacije_i_pristup.md). `waters` sadrži područja i nadležnost udruženja, a `access` teritorijalna ovlaštenja ribočuvara; vidi [Teritorijalna ovlaštenja](Teritorijalna_ovlastenja.md). `people` sadrži evidenciju osoba i povezivanje naloga, s vlastitim rutama, auditom i redom poziva; vidi [Osobe](Osobe.md). Modul notifications pruža SMTP transport; red poziva i retry podaci ostaju u vlasništvu access modula. Ostali moduli još nemaju domenske tabele ili ekrane.
 
 Moduli izlažu DTO-ove i servisne ugovore kroz named interface `api`. Za stvarne međumodulske JPA veze organizacije izlažu `organizations :: model`, područja `waters :: model`, nalozi i dodjele uloga `access :: model`, a osobe `people :: model`; to ne otvara pravo tuđeg upisa. Pri dodavanju funkcionalnosti struktura je:
 
@@ -71,7 +71,7 @@ Prazne slojeve ne dodajemo unaprijed. Postojeći mali sigurnosni adapteri nalaze
 Pravila razvoja:
 
 1. Modul koristi drugi modul preko odobrenog named interface-a (`api`, odnosno `model` za JPA reference). Ne koristi tuđi repozitorij, internu klasu ili SQL tabelu za upis.
-2. Svaka nova zavisnost eksplicitno se dodaje u `@ApplicationModule(allowedDependencies = ...)`, npr. `people :: api`. Postojeće zavisnosti su `access` → `organizations :: model`, `organizations :: api`, `waters :: model`, `waters :: api` i `notifications :: api`, `waters` → `organizations :: model` te `people` → `access :: api`, `access :: model` i `organizations :: model`.
+2. Svaka nova zavisnost eksplicitno se dodaje u `@ApplicationModule(allowedDependencies = ...)`, npr. `people :: api`. Postojeće zavisnosti su `access` → `organizations :: model`, `organizations :: api`, `waters :: model`, `waters :: api` i `notifications :: api`, `waters` → `organizations :: model` te `people` → `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api`.
 3. Transakciju započinje aplikacijski slučaj upotrebe. U istoj bazi dozvoljeno je pozvati drugi javni ugovor u istoj transakciji kada poslovni invariant to traži.
 4. Slanje poruka, izrada dokumenata i obavještavanje idu poslije potvrde transakcije preko trajnog outbox-a. Trajni red poziva je implementiran; opšti outbox drugih slučajeva tek slijedi.
 5. Arhitektonski test provjerava postojanje svih modula, cikluse i neovlaštene zavisnosti. Novi poslovni slučaj dobija test koji provjerava njegovo pravilo, a ne samo strukturu metoda.
@@ -106,7 +106,7 @@ Pri kreiranju prvih domenskih tabela uvode se:
 - Optimističko zaključavanje promjenjivih zapisa, jedinstveni indeksi i strani ključevi za ključne invariante.
 - Iznosi kao decimalni novčani tipovi s valutom; bez floating-point računanja.
 
-RLS je implementiran za pregled vlastitih ovlaštenja i administrativne slučajeve. V003 dodaje upis samo dozvoljenih uloga/organizacija uz svježi MFA kontekst, pregled historije za SYS i audit u opsegu aktivne dodjele. Runtime prava ažuriranja ograničena su na promjenjive kolone; audit se ne može mijenjati ili brisati. V005 dodaje područja, nadležnost i teritorijalna ovlaštenja: politike su ograničene na udruženje aktivne dodjele, a ribočuvar čita samo područja u kojima njegovo ovlaštenje trenutno važi. V006 dodaje evidenciju osoba: službenik vidi samo osobe koje je evidentiralo njegovo udruženje, a administrator sistema nijednu. Ostale domenske tabele još ne postoje i dobit će zasebne politike uz implementaciju; odvojene šeme same ne pružaju izolaciju.
+RLS je implementiran za pregled vlastitih ovlaštenja i administrativne slučajeve. V003 dodaje upis samo dozvoljenih uloga/organizacija uz svježi MFA kontekst, pregled historije za SYS i audit u opsegu aktivne dodjele. Runtime prava ažuriranja ograničena su na promjenjive kolone; audit se ne može mijenjati ili brisati. V005 dodaje područja, nadležnost i teritorijalna ovlaštenja: politike su ograničene na udruženje aktivne dodjele, a ribočuvar čita samo područja u kojima njegovo ovlaštenje trenutno važi. V006 dodaje evidenciju osoba: službenik vidi samo osobe koje je evidentiralo njegovo udruženje, a administrator sistema nijednu. V007 dodaje pozive za povezivanje naloga i vezu osobe s nalogom: primalac vidi samo svoj poziv i pozvanu osobu, a vlastiti nalog i ulogu ribolovca može kreirati samo dok ima važeći poziv. Ostale domenske tabele još ne postoje i dobit će zasebne politike uz implementaciju; odvojene šeme same ne pružaju izolaciju.
 
 ## Uplate, dozvole i događaji
 
@@ -114,7 +114,7 @@ Uplata i dozvola imaju različite životne cikluse. Evidentirana uplata nije izd
 
 Ponavljanje zahtjeva mora vratiti isti rezultat; djelimičan kvar ne smije proizvesti duple dozvole ili dvostruko trošenje iste uplate. Potrebni su transakcijski invariant, jedinstveni ključ i zaključavanje relevantnog salda/raspodjele. Korekcije ostavljaju trag; finansijski i audit podaci se ne prepisuju bez historije.
 
-Pozivi već koriste trajni red u access modulu, uz SMTP adapter u notifications. Opšti outbox poslovnih događaja tek slijedi. Retry obrada mora biti idempotentna, s brojem pokušaja i pregledom trajno neuspjelih poruka.
+Pozivi za poslovne uloge koriste trajni red u access modulu, a pozivi za povezivanje naloga u people modulu, oba uz SMTP adapter u notifications. Opšti outbox poslovnih događaja tek slijedi. Retry obrada mora biti idempotentna, s brojem pokušaja i pregledom trajno neuspjelih poruka.
 
 ## Android i offline rad
 

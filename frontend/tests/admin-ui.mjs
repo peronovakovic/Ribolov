@@ -17,8 +17,10 @@ let areas = [], territories = [], contextMode = 'admin'
 const operator = uuid(9)
 contexts.push({ id: operator, role: 'OPERATOR', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null, areas: [] })
 let people = [], personEvents = []
-const personView = ({ checks, ...person }) => person
-const personDetails = person => ({ person: personView(person), registeredAt: date, registeredBy: 'Test operater', verifications: person.checks })
+const personView = ({ checks, account, invitation, ...person }) => person
+const personDetails = person => ({ person: personView(person), registeredAt: date, registeredBy: 'Test operater', verifications: person.checks,
+  account: person.account, invitation: person.invitation })
+const accountInvitationId = uuid(60), accountLink = accountInvitationId + '.' + 'B'.repeat(43)
 const personEvent = (action, extra = {}) => personEvents.unshift({ id: uuid(80 + personEvents.length), occurredAt: date, action, actor: 'Test operater', actorRole: 'OPERATOR',
   reason: null, previousFirstName: null, previousLastName: null, previousBirthDate: null, ...extra })
 const calls = [], errors = []
@@ -53,6 +55,18 @@ try {
       calls.push({ resource: path, body: req.postDataJSON() })
       return respond(path.endsWith('/preview') ? { role:'OPERATOR', organization:org.name, expiresAt:date, validUntil:null } : { assignmentId:uuid(21), role:'OPERATOR', organization:org.name })
     }
+    if (path.startsWith('/api/v1/account-invitations/')) {
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      assert.equal(req.postDataJSON().token, accountLink, 'The link travels in the body')
+      calls.push({ resource: path, body: req.postDataJSON() })
+      const person = people.find(item => item.invitation?.id === accountInvitationId)
+      if (path.endsWith('/accept')) {
+        person.account = { id: uuid(61), version: 0, linkedAt: date }
+        person.invitation = { ...person.invitation, status: 'ACCEPTED' }
+        personEvent('ACCOUNT_LINKED', { actor: null, actorRole: 'ANGLER' })
+      }
+      return respond({ organization: org.name, firstName: person.firstName, lastName: person.lastName, expiresAt: person.invitation.expiresAt })
+    }
     if (path === '/api/v1/people' || path.startsWith('/api/v1/people/')) {
       const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/people'.length)
       assert.ok([association, operator].includes(staff), 'People are kept by association staff only')
@@ -72,11 +86,34 @@ try {
         const same = people.filter(person => person.firstName === body.firstName && person.lastName === body.lastName && person.birthDate === body.birthDate)
         if (same.length && !body.confirmedDistinct) return respond({ detail: 'U evidenciji udruženja već postoji osoba s istim imenom, prezimenom i datumom rođenja.', candidates: same.map(personView) }, 409)
         const { confirmedDistinct, ...data } = body
-        const item = { id: uuid(50 + people.length), version: 0, ...data, identityStatus: 'UNVERIFIED', checks: [] }
+        const item = { id: uuid(50 + people.length), version: 0, ...data, identityStatus: 'UNVERIFIED', checks: [], account: null, invitation: null }
         people.push(item); personEvent('PERSON_REGISTERED')
         return respond(personDetails(item), 201)
       }
       const person = people.find(item => rest.startsWith('/' + item.id))
+      if (rest.endsWith('/account-invitations')) {
+        assert.equal(body.version, person.version)
+        assert.equal(person.identityStatus, 'VERIFIED', 'An account is offered only after the identity check')
+        assert.equal(person.account, null)
+        person.invitation = { id: accountInvitationId, version: 0, email: body.email.trim().toLowerCase(), createdAt: date, expiresAt: '2026-11-25T10:00:00Z',
+          status: 'PENDING', sentAt: null, attempts: 0, deliveryFailure: null }
+        personEvent('ACCOUNT_INVITED')
+        return respond(personDetails(person), 201)
+      }
+      if (/\/account-invitations\/[^/]+\/revoke$/.test(rest)) {
+        assert.equal(body.version, person.invitation.version)
+        person.invitation = { ...person.invitation, version: person.invitation.version + 1, status: 'REVOKED' }
+        personEvent('ACCOUNT_INVITATION_REVOKED')
+        return respond(personDetails(person))
+      }
+      if (rest.endsWith('/account/unlink')) {
+        assert.equal(staff, association, 'Only the administrator ends an account link')
+        assert.equal(body.version, person.account.version)
+        assert.ok(body.reason)
+        person.account = null
+        personEvent('ACCOUNT_UNLINKED', { reason: body.reason })
+        return respond(personDetails(person))
+      }
       assert.equal(body.version, person.version, 'Writes carry the version that was shown')
       if (rest.endsWith('/identity-verifications')) {
         person.version++; person.identityStatus = 'VERIFIED'
@@ -281,11 +318,21 @@ try {
   await checkText(page, 'Identitet: Potvrđen')
   assert.equal(calls.at(-1).body.method, 'PASSPORT')
   assert.equal(await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).count(), 0, 'Operators do not read the audit')
+  await page.getByRole('button', { name: 'Pozovi na povezivanje naloga', exact: true }).click()
+  await page.getByLabel('Adresa e-pošte za poziv').fill('Marko@Example.test')
+  await page.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
+  await checkText(page, 'Korisnički nalog: poziv na čekanju')
+  await checkText(page, 'Čeka slanje')
+  assert.equal(await page.getByRole('button', { name: 'Pozovi na povezivanje naloga', exact: true }).count(), 0, 'Only one invitation is open at a time')
+  await page.getByRole('button', { name: 'Opozovi poziv', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
+  await checkText(page, 'Korisnički nalog: nije povezan')
   await page.getByRole('button', { name: 'Uredi podatke', exact: true }).click()
   await page.getByLabel('Prezime', { exact: true }).fill('Šarić-Ilić')
   await page.getByLabel('Razlog promjene').fill('Promjena prezimena')
   await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
   await checkText(page, 'Identitet: Nije potvrđen')
+  assert.equal(await page.getByRole('button', { name: 'Pozovi na povezivanje naloga', exact: true }).count(), 0, 'No account invitation before a new identity check')
   await mkdir('../.cache', { recursive: true })
   await page.screenshot({ path: '../.cache/people-admin.png', fullPage: true })
   await page.getByLabel('Aktivna uloga').selectOption(association)
@@ -294,6 +341,14 @@ try {
   await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).click()
   await checkText(page, 'Unos osobe')
   await checkText(page, 'Razlog: Promjena prezimena')
+  await page.locator('.editor').getByRole('button', { name: 'Nazad na osobu', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await page.locator('.editor form').getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await checkText(page, 'Identitet: Potvrđen')
+  await page.getByRole('button', { name: 'Pozovi na povezivanje naloga', exact: true }).click()
+  await page.getByLabel('Adresa e-pošte za poziv').fill('marko@example.test')
+  await page.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
+  await checkText(page, 'Korisnički nalog: poziv na čekanju')
 
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
@@ -333,12 +388,35 @@ try {
   await page.getByLabel('Aktivna uloga').waitFor()
   assert.equal(calls.filter(c=>c.resource==='/api/v1/invitations/accept').length,1)
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('ribolov.pending-invitation')),null)
+  // The invited person opens the link, sees whose records it connects and confirms explicitly.
+  await page.goto('http://127.0.0.1:4173/#account=' + accountLink)
+  await page.getByRole('button', { name: 'Poveži moj nalog', exact: true }).waitFor()
+  await checkText(page, 'Marko Šarić-Ilić')
+  assert.equal(new URL(page.url()).hash, '', 'The account link is removed from the address')
+  assert.equal(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').length, 0, 'Opening a link does not connect the account')
+  await page.screenshot({ path: '../.cache/account-link.png', fullPage: true })
+  await page.getByRole('button', { name: 'Poveži moj nalog', exact: true }).click()
+  await page.getByRole('button', { name: 'Nastavi', exact: true }).click()
+  await page.getByLabel('Aktivna uloga').waitFor()
+  assert.equal(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').length, 1)
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('ribolov.pending-account-link')), null)
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await page.getByRole('button', { name: 'Osobe', exact: true }).click()
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'Korisnički nalog: povezan')
+  await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).click()
+  await checkText(page, 'Nalog povezan')
+  await page.locator('.editor').getByRole('button', { name: 'Nazad na osobu', exact: true }).click()
+  await page.getByRole('button', { name: 'Prekini vezu s nalogom', exact: true }).click()
+  await page.getByLabel('Razlog prekida').fill('Pogrešan nalog')
+  await page.getByRole('button', { name: 'Potvrdi prekid', exact: true }).click()
+  await checkText(page, 'Korisnički nalog: nije povezan')
   contextMode = 'warden'
   await page.reload()
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

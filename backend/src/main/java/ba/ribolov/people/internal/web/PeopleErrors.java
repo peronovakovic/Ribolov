@@ -10,7 +10,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
-@RestControllerAdvice(assignableTypes = PeopleController.class)
+@RestControllerAdvice(assignableTypes = {PeopleController.class, AccountInvitationController.class})
 class PeopleErrors {
     @ExceptionHandler(ReauthenticationRequired.class)
     ResponseEntity<ProblemDetail> reauthenticate(ReauthenticationRequired error) {

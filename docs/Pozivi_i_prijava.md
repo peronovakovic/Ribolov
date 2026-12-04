@@ -31,7 +31,7 @@ Tajni dio veze nastaje kroz HMAC-SHA256 s privatnim ključem od 32 bajta i sluč
 
 Veza koristi URL fragment `#invite=...`, koji se ne šalje HTTP serveru kao URL. Web ga odmah uklanja iz adresne trake i privremeno čuva u `sessionStorage` istog taba, radi nastavka poslije OIDC preusmjeravanja. Uspješno prihvatanje ili zatvaranje poziva uklanjaju ga iz pohrane. Zahtjevi za pregled i prihvatanje šalju tajnu u JSON tijelu uz CSRF; nema automatskog prihvatanja ili ponavljanja upisa.
 
-Trajni red je dio zapisa poziva u modulu `access`. Modul `notifications` pruža samo SMTP transport kroz javni `EmailDelivery` ugovor, bez povratne zavisnosti na access model. Ovim nije uveden opšti outbox za sve module.
+Pozivi kojima osoba povezuje vlastiti korisnički nalog koriste isti postupak s vlastitim redom u modulu `people`; opisani su u [dokumentu o osobama](Osobe.md#povezivanje-naloga). Trajni red poziva za poslovne uloge je dio zapisa poziva u modulu `access`. Modul `notifications` pruža samo SMTP transport kroz javni `EmailDelivery` ugovor, bez povratne zavisnosti na access model. Ovim nije uveden opšti outbox za sve module.
 
 Proces preuzima jedan zaključan poziv, koristi ograničene SMTP timeoute i čuva rezultat. Automatski pokušava najviše pet puta, s rastućim razmakom. Nakon toga administrator vidi neuspjeh i može zatražiti ponovno slanje. Ponovno slanje zadržava prvobitnu vezu i rok; za novi rok treba opozvati stari poziv i napraviti novi.
 

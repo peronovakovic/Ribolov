@@ -2,7 +2,7 @@
 
 Informacioni sistem za upravljanje sportskim ribolovom Republike Srpske.
 
-Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz MFA provjeru, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate. Članstvo, izdavanje dozvola i terenske kontrole tek slijede.
+Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz MFA provjeru, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate, a osobu jednokratnim pozivom pozivaju da poveže vlastiti korisnički nalog. Članstvo, izdavanje dozvola i terenske kontrole tek slijede.
 
 ## Struktura
 
@@ -70,7 +70,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [Organizacije i pristup: implementirano i naredni koraci](docs/Organizacije_i_pristup.md)
 - [Pozivi, e-pošta i provjera prijave](docs/Pozivi_i_prijava.md)
 - [Područja, nadležnost i teritorijalna ovlaštenja ribočuvara](docs/Teritorijalna_ovlastenja.md)
-- [Evidencija osoba](docs/Osobe.md)
+- [Evidencija osoba i povezivanje naloga](docs/Osobe.md)
 - [OpenAPI ugovor](docs/api/openapi.yaml)
 
-Slijede povezivanje osobe s korisničkim nalogom i članstvo. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima i evidenciji osoba.
+Slijedi članstvo. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima i evidenciji osoba.

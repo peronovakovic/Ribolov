@@ -4,13 +4,13 @@ import type { AccessContext } from '../../shared/api/access'
 import { roleNames } from '../../shared/api/access'
 import { ApiError, dateLabel } from '../../shared/api/admin'
 import type { Page } from '../../shared/api/admin'
-import { calendarDate, identityStatuses, peopleRequest, personActions, verificationMethods } from '../../shared/api/people'
-import type { Person, PersonDetails, PersonEvent, VerificationMethod } from '../../shared/api/people'
+import { accountInvitationStatuses, calendarDate, identityStatuses, peopleRequest, personActions, verificationMethods } from '../../shared/api/people'
+import type { AccountInvitation, Person, PersonDetails, PersonEvent, VerificationMethod } from '../../shared/api/people'
 import { countryName, countryOptions } from '../../shared/countries'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'create' | 'details' | 'edit' | 'verify' | 'events'
+type Form = '' | 'create' | 'details' | 'edit' | 'verify' | 'events' | 'invite' | 'revoke-invitation' | 'unlink'
 const isAdministrator = computed(() => props.context.role === 'ASSOCIATION_ADMIN')
 const rows = ref<Person[]>([])
 const search = ref('')
@@ -26,7 +26,10 @@ const details = ref<PersonDetails>()
 const events = ref<PersonEvent[]>([])
 const candidates = ref<Person[]>([])
 const fields = reactive({ firstName: '', lastName: '', birthDate: '', residenceCountry: '', email: '', phone: '',
-  method: 'ID_CARD' as VerificationMethod, note: '', reason: '' })
+  method: 'ID_CARD' as VerificationMethod, note: '', reason: '', inviteEmail: '' })
+// Only an invitation that is still open can be accepted or revoked.
+const pendingInvitation = computed(() => details.value?.invitation?.status === 'PENDING' ? details.value.invitation : undefined)
+const accountLabel = computed(() => details.value?.account ? 'povezan' : pendingInvitation.value ? 'poziv na čekanju' : 'nije povezan')
 let controller: AbortController | undefined
 
 function failure(cause: unknown) {
@@ -65,6 +68,13 @@ function editForm() {
   form.value = 'edit'
 }
 function verifyForm() { reset(); fields.method = 'ID_CARD'; fields.note = ''; form.value = 'verify' }
+function inviteForm() { reset(); fields.inviteEmail = details.value?.person.email ?? ''; form.value = 'invite' }
+function confirmForm(action: 'revoke-invitation' | 'unlink') { reset(); fields.reason = ''; form.value = action }
+function deliveryLabel(item: AccountInvitation): string {
+  if (item.sentAt) return 'Predato pošti: ' + dateLabel(item.sentAt)
+  if (!item.deliveryFailure) return 'Čeka slanje'
+  return item.attempts >= 5 ? 'Dostava nije uspjela; opozovite poziv i pošaljite novi' : 'Dostava se ponavlja'
+}
 async function showEvents() {
   const person = details.value?.person
   if (!person) return
@@ -89,8 +99,19 @@ async function save(confirmedDistinct = false) {
     } else if (form.value === 'verify' && person) {
       details.value = await peopleRequest<PersonDetails>(props.context.id, '/' + person.id + '/identity-verifications', 'POST',
         { version: person.version, method: fields.method, note: fields.note || null })
+    } else if (form.value === 'invite' && person) {
+      details.value = await peopleRequest<PersonDetails>(props.context.id, '/' + person.id + '/account-invitations', 'POST',
+        { version: person.version, email: fields.inviteEmail })
+    } else if (form.value === 'revoke-invitation' && person && pendingInvitation.value) {
+      details.value = await peopleRequest<PersonDetails>(props.context.id, '/' + person.id + '/account-invitations/' + pendingInvitation.value.id + '/revoke', 'POST',
+        { version: pendingInvitation.value.version })
+    } else if (form.value === 'unlink' && person && details.value?.account) {
+      details.value = await peopleRequest<PersonDetails>(props.context.id, '/' + person.id + '/account/unlink', 'POST',
+        { version: details.value.account.version, reason: fields.reason })
     }
-    candidates.value = []; form.value = 'details'; success.value = 'Promjena je sačuvana.'
+    const invited = form.value === 'invite'
+    candidates.value = []; form.value = 'details'
+    success.value = invited ? 'Poziv je sačuvan. Slanje poruke obrađuje se u pozadini.' : 'Promjena je sačuvana.'
     await load()
   } catch (cause) {
     const found = cause instanceof ApiError && cause.status === 409 ? cause.problem.candidates : undefined
@@ -138,11 +159,24 @@ onBeforeUnmount(() => controller?.abort())
               <span v-for="check in details.verifications" :key="check.id">{{ dateLabel(check.verifiedAt) }} · {{ verificationMethods[check.method] }} · {{ check.verifiedBy }}{{ check.note ? ' · ' + check.note : '' }}</span>
               <span v-if="!details.verifications.length">Identitet još nije provjeren lično.</span>
               <span v-else-if="details.person.identityStatus === 'UNVERIFIED'">Podaci su promijenjeni poslije posljednje provjere; potrebna je nova provjera.</span></li>
+            <li><strong>Korisnički nalog: {{ accountLabel }}</strong>
+              <span v-if="details.account">Povezan {{ dateLabel(details.account.linkedAt) }}. Osoba se prijavljuje vlastitim nalogom.</span>
+              <template v-else-if="pendingInvitation">
+                <span>Poziv poslan na {{ pendingInvitation.email }} · važi do {{ dateLabel(pendingInvitation.expiresAt) }}</span>
+                <span>{{ deliveryLabel(pendingInvitation) }}</span>
+              </template>
+              <template v-else>
+                <span v-if="details.invitation">Posljednji poziv ({{ details.invitation.email }}) je {{ accountInvitationStatuses[details.invitation.status] }}.</span>
+                <span v-if="details.person.identityStatus !== 'VERIFIED'">Poziv za povezivanje naloga moguć je nakon potvrde identiteta.</span>
+              </template></li>
             <li><strong>Evidentirano</strong><span>{{ dateLabel(details.registeredAt) }} · {{ details.registeredBy }}</span></li>
           </ul>
           <div class="editor-actions">
             <button class="primary compact" :disabled="busy" @click="verifyForm">Potvrdi identitet</button>
             <button class="secondary compact" :disabled="busy" @click="editForm">Uredi podatke</button>
+            <button v-if="!details.account && !pendingInvitation && details.person.identityStatus === 'VERIFIED'" class="secondary compact" :disabled="busy" @click="inviteForm">Pozovi na povezivanje naloga</button>
+            <button v-if="pendingInvitation" class="secondary compact" :disabled="busy" @click="confirmForm('revoke-invitation')">Opozovi poziv</button>
+            <button v-if="details.account && isAdministrator" class="secondary compact" :disabled="busy" @click="confirmForm('unlink')">Prekini vezu s nalogom</button>
             <button v-if="isAdministrator" class="secondary compact" :disabled="busy" @click="showEvents">Historija promjena</button>
             <button class="secondary compact" @click="form = ''">Zatvori</button>
           </div>
@@ -152,7 +186,7 @@ onBeforeUnmount(() => controller?.abort())
       <template v-else-if="form === 'events'">
         <h3>Historija promjena · {{ details?.person.firstName }} {{ details?.person.lastName }}</h3>
         <ul class="history-list"><li v-for="item in events" :key="item.id"><strong>{{ personActions[item.action] ?? item.action }}</strong>
-          <span>{{ dateLabel(item.occurredAt) }} · {{ item.actor }} ({{ roleNames[item.actorRole] }})</span>
+          <span>{{ dateLabel(item.occurredAt) }} · {{ item.actor ?? 'Osoba, vlastitim nalogom' }} ({{ roleNames[item.actorRole] }})</span>
           <span v-if="item.previousLastName">Prethodno: {{ item.previousFirstName }} {{ item.previousLastName }}, {{ calendarDate(item.previousBirthDate) }}</span>
           <span v-if="item.reason">Razlog: {{ item.reason }}</span></li></ul>
         <button class="secondary compact" @click="form = 'details'">Nazad na osobu</button>
@@ -172,13 +206,28 @@ onBeforeUnmount(() => controller?.abort())
             <div class="form-columns"><label>Adresa e-pošte<input v-model="fields.email" type="email" maxlength="254" autocomplete="off"><small>Opciono.</small></label><label>Telefon<input v-model="fields.phone" type="tel" maxlength="50" autocomplete="off"><small>Opciono.</small></label></div>
             <label v-if="form === 'edit'">Razlog promjene<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea></label>
           </template>
+          <template v-if="form === 'invite'">
+            <h3>Poziv za povezivanje naloga · {{ details?.person.firstName }} {{ details?.person.lastName }}</h3>
+            <p>Osoba dobija jednokratnu vezu koja važi 48 sati. Nalog se povezuje tek kada se osoba prijavi ovom adresom, potvrdi je i sama prihvati poziv.</p>
+            <p>Pažljivo provjerite adresu: ko primi poruku i prijavi se tom adresom može svoj nalog povezati s ovom osobom.</p>
+            <label>Adresa e-pošte za poziv<input v-model="fields.inviteEmail" type="email" required maxlength="254" autocomplete="off"></label>
+          </template>
+          <template v-if="form === 'revoke-invitation'">
+            <h3>Opoziv poziva · {{ details?.person.firstName }} {{ details?.person.lastName }}</h3>
+            <p>Veza poslana na {{ pendingInvitation?.email }} odmah prestaje važiti. Novi poziv možete poslati poslije opoziva.</p>
+          </template>
+          <template v-if="form === 'unlink'">
+            <h3>Prekid veze s nalogom · {{ details?.person.firstName }} {{ details?.person.lastName }}</h3>
+            <p>Nalog odmah prestaje predstavljati ovu osobu. Sam nalog ostaje, a osobu možete ponovo pozvati. Prekid se ne može poništiti.</p>
+            <label>Razlog prekida<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea></label>
+          </template>
           <template v-if="form === 'verify'">
             <h3>Potvrda identiteta · {{ details?.person.firstName }} {{ details?.person.lastName }}</h3>
             <p>Potvrđujete da ste identitet provjerili lično, uvidom u dokument. Broj i kopija dokumenta se ne unose; bilježe se način provjere, vrijeme i vaš nalog.</p>
             <label>Način provjere<select v-model="fields.method"><option v-for="(label, method) in verificationMethods" :key="method" :value="method">{{ label }}</option></select></label>
             <label>Napomena<input v-model="fields.note" maxlength="500" :required="fields.method === 'OTHER'"><small>{{ fields.method === 'OTHER' ? 'Opišite kako je identitet provjeren.' : 'Opciono.' }}</small></label>
           </template>
-          <div class="editor-actions"><button class="primary compact">{{ busy ? 'Čuvanje…' : form === 'verify' ? 'Potvrdi identitet' : 'Sačuvaj' }}</button><button type="button" class="secondary compact" @click="form = details ? 'details' : ''; candidates = []; error = ''">Odustani</button></div>
+          <div class="editor-actions"><button class="primary compact">{{ busy ? 'Čuvanje…' : form === 'verify' ? 'Potvrdi identitet' : form === 'invite' ? 'Pošalji poziv' : form === 'revoke-invitation' ? 'Potvrdi opoziv' : form === 'unlink' ? 'Potvrdi prekid' : 'Sačuvaj' }}</button><button type="button" class="secondary compact" @click="form = details ? 'details' : ''; candidates = []; error = ''">Odustani</button></div>
         </fieldset>
       </form>
     </section>

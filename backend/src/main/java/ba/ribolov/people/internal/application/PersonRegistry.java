@@ -3,6 +3,7 @@ package ba.ribolov.people.internal.application;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
+import ba.ribolov.people.internal.domain.AccountInvitation;
 import ba.ribolov.people.internal.domain.PersonEvent;
 import ba.ribolov.people.model.*;
 import jakarta.persistence.EntityManager;
@@ -28,14 +29,20 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class PersonRegistry {
-    private static final Set<Role> STAFF = Set.of(Role.ASSOCIATION_ADMIN, Role.OPERATOR);
+    static final Set<Role> STAFF = Set.of(Role.ASSOCIATION_ADMIN, Role.OPERATOR);
     /** Calendar rules such as the age limit use the business time zone, not the server's. */
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Europe/Sarajevo");
 
     public record View(UUID id, Long version, String firstName, String lastName, LocalDate birthDate,
                        String residenceCountry, String email, String phone, IdentityStatus identityStatus) {}
     public record VerificationView(UUID id, VerificationMethod method, Instant verifiedAt, String verifiedBy, String note) {}
-    public record Details(View person, Instant registeredAt, String registeredBy, List<VerificationView> verifications) {}
+    /** The current link to a portal account; the account's own data is never shown to staff. */
+    public record AccountView(UUID id, Long version, Instant linkedAt) {}
+    public record InvitationView(UUID id, Long version, String email, Instant createdAt, Instant expiresAt, String status,
+                                 Instant sentAt, int attempts, String deliveryFailure) {}
+    /** {@code invitation} is the latest account invitation of this association for the person, in any state. */
+    public record Details(View person, Instant registeredAt, String registeredBy, List<VerificationView> verifications,
+                          AccountView account, InvitationView invitation) {}
     public record Page<T>(List<T> items, int page, boolean hasNext) {}
     /** {@code confirmedDistinct} is optional; only an explicit true saves a person despite duplicate candidates. */
     public record Register(String firstName, String lastName, LocalDate birthDate, String residenceCountry,
@@ -136,40 +143,54 @@ public class PersonRegistry {
         if (context.getRole() != Role.ASSOCIATION_ADMIN) throw new AccessDeniedException("Historiju promjena pregleda administrator udruženja.");
         if (page < 0 || page > 10000) throw new IllegalArgumentException("Neispravna stranica.");
         var person = requireOwn(context, id).getPerson();
-        var events = em.createQuery("select e from PersonEvent e join fetch e.actor a join fetch a.user"
-                        + " where e.person = :person and e.organization = :organization order by e.occurredAt desc, e.id", PersonEvent.class)
+        // Outer joins: staff never read the account of a person who connected it themselves.
+        var events = em.createQuery("select e, u.displayName, a.role from PersonEvent e left join e.actor a left join a.user u"
+                        + " where e.person = :person and e.organization = :organization order by e.occurredAt desc, e.id", Object[].class)
                 .setParameter("person", person).setParameter("organization", context.getOrganization())
                 .setFirstResult(page * 50).setMaxResults(51).getResultList();
-        return new Page<>(events.stream().limit(50).map(e -> new EventView(e.getId(), e.getOccurredAt(), e.getAction().name(),
-                e.getActor().getUser().getDisplayName(), e.getActor().getRole(), e.getReason(),
-                e.getPreviousFirstName(), e.getPreviousLastName(), e.getPreviousBirthDate())).toList(), page, events.size() > 50);
+        return new Page<>(events.stream().limit(50).map(row -> {
+            var e = (PersonEvent) row[0];
+            boolean self = e.getAction() == PersonEvent.Action.ACCOUNT_LINKED;
+            return new EventView(e.getId(), e.getOccurredAt(), e.getAction().name(), self ? null : (String) row[1],
+                    self ? Role.ANGLER : (Role) row[2], e.getReason(),
+                    e.getPreviousFirstName(), e.getPreviousLastName(), e.getPreviousBirthDate());
+        }).toList(), page, events.size() > 50);
     }
 
     /** A person recorded only by another association is reported exactly like a missing one. */
-    private PersonRegistration requireOwn(RoleAssignment context, UUID id) {
+    PersonRegistration requireOwn(RoleAssignment context, UUID id) {
         if (id == null) throw new IllegalArgumentException("Osoba je obavezna.");
         return em.createQuery("select g from PersonRegistration g join fetch g.person join fetch g.registeredBy a join fetch a.user"
                         + " where g.person.id = :person and g.organization = :organization", PersonRegistration.class)
                 .setParameter("person", id).setParameter("organization", context.getOrganization())
                 .getResultStream().findFirst().orElseThrow(() -> new EntityNotFoundException("Osoba nije dostupna."));
     }
-    private void version(Person person, Long expected) {
+    void version(Person person, Long expected) {
         if (expected == null || !expected.equals(person.getVersion()))
             throw new OptimisticLockException("Podaci su promijenjeni. Osvježite pregled.");
     }
-    private Details details(PersonRegistration registration) {
+    Details details(PersonRegistration registration) {
         var person = registration.getPerson();
         var verifications = em.createQuery("select v from IdentityVerification v join fetch v.verifiedBy a join fetch a.user"
                         + " where v.person = :person order by v.verifiedAt desc, v.id", IdentityVerification.class)
                 .setParameter("person", person).setMaxResults(100).getResultList();
+        var account = em.createQuery("select a from PersonAccount a where a.person = :person and a.endedAt is null", PersonAccount.class)
+                .setParameter("person", person).getResultStream().findFirst()
+                .map(a -> new AccountView(a.getId(), a.getVersion(), a.getLinkedAt())).orElse(null);
+        var now = now();
+        var invitation = em.createQuery("select i from AccountInvitation i where i.person = :person and i.organization = :organization"
+                        + " order by i.createdAt desc, i.id", AccountInvitation.class)
+                .setParameter("person", person).setParameter("organization", registration.getOrganization()).setMaxResults(1)
+                .getResultStream().findFirst().map(i -> new InvitationView(i.getId(), i.getVersion(), i.getEmail(), i.getCreatedAt(),
+                        i.getExpiresAt(), i.status(now), i.getSentAt(), i.getAttempts(), i.getDeliveryFailure())).orElse(null);
         return new Details(view(person), registration.getRegisteredAt(), registration.getRegisteredBy().getUser().getDisplayName(),
                 verifications.stream().map(v -> new VerificationView(v.getId(), v.getMethod(), v.getVerifiedAt(),
-                        v.getVerifiedBy().getUser().getDisplayName(), v.getNote())).toList());
+                        v.getVerifiedBy().getUser().getDisplayName(), v.getNote())).toList(), account, invitation);
     }
     private View view(Person person) {
         return new View(person.getId(), person.getVersion(), person.getFirstName(), person.getLastName(), person.getBirthDate(),
                 person.getResidenceCountry(), person.getEmail(), person.getPhone(), person.getIdentityStatus());
     }
-    private LocalDate today() { return LocalDate.now(clock.withZone(BUSINESS_ZONE)); }
-    private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
+    private LocalDate today() { return LocalDate.ofInstant(clock.instant(), BUSINESS_ZONE); }
+    Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
 }

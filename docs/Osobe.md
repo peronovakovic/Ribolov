@@ -1,8 +1,8 @@
-# Evidencija osoba
+# Evidencija osoba i povezivanje naloga
 
-Implementirano 4.12.2026. Ovo je prvi dio cjeline „Osobe i članstvo”: evidencija osoba koju vode službenici udruženja. Povezivanje osobe s korisničkim nalogom, samostalna registracija i članstvo nisu dio ove izmjene; vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 4.12.2026. Ovo je dio cjeline „Osobe i članstvo”: evidencija osoba koju vode službenici udruženja i povezivanje osobe s njenim korisničkim nalogom. Samostalna registracija i članstvo nisu obuhvaćeni; vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
-## Poslovni tok
+## Evidencija osoba
 
 1. Administrator ili operater udruženja evidentira osobu: ime, prezime, datum rođenja i državu prebivališta, a po želji adresu e-pošte i telefon. Osobi nije potreban korisnički nalog ni e-pošta (OSO-01, OSO-03). JMBG i broj ličnog dokumenta se ne unose.
 2. Pri unosu sistem traži osobe istog udruženja s istim imenom, prezimenom i datumom rođenja. Poređenje ne razlikuje velika i mala slova, dijakritike ni interpunkciju. Ako takve osobe postoje, unos se zaustavlja i prikazuju se kandidati. Službenik otvara postojeću osobu ili potvrđuje da je riječ o drugoj osobi. Sistem ništa ne spaja sam (OSO-05).
@@ -22,14 +22,36 @@ Po specifikaciji operater pretražuje osobe „vezane za svoje udruženje”. Do
 
 Posljedica je da drugo udruženje ne može saznati da osoba postoji. Ako dva udruženja evidentiraju istu osobu, nastaju dva zapisa. Kandidati za duplikat se zato traže samo unutar udruženja. Povezivanje preko jednokratnog postupka (OSO-06) i kontrolisano spajanje (OSO-08) tek slijede.
 
+<a id="povezivanje-naloga"></a>
+
+## Povezivanje s korisničkim nalogom
+
+Osoba svoj nalog povezuje jednokratnim pozivom službenika (OSO-07). Poznavanje datuma rođenja ili članskog broja nije dovoljno.
+
+1. Službenik šalje poziv na adresu e-pošte osobe čiji je identitet potvrđen. Osoba ne smije već imati povezan nalog ni poziv koji još važi.
+2. Poziv važi 48 sati. Poruka se šalje u pozadini i navodi samo naziv udruženja; lični podaci se u njoj ne nalaze.
+3. Osoba otvara vezu, prijavljuje se ili pravi nalog s tom adresom, potvrđuje adresu i uključuje drugi faktor prijave.
+4. Portal prikazuje udruženje i osobu s čijom evidencijom se nalog povezuje. Otvaranje veze ništa ne mijenja.
+5. Tek dugme „Poveži moj nalog” u jednoj transakciji kreira lokalni nalog ako ne postoji, dodjeljuje ulogu ribolovca, povezuje nalog s osobom, označava poziv iskorištenim i upisuje audit.
+
+Povezivanje se odbija kada adresa prijavljenog naloga nije potvrđena ili ne odgovara pozivu, kada prijava s drugim faktorom nije obavljena u posljednjih pet minuta, kada je poziv istekao, opozvan ili iskorišten i kada je lokalni nalog deaktiviran. Poziv prestaje važiti i ako službenik koji ga je poslao više nema ulogu u udruženju ili ako su poslije poziva promijenjeni ime, prezime ili datum rođenja osobe.
+
+Jedna osoba ima najviše jedan povezan nalog, a jedan nalog predstavlja najviše jednu osobu (PODACI-01). Zaposleni u drugom udruženju koji je i sam ribolovac zadržava jedan nalog za obje uloge.
+
+Službenik vidi da je nalog povezan i kada, ali ne i koji je to nalog. Pogrešno povezan nalog prekida administrator udruženja, uz razlog. Nalog time ne nestaje, samo više ne predstavlja tu osobu, a osoba se može ponovo pozvati. Prekid se ne može poništiti.
+
+Neuspjelo slanje poruke se ponavlja najviše pet puta s rastućim razmakom. Ako ne uspije, službenik opoziva poziv i šalje novi.
+
 ## Pristup operativnim evidencijama
 
 Ovo je prvi modul u kojem radi operater, pa su uvedena dva pravila koja će koristiti i članstvo, dozvole i uplate.
 
 - Modul `access` izlaže `OperationalAccess`. On pri svakom zahtjevu traži vlastitu aktivnu dodjelu administratora ili operatera udruženja i sesiju s drugim faktorom (`acr=2`).
-- Za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. To pravilo ostaje za administraciju organizacija, uloga, područja i ovlaštenja.
+- Za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. To pravilo ostaje za administraciju organizacija, uloga, područja i ovlaštenja te za prihvatanje poziva.
 
 Operativni rad ima zaseban transakcijski kontekst u bazi. Zato administrator udruženja u evidenciji osoba ne dobija administrativne RLS politike, a administrativni kontekst ne otvara lične podatke.
+
+Za pozvanu osobu, koja još nema izabranu ulogu, `access` izlaže `PortalAccounts`. On provjerava svježu prijavu i potvrđenu adresu, a lokalni nalog i ulogu ribolovca kreira samo na zahtjev slučaja upotrebe koji je provjerio poziv. Jednokratne veze izvode se iz serverskog ključa kroz `OneTimeLinks`; namjena veze je dio potpisanog teksta, pa veza za poslovnu ulogu ne može otvoriti poziv za povezivanje naloga i obrnuto.
 
 ## Model i granice modula
 
@@ -40,14 +62,18 @@ erDiagram
     ROLE_ASSIGNMENT ||--o{ PERSON_REGISTRATION : evidentirao
     PERSON ||--o{ IDENTITY_VERIFICATION : osoba
     ROLE_ASSIGNMENT ||--o{ IDENTITY_VERIFICATION : provjerio
+    PERSON ||--o{ ACCOUNT_INVITATION : osoba
+    ROLE_ASSIGNMENT ||--o{ ACCOUNT_INVITATION : pozvao
+    PERSON ||--o{ PERSON_ACCOUNT : osoba
+    APPLICATION_USER ||--o{ PERSON_ACCOUNT : nalog
+    PERSON_ACCOUNT o|--o| ACCOUNT_INVITATION : prihvacen
     PERSON ||--o{ PERSON_EVENT : osoba
     ROLE_ASSIGNMENT ||--o{ PERSON_EVENT : autor
-    IDENTITY_VERIFICATION o|--o{ PERSON_EVENT : provjera
 ```
 
-Osoba, veza s udruženjem i provjere identiteta pripadaju modulu `people`, koji ima i vlastite HTTP rute i audit. Izlaže `people :: model` za buduće veze članstva i dozvola. Zavisi od `access :: api`, `access :: model` i `organizations :: model`; `access` ne zavisi od `people`.
+Osoba, veza s udruženjem, provjere identiteta, pozivi i veza s nalogom pripadaju modulu `people`, koji ima i vlastite HTTP rute i audit. Izlaže `people :: model` za buduće veze članstva i dozvola. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api`; `access` ne zavisi od `people`.
 
-Da bi autor zapisa bio stvarna JPA veza, nalog i dodjela uloge premješteni su u izloženi paket `access :: model`. Autor je dodjela uloge, pa audit nosi korisnika, aktivnu ulogu i udruženje. Nema kolone `code` ni skalarnih referenci u entitetima.
+Da bi autor zapisa bio stvarna JPA veza, nalog i dodjela uloge premješteni su u izloženi paket `access :: model`. Autor je dodjela uloge, pa audit nosi korisnika i aktivnu ulogu. Nema kolone `code` ni skalarnih referenci u entitetima.
 
 Mutacija i njen audit zapis nastaju u istoj transakciji. Ako zahtjev nije ispravan, ne ostaje djelimična promjena.
 
@@ -62,6 +88,15 @@ Migracija V006 dodaje `people.person`, `people.person_registration`, `people.ide
 - Audit čita samo administrator udruženja.
 - Službenici vide naloge i dodjele uloga samo vlastitog udruženja, koliko je potrebno da se prikaže ko je unio ili provjerio podatak.
 
+Migracija V007 dodaje `people.account_invitation` i `people.person_account`.
+
+- U bazi je samo SHA-256 sažetak veze. Administrativni odgovori i audit nikada ne vraćaju samu vezu.
+- Primalac vidi isključivo svoj poziv, pozvanu osobu i udruženje, i to samo uz potvrđenu adresu iz poziva i svježu prijavu s drugim faktorom.
+- Vlastiti nalog i ulogu ribolovca primalac može kreirati samo dok ima važeći poziv. Ne može dodijeliti drugu ulogu, tuđi nalog ni drugu osobu.
+- Službenik ne može povezati nalog umjesto osobe niti označiti poziv prihvaćenim. Vezu prekida samo administrator udruženja, a prekinuta veza se ne može vratiti.
+- Pozadinsko slanje čita red poziva, ali ne može prihvatiti ni opozvati poziv, a osobu vidi samo za poziv koji upravo šalje.
+- Jedinstveni indeksi sprečavaju dva otvorena poziva za istu osobu, dva trenutna naloga iste osobe i dvije osobe na istom nalogu.
+
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
 ## API i web
@@ -71,18 +106,24 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 - `GET /` za pretragu i `POST /` za unos;
 - `GET /{id}` i `PUT /{id}`;
 - `POST /{id}/identity-verifications`;
-- `GET /{id}/events`.
+- `GET /{id}/events`;
+- `POST /{id}/account-invitations` i `POST /{id}/account-invitations/{invitationId}/revoke`;
+- `POST /{id}/account/unlink`.
 
-Mogući duplikat daje 409 s listom `candidates`; osoba se čuva tek uz `confirmedDistinct=true`. Tuđa osoba daje 404, isto kao nepostojeća. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
+Pozvana osoba koristi `POST /api/v1/account-invitations/preview` i `POST /api/v1/account-invitations/accept`. Veza se šalje u tijelu zahtjeva uz CSRF.
 
-Web ima karticu „Osobe” za administratora i operatera udruženja. Operater sada bira svoju ulogu u radnom prostoru i vidi samo tu karticu.
+Mogući duplikat daje 409 s listom `candidates`; osoba se čuva tek uz `confirmedDistinct=true`. Tuđa osoba i poziv otvoren drugom adresom daju 404, isto kao nepostojeći zapis. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
+
+Web ima karticu „Osobe” za administratora i operatera udruženja. Operater bira svoju ulogu u radnom prostoru i vidi samo tu karticu. Na ekranu osobe prikazano je stanje naloga, s pozivom, opozivom i prekidom veze.
+
+Veza iz poruke koristi dio adrese `#account=...`, koji se ne šalje serveru kao URL. Web ga odmah uklanja iz adresne trake i privremeno čuva u `sessionStorage` istog taba, da bi povezivanje moglo nastaviti poslije prijave. Uspješno povezivanje ili zatvaranje poziva ga uklanjaju.
 
 <a id="sta-nije-obuhvaceno"></a>
 
 ## Šta nije obuhvaćeno
 
-- Povezivanje osobe s korisničkim nalogom jednokratnim pozivom operatera (OSO-07). Traži i kreiranje naloga i uloge ribolovca u modulu `access`, pa ide kao zasebna izmjena.
-- Samostalna registracija (OSO-02) i izmjene iz korisničkog portala (OSO-09).
+- Prikaz vlastitog profila, članstava i dozvola ribolovcu u portalu. Povezani nalog za sada dobija samo ulogu ribolovca.
+- Samostalna registracija bez poziva (OSO-02) i izmjene iz korisničkog portala (OSO-09).
 - Fotografija osobe (OSO-01, OSO-04), jer privatna pohrana dokumenata još ne postoji.
 - Povezivanje osobe s drugim udruženjem (OSO-06), spajanje duplikata (OSO-08) i uvoz postojećih evidencija.
 - Privremeni pristup podrške ličnim podacima (IAM-04).
@@ -94,11 +135,13 @@ Lokalno, 4.12.2026.:
 
 | Provjera | Rezultat |
 | --- | --- |
-| Backend testovi bez PostgreSQL-a | Prošlo 48, od toga 5 novih |
-| PostgreSQL integracijski testovi (`postgres-it`) | Prošlo 26, od toga 4 nova, na PostgreSQL-u 15.1 s migracijama V001–V006 na praznoj bazi |
+| Backend testovi bez PostgreSQL-a | Prošlo 56, od toga 13 za osobe i povezivanje naloga |
+| PostgreSQL integracijski testovi (`postgres-it`) | Prošlo 31, od toga 9 za osobe i povezivanje naloga, na PostgreSQL-u 15.1 |
 | Vue/TypeScript i produkcijski bundle | Prošlo |
 | Browser scenarij | Prošlo, s kontrolisanim API odgovorima |
 
-Novi testovi pokrivaju izolaciju dva udruženja, zabranu pristupa administratoru sistema i ribočuvaru, kandidate za duplikat, provjeru identiteta i njeno poništavanje pri promjeni podataka, pravilo punoljetnosti, rollback neispravnog zahtjeva te RLS politike i ograničenja u bazi. Premještanje entiteta u `access :: model` potvrđeno je postojećim testovima.
+Testovi evidencije pokrivaju izolaciju dva udruženja, zabranu pristupa administratoru sistema i ribočuvaru, kandidate za duplikat, provjeru identiteta i njeno poništavanje pri promjeni podataka, pravilo punoljetnosti i rollback neispravnog zahtjeva.
 
-GitHub Actions za ovu izmjenu još nije pokrenut; CI koristi PostgreSQL 17.5.
+Testovi povezivanja pokrivaju prihvatanje s novim i s postojećim nalogom, pogrešnu i nepotvrđenu adresu, zastarjelu prijavu, istek, opoziv, povučenog autora, promjenu identiteta poslije poziva, deaktiviran nalog, jedan nalog za jednu osobu, prekid veze, ponavljanje slanja bez ličnih podataka u poruci i dva istovremena prihvatanja, od kojih uspijeva jedno. RLS test potvrđuje da primalac, službenik i pozadinsko slanje ne mogu izaći iz svojih prava.
+
+Stvarni tok kroz Keycloak, sa samostalnom registracijom i klikom na verifikacijsku poruku, nije provjeren. Slanje poruke provjereno je s lažnim mail transportom, ne kroz Mailpit. GitHub Actions za ovu izmjenu još nije pokrenut; CI koristi PostgreSQL 17.5.
