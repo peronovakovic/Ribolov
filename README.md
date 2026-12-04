@@ -18,7 +18,15 @@ Postavljena je početna arhitektura projekta: modularni Java backend, Vue web ap
 
 Potrebni su JDK 21, Maven 3.9+, Node.js 22 LTS i Docker Desktop s Compose dodatkom. Za Android su potrebni JDK 17, Android SDK 35 i pristup Google/Maven repozitorijima.
 
-Iz korijena projekta, u PowerShellu:
+Za pokretanje svih lokalnih servisa iz PowerShella u korijenu projekta:
+
+```powershell
+.\scripts\Start-Local.ps1
+```
+
+Skripta pokreće Compose infrastrukturu, usklađuje adrese lokalnog Keycloak web klijenta, podiže backend i web u pozadini i čeka njihove provjere dostupnosti. Koristi web port **5174**, backend **8081** i PostgreSQL **5433**. Logovi su u `.cache/local-runtime`. Docker Desktop mora biti pokrenut i dostupan iz tog terminala.
+
+Za ručno pokretanje, iz korijena projekta u PowerShellu:
 
 ```powershell
 Copy-Item .env.example .env
@@ -33,7 +41,7 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-Otvori **http://localhost:5173**. Keycloak je na **http://localhost:8180**. Za prvi test prijave u Keycloak administraciji odaberi realm `ribolov`, kreiraj testnog korisnika i postavi lozinku. Administratorsko ime je `admin`, a lozinka vrijednost `KEYCLOAK_ADMIN_PASSWORD` iz lokalnog `.env`.
+Otvori **http://localhost:5174**. Keycloak je na **http://localhost:8180**. Za prvi test prijave u Keycloak administraciji odaberi realm `ribolov`, kreiraj testnog korisnika i postavi lozinku. Administratorsko ime je `admin`, a lozinka vrijednost `KEYCLOAK_ADMIN_PASSWORD` iz lokalnog `.env`.
 
 Za početnog administratora i OTP koristi [upute za prvi administratorski nalog](docs/Razvoj.md#prvi-administrator-i-mfa). Prijava prikazuje identitet i postojeća važeća ovlaštenja korisnika; sama po sebi ne dodjeljuje poslovne uloge. Novi nalog dobija prazan pregled dok ne postoje odobrene dodjele u bazi. Web sesija ostaje na backendu. Postavke iz `.env.example` služe isključivo lokalnom razvoju.
 

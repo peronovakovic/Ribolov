@@ -5,7 +5,7 @@ info:
   description: Identitet, organizacije, administracija i jednokratni pozivi. Nove uloge se dodjeljuju tek prihvatanjem
     poziva uz potvrđenu e-poštu i svježi MFA.
 servers:
-- url: http://localhost:8080
+- url: http://localhost:8081
 paths:
   /api/v1/session:
     get:
