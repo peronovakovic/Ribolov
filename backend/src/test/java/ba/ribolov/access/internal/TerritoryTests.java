@@ -1,5 +1,6 @@
 package ba.ribolov.access.internal;
 
+import ba.ribolov.access.model.*;
 import ba.ribolov.access.api.AccessContextView;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.internal.administration.*;

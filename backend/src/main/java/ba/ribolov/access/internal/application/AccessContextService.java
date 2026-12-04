@@ -2,7 +2,7 @@ package ba.ribolov.access.internal.application;
 
 import ba.ribolov.access.api.AccessContextView;
 import ba.ribolov.access.api.Role;
-import ba.ribolov.access.internal.domain.RoleAssignment;
+import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.access.internal.domain.TerritorialAuthorization;
 import ba.ribolov.waters.model.AreaJurisdiction;
 import jakarta.persistence.EntityManager;

@@ -1,5 +1,6 @@
 package ba.ribolov.access.internal;
 
+import ba.ribolov.access.model.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -81,8 +82,8 @@ class SecurityTests {
     void contextEndpointsTakeIdentityFromAuthenticationAndRejectAnotherUsersContext() throws Exception {
         var organization = new ba.ribolov.organizations.model.Organization("Testno udruženje",
                 ba.ribolov.organizations.model.OrganizationType.ASSOCIATION, null, null);
-        var user = new ba.ribolov.access.internal.domain.ApplicationUser("https://identity.example.test", "context-owner");
-        var assignment = new ba.ribolov.access.internal.domain.RoleAssignment(user,
+        var user = new ApplicationUser("https://identity.example.test", "context-owner");
+        var assignment = new RoleAssignment(user,
                 ba.ribolov.access.api.Role.OPERATOR, organization, java.time.Instant.now().minusSeconds(60), null);
         entityManager.persist(organization);
         entityManager.persist(user);

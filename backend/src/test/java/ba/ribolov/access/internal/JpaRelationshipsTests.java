@@ -2,8 +2,8 @@ package ba.ribolov.access.internal;
 
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.internal.application.AccessContextService;
-import ba.ribolov.access.internal.domain.ApplicationUser;
-import ba.ribolov.access.internal.domain.RoleAssignment;
+import ba.ribolov.access.model.ApplicationUser;
+import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.organizations.model.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;

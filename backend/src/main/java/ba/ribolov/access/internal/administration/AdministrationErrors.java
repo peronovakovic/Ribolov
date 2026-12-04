@@ -1,5 +1,6 @@
 package ba.ribolov.access.internal.administration;
 
+import ba.ribolov.access.api.ReauthenticationRequired;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.OptimisticLockException;
 import org.springframework.dao.DataIntegrityViolationException;

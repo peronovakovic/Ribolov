@@ -1,4 +1,4 @@
-package ba.ribolov.access.internal.domain;
+package ba.ribolov.access.model;
 
 import ba.ribolov.access.api.Role;
 import ba.ribolov.organizations.model.Organization;
