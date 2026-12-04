@@ -4,6 +4,7 @@ import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.people.model.IdentityVerification;
 import ba.ribolov.people.model.Person;
+import ba.ribolov.people.model.PersonAccount;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -14,13 +15,15 @@ import java.util.UUID;
 @Entity
 @Table(name = "person_event", schema = "people")
 public class PersonEvent {
-    public enum Action { PERSON_REGISTERED, PERSON_UPDATED, IDENTITY_VERIFIED }
+    public enum Action { PERSON_REGISTERED, PERSON_UPDATED, IDENTITY_VERIFIED,
+        ACCOUNT_INVITED, ACCOUNT_INVITATION_REVOKED, ACCOUNT_LINKED, ACCOUNT_UNLINKED }
 
     @Id
     private UUID id;
     @Column(name = "occurred_at", nullable = false, updatable = false)
     private Instant occurredAt;
-    // The acting assignment carries the user, the active role and the association.
+    // The acting assignment carries the user and the active role. Staff act within their own
+    // association; a person who connects their account acts within the association that invited them.
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "actor_id", nullable = false, updatable = false, foreignKey = @ForeignKey(name = "fk_person_event_actor"))
     private RoleAssignment actor;
@@ -44,12 +47,22 @@ public class PersonEvent {
     private String previousLastName;
     @Column(name = "previous_birth_date", updatable = false)
     private LocalDate previousBirthDate;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "account_invitation_id", updatable = false, foreignKey = @ForeignKey(name = "fk_person_event_invitation"))
+    private AccountInvitation accountInvitation;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "person_account_id", updatable = false, foreignKey = @ForeignKey(name = "fk_person_event_account"))
+    private PersonAccount personAccount;
 
     protected PersonEvent() {}
 
     private PersonEvent(RoleAssignment actor, Person person, Action action, String reason, Instant now) {
+        this(actor, actor.getOrganization(), person, action, reason, now);
+    }
+
+    private PersonEvent(RoleAssignment actor, Organization organization, Person person, Action action, String reason, Instant now) {
         this.actor = Objects.requireNonNull(actor);
-        this.organization = Objects.requireNonNull(actor.getOrganization());
+        this.organization = Objects.requireNonNull(organization);
         this.person = Objects.requireNonNull(person);
         this.action = action;
         this.occurredAt = Objects.requireNonNull(now);
@@ -80,6 +93,35 @@ public class PersonEvent {
         return event;
     }
 
+    public static PersonEvent invited(RoleAssignment actor, AccountInvitation invitation, Instant now) {
+        var event = new PersonEvent(actor, invitation.getPerson(), Action.ACCOUNT_INVITED, null, now);
+        event.accountInvitation = invitation;
+        return event;
+    }
+
+    public static PersonEvent invitationRevoked(RoleAssignment actor, AccountInvitation invitation, Instant now) {
+        var event = new PersonEvent(actor, invitation.getPerson(), Action.ACCOUNT_INVITATION_REVOKED, null, now);
+        event.accountInvitation = invitation;
+        return event;
+    }
+
+    /** The actor is the person's own angler assignment; the event stays in the scope of the inviting association. */
+    public static PersonEvent linked(RoleAssignment angler, AccountInvitation invitation, PersonAccount account, Instant now) {
+        var event = new PersonEvent(angler, invitation.getOrganization(), invitation.getPerson(), Action.ACCOUNT_LINKED, null, now);
+        event.accountInvitation = invitation;
+        event.personAccount = account;
+        return event;
+    }
+
+    public static PersonEvent unlinked(RoleAssignment actor, PersonAccount account, String reason, Instant now) {
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("Unesite razlog promjene, najviše 1000 znakova.");
+        var event = new PersonEvent(actor, account.getPerson(), Action.ACCOUNT_UNLINKED, reason, now);
+        event.personAccount = account;
+        return event;
+    }
+
+    public AccountInvitation getAccountInvitation() { return accountInvitation; }
+    public PersonAccount getPersonAccount() { return personAccount; }
     public UUID getId() { return id; }
     public Instant getOccurredAt() { return occurredAt; }
     public RoleAssignment getActor() { return actor; }

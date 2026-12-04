@@ -40,7 +40,7 @@ public class PersonRegistration {
     }
 
     /** Records of people are kept by the administrator or an operator of an association. */
-    static RoleAssignment requireStaff(RoleAssignment assignment) {
+    public static RoleAssignment requireStaff(RoleAssignment assignment) {
         Objects.requireNonNull(assignment);
         var organization = assignment.getOrganization();
         if ((assignment.getRole() != Role.ASSOCIATION_ADMIN && assignment.getRole() != Role.OPERATOR)

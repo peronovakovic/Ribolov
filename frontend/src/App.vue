@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
+import AccountLinkAcceptance from './components/AccountLinkAcceptance.vue'
 import InvitationAcceptance from './components/InvitationAcceptance.vue'
 import { captureInvitation } from './shared/api/invitations'
+import { captureAccountLink } from './shared/api/people'
 import AdminWorkspace from './components/admin/AdminWorkspace.vue'
 import { loadSession, logout } from './shared/api/session'
 import type { SessionView } from './shared/api/session'
 
 const invitationToken = ref(captureInvitation())
 function invitationFinished() { invitationToken.value = ''; void refresh() }
+const accountLinkToken = ref(captureAccountLink())
+function accountLinkFinished() { accountLinkToken.value = ''; void refresh() }
 const session = ref<SessionView | null>(null)
 const loading = ref(true)
 const error = ref('')
@@ -24,7 +28,7 @@ async function signOut() {
   try { await logout() }
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Odjava nije uspjela.' }
 }
-function invitationLinkChanged() { invitationToken.value = captureInvitation() }
+function invitationLinkChanged() { invitationToken.value = captureInvitation(); accountLinkToken.value = captureAccountLink() }
 onMounted(() => { window.addEventListener('hashchange', invitationLinkChanged); void refresh() })
 onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkChanged))
 </script>
@@ -49,7 +53,8 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
       </section>
       <a v-else class="primary" href="/oauth2/authorization/keycloak">Prijavite se</a>
       <InvitationAcceptance v-if="invitationToken && !loading" :token="invitationToken" :signed-in="!!session" @finished="invitationFinished" />
-      <AdminWorkspace v-if="session && !loading && !error && !invitationToken" />
+      <AccountLinkAcceptance v-if="accountLinkToken && !invitationToken && !loading" :token="accountLinkToken" :signed-in="!!session" @finished="accountLinkFinished" />
+      <AdminWorkspace v-if="session && !loading && !error && !invitationToken && !accountLinkToken" />
       <div class="areas" aria-label="Oblasti portala">
         <article><span>01</span><h2>Članstvo</h2><p>Evidencija članstva i članske kartice.</p></article>
         <article><span>02</span><h2>Dozvole</h2><p>Zahtjevi i pregled ribolovnih dozvola.</p></article>

@@ -109,6 +109,12 @@ public class Person {
         if (!COUNTRIES.contains(country)) throw new IllegalArgumentException("Država prebivališta nije ispravna.");
         return country;
     }
+    /** @throws IllegalArgumentException when the address is missing or not valid */
+    public static String normalizeEmail(String value) {
+        String email = email(value);
+        if (email == null) throw new IllegalArgumentException("Unesite adresu e-pošte.");
+        return email;
+    }
     private static String email(String value) {
         if (value == null || value.isBlank()) return null;
         String email = value.strip().toLowerCase(Locale.ROOT);

@@ -1687,6 +1687,298 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži.
+  /api/v1/people/{id}/account-invitations:
+    post:
+      operationId: inviteToAccount
+      summary: Jednokratni poziv osobi da poveže vlastiti korisnički nalog
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteAccount'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ili poziv ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili stanje koje ne dopušta radnju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2). Identitet osobe mora biti potvrđen, osoba ne smije imati povezan nalog niti poziv koji još važi. Poziv važi 48 sati, a poruka se šalje u pozadini.
+  /api/v1/people/{id}/account-invitations/{invitationId}/revoke:
+    post:
+      operationId: revokeAccountInvitation
+      summary: Opoziv poziva koji još važi
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: invitationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeAccountInvitation'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ili poziv ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili stanje koje ne dopušta radnju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2). Veza odmah prestaje važiti.
+  /api/v1/people/{id}/account/unlink:
+    post:
+      operationId: unlinkAccount
+      summary: Prekid veze s nalogom; samo administrator udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnlinkAccount'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba ili poziv ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili stanje koje ne dopušta radnju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2). Nalog ostaje, ali više ne predstavlja osobu. Prekid je konačan; osoba se može ponovo pozvati.
+  /api/v1/account-invitations/preview:
+    post:
+      operationId: previewAccountInvitation
+      summary: Pregled prije eksplicitnog povezivanja naloga
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationToken'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountLinkPreview'
+        '400':
+          description: Neispravni podaci
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: CSRF, nepotvrđena e-pošta, neaktivan nalog ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Poziv nije dostupan ili je poslan na drugu adresu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Poziv je istekao, opozvan, iskorišten ili više nije važeći, ili je nalog već povezan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Za pozvanu osobu, bez izabrane uloge. Verifikovani ID token mora imati acr=2, auth_time do pet minuta star i email_verified=true, a potvrđena adresa mora odgovarati pozivu. Veza se šalje u tijelu zahtjeva; identitet se ne prihvata iz tijela ili zaglavlja. Pregled ništa ne mijenja.
+  /api/v1/account-invitations/accept:
+    post:
+      operationId: acceptAccountInvitation
+      summary: Povezivanje vlastitog naloga s osobom
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationToken'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountLinked'
+        '400':
+          description: Neispravni podaci
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: CSRF, nepotvrđena e-pošta, neaktivan nalog ili MFA; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Poziv nije dostupan ili je poslan na drugu adresu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Poziv je istekao, opozvan, iskorišten ili više nije važeći, ili je nalog već povezan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Za pozvanu osobu, bez izabrane uloge. Verifikovani ID token mora imati acr=2, auth_time do pet minuta star i email_verified=true, a potvrđena adresa mora odgovarati pozivu. Veza se šalje u tijelu zahtjeva; identitet se ne prihvata iz tijela ili zaglavlja. U jednoj transakciji nastaju lokalni nalog ako ne postoji, uloga ribolovca, veza osobe i naloga i audit. Poziv se može iskoristiti jednom.
   /api/v1/invitations/preview:
     post:
       operationId: previewInvitation
@@ -2816,6 +3108,8 @@ components:
       - registeredAt
       - registeredBy
       - verifications
+      - account
+      - invitation
       properties:
         person:
           $ref: '#/components/schemas/Person'
@@ -2829,6 +3123,15 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/IdentityCheck'
+        account:
+          anyOf:
+          - $ref: '#/components/schemas/AccountLink'
+          - type: 'null'
+        invitation:
+          anyOf:
+          - $ref: '#/components/schemas/AccountInvitation'
+          - type: 'null'
+          description: Posljednji poziv ovog udruženja za povezivanje naloga, u bilo kojem stanju.
     PersonPage:
       type: object
       required:
@@ -2971,8 +3274,15 @@ components:
           - PERSON_REGISTERED
           - PERSON_UPDATED
           - IDENTITY_VERIFIED
+          - ACCOUNT_INVITED
+          - ACCOUNT_INVITATION_REVOKED
+          - ACCOUNT_LINKED
+          - ACCOUNT_UNLINKED
         actor:
-          type: string
+          type:
+          - string
+          - 'null'
+          description: Ime službenika; null kada je osoba djelovala vlastitim nalogom (ACCOUNT_LINKED).
         actorRole:
           $ref: '#/components/schemas/Role'
         reason:
@@ -3021,6 +3331,140 @@ components:
             description: Osobe istog udruženja s istim imenom, prezimenom i datumom rođenja; izostaje kod ostalih sukoba.
             items:
               $ref: '#/components/schemas/Person'
+    AccountLink:
+      type: object
+      description: Trenutna veza osobe i korisničkog naloga. Podaci o samom nalogu se ne prikazuju službenicima.
+      required:
+      - id
+      - version
+      - linkedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        linkedAt:
+          type: string
+          format: date-time
+    AccountInvitation:
+      type: object
+      required:
+      - id
+      - version
+      - email
+      - createdAt
+      - expiresAt
+      - status
+      - sentAt
+      - attempts
+      - deliveryFailure
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        email:
+          type: string
+          format: email
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Tačno 48 sati nakon kreiranja.
+        status:
+          type: string
+          enum:
+          - PENDING
+          - ACCEPTED
+          - REVOKED
+          - EXPIRED
+        sentAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Vrijeme kada je mail server prihvatio poruku; ne potvrđuje isporuku u sandučić.
+        attempts:
+          type: integer
+          minimum: 0
+        deliveryFailure:
+          type:
+          - string
+          - 'null'
+    InviteAccount:
+      type: object
+      required:
+      - version
+      - email
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija osobe iz posljednjeg pregleda.
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Adresa na koju se šalje jednokratna veza; nalog se može povezati samo prijavom s tom potvrđenom adresom.
+    ChangeAccountInvitation:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija poziva iz posljednjeg pregleda.
+    UnlinkAccount:
+      type: object
+      required:
+      - version
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija veze s nalogom iz posljednjeg pregleda.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    AccountLinkPreview:
+      type: object
+      required:
+      - organization
+      - firstName
+      - lastName
+      - expiresAt
+      properties:
+        organization:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    AccountLinked:
+      type: object
+      required:
+      - organization
+      - firstName
+      - lastName
+      properties:
+        organization:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
   parameters:
     AdminContext:
       name: X-Access-Context
