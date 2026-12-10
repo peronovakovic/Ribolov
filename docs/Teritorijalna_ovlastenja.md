@@ -57,6 +57,7 @@ Migracija V005 dodaje `waters.fishing_area`, `waters.area_jurisdiction` i `acces
 - SYS čita sva područja i nadležnosti, a upisuje ih uz svježu prijavu. ADM čita područja i periode nadležnosti vlastitog udruženja.
 - Ovlaštenje upisuje i opoziva samo ADM udruženja kojem ribočuvar pripada, uz svježu prijavu. Upis se dodatno odbija ako na početku ne važe uloga ili nadležnost.
 - Ribočuvar izvan administrativnog konteksta čita vlastita ovlaštenja, a područje i nadležnost samo dok ovlaštenje stvarno važi.
+- Od migracije V011 administrator i operater udruženja u operativnom kontekstu čitaju područja nad kojima njihovo udruženje ima ili je imalo nadležnost i periode te nadležnosti. Tako katalog dozvola bira i prikazuje obuhvat; vidi [Katalog dozvola](Katalog_dozvola.md). Upis ostaje administratoru sistema.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 

@@ -36,6 +36,28 @@ const obligationView = item => {
 const obligationDetails = item => ({ obligation: obligationView(item), createdAt: date, decidedAt: item.decidedAt ?? null, decidedBy: item.decidedBy ?? null,
   decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
 const businessToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sarajevo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+const shiftDay = (value, days) => { const day = new Date(value + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + days); return day.toISOString().slice(0, 10) }
+const dayLabel = value => value.slice(8, 10) + '.' + value.slice(5, 7) + '.' + value.slice(0, 4) + '.'
+// The association manages Pliva until plivaEnd, so an offer there may last until the day before.
+const plivaEnd = shiftDay(businessToday, 120), plivaLast = shiftDay(plivaEnd, -1)
+const permitAreas = [{ id: uuid(31), name: 'Vrbas – donji tok', jurisdictions: [{ validFrom: date, validUntil: null }] },
+  { id: uuid(32), name: 'Pliva', jurisdictions: [{ validFrom: date, validUntil: plivaEnd + 'T10:00:00Z' }] }]
+let permitProducts = []
+// Published versions with their state and the day the next one takes over, then the draft for the administrator, as the server does.
+const permitView = (item, staff) => {
+  const published = item.versions.filter(version => version.publishedAt).sort((a, b) => a.validFrom.localeCompare(b.validFrom))
+  const versions = published.map((version, index) => {
+    const next = published[index + 1]?.validFrom ?? null
+    const effectiveUntil = version.validUntil && (!next || version.validUntil < next) ? version.validUntil : next
+    return { ...version, effectiveUntil, state: version.validFrom > businessToday ? 'UPCOMING' : !effectiveUntil || businessToday < effectiveUntil ? 'CURRENT' : 'PAST' }
+  })
+  if (staff === association) item.versions.filter(version => !version.publishedAt).forEach(version => versions.push({ ...version, state: 'DRAFT', effectiveUntil: version.validUntil }))
+  const state = item.retiredAt ? 'RETIRED' : versions.some(version => version.state === 'CURRENT') ? 'OFFERED'
+    : versions.some(version => version.state === 'UPCOMING') ? 'UPCOMING' : published.length ? 'NOT_OFFERED' : 'DRAFT'
+  const name = (versions.find(version => version.state === 'CURRENT') ?? versions.find(version => version.state === 'UPCOMING') ?? versions[0]).name
+  return { id: item.id, version: item.version, name, state, createdAt: date, createdBy: 'Test administrator', retiredAt: item.retiredAt,
+    retiredBy: item.retiredAt ? 'Test administrator' : null, versions }
+}
 const calls = [], errors = []
 let responseMode = 'ok', created = [], invitations = [], assignments = [{ id: uuid(6), version: 0, user: { id: userId, displayName: 'Novi operater' }, organization: { id: orgId, name: org.name }, role: 'OPERATOR', validFrom: date, validUntil: null, revokedAt: null }], browser
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--configLoader', 'native', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -252,6 +274,63 @@ try {
       assert.equal(body.version, item.version, 'A decision carries the version that was shown')
       Object.assign(item, { version: item.version + 1, outcome: rest.endsWith('/exemption') ? 'EXEMPTED' : 'CLOSED', decidedAt: date, decidedBy: 'Test administrator', decisionReason: body.reason })
       return respond(obligationDetails(item))
+    }
+    if (path === '/api/v1/permit-products' || path.startsWith('/api/v1/permit-products/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/permit-products'.length)
+      assert.ok([association, operator].includes(staff), 'The permit catalog is read by association staff only')
+      // A product that was never published does not exist for operators.
+      const visible = item => staff === association || item.versions.some(version => version.publishedAt)
+      if (req.method() === 'GET') {
+        if (rest === '') return respond(permitProducts.filter(visible).map(item => permitView(item, staff)))
+        if (rest === '/areas') { assert.equal(staff, association, 'Only the administrator chooses the coverage'); return respond(permitAreas) }
+        const item = permitProducts.find(candidate => '/' + candidate.id === rest)
+        return item && visible(item) ? respond(permitView(item, staff)) : respond({ detail: 'Proizvod nije dostupan.' }, 404)
+      }
+      assert.equal(staff, association, 'Only the administrator keeps the permit catalog')
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON() ?? {}
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'permit-products' + rest, context: staff, body })
+      const offer = () => {
+        assert.match(body.price, /^\d{1,8}(\.\d{1,2})?$/, 'A price is sent with a decimal point')
+        assert.match(body.validFrom, /^\d{4}-\d{2}-\d{2}$/, 'An offer starts on a calendar date')
+        assert.ok(body.validUntil === null || body.validUntil > body.validFrom, 'An offer ends on the first day that is no longer offered')
+        assert.equal(Number(body.price) === 0, body.exemptionBasis !== null, 'Only a free permit names the basis of the exemption')
+        assert.equal(body.duration === 'DATE_RANGE', body.maxDays !== null, 'Only a date range has a number of days')
+        assert.ok(body.areaIds.length > 0, 'A permit covers at least one area')
+        const { version, areaIds, ...data } = body
+        return { ...data, price: Number(body.price).toFixed(2), areas: permitAreas.filter(area => areaIds.includes(area.id)).map(({ id, name }) => ({ id, name })) }
+      }
+      const addVersion = (item, data) => item.versions.push({ id: uuid(200 + 10 * permitProducts.indexOf(item) + item.versions.length), version: 0, ...data,
+        createdBy: 'Test administrator', createdAt: date, publishedBy: null, publishedAt: null })
+      if (rest === '') {
+        const item = { id: uuid(190 + permitProducts.length), version: 0, retiredAt: null, versions: [] }
+        permitProducts.push(item); addVersion(item, offer())
+        return respond(permitView(item, staff), 201)
+      }
+      const item = permitProducts.find(candidate => rest.startsWith('/' + candidate.id + '/'))
+      const draft = item.versions.find(version => !version.publishedAt)
+      if (rest.endsWith('/retire')) {
+        assert.equal(body.version, item.version, 'Retiring carries the version of the product that was shown')
+        item.version++; item.retiredAt = date
+        return respond(permitView(item, staff))
+      }
+      if (rest.endsWith('/publication')) {
+        assert.equal(body.version, draft.version, 'Publishing carries the version of the draft that was shown')
+        if (draft.areas.some(area => area.id === uuid(32)) && (!draft.validUntil || draft.validUntil > plivaEnd)) return respond({ detail: 'Nadležnost udruženja nad područjem „Pliva” '
+          + 'prestaje prije kraja ponude. Posljednji dan ponude može biti najkasnije ' + dayLabel(plivaLast) + ', ili uklonite područje.' }, 409)
+        Object.assign(draft, { publishedAt: date, publishedBy: 'Test administrator' })
+        return respond(permitView(item, staff))
+      }
+      if (req.method() === 'POST') {
+        assert.equal(draft, undefined, 'A product has one draft at a time')
+        const { id, version, publishedAt, publishedBy, createdAt, createdBy, ...data } = item.versions.filter(candidate => candidate.publishedAt).at(-1)
+        addVersion(item, { ...data, validFrom: data.validFrom < businessToday ? businessToday : shiftDay(data.validFrom, 1) })
+        return respond(permitView(item, staff), 201)
+      }
+      assert.equal(body.version, draft.version, 'Saving carries the version of the draft that was shown')
+      Object.assign(draft, offer(), { version: draft.version + 1 })
+      return respond(permitView(item, staff))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -638,6 +717,75 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Zatvori obavezu', exact: true }).count(), 0, 'A decided fee takes no further decision')
   assert.equal(await page.locator('.payment-entry.reversed').count(), 2, 'Reversed payments stay in the record')
 
+  // The administrator prepares a permit as a draft, publishes it within the association's jurisdiction and prepares a new price.
+  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await checkText(page, 'Udruženje još nema proizvoda dozvola.')
+  await page.getByRole('button', { name: 'Novi proizvod', exact: true }).click()
+  await page.getByLabel('Naziv dozvole').fill('Sedmodnevna dozvola')
+  await page.getByLabel('Trajanje').selectOption('DATE_RANGE')
+  await page.getByLabel('Najviše dana').fill('7')
+  await page.getByLabel('Cijena (KM)').fill('0')
+  await page.getByLabel('Osnov oslobađanja').waitFor()
+  await page.getByLabel('Cijena (KM)').fill('35,50')
+  assert.equal(await page.getByLabel('Osnov oslobađanja').count(), 0, 'Only a free permit asks for the basis of the exemption')
+  await page.getByText('Nadležnost udruženja do ' + dayLabel(plivaLast), { exact: true }).waitFor()
+  await page.getByLabel('Vrbas – donji tok').check()
+  await page.getByLabel('Pliva').check()
+  await page.getByLabel('Uslovi korištenja').fill('Ribolov s obale, bez čamca.')
+  await page.screenshot({ path: '../.cache/permits-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
+  await checkText(page, 'Nacrt je sačuvan. Operateri vide proizvod kada objavite verziju.')
+  assert.deepEqual([calls.at(-1).body.price, calls.at(-1).body.validFrom, calls.at(-1).body.validUntil, calls.at(-1).body.exemptionBasis, calls.at(-1).body.maxDays],
+    ['35.50', businessToday, null, null, 7])
+  assert.deepEqual(calls.at(-1).body.areaIds, [uuid(31), uuid(32)])
+  await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
+  await checkText(page, 'Nadležnost udruženja nad područjem „Pliva” prestaje prije kraja ponude. Posljednji dan ponude može biti najkasnije '
+    + dayLabel(plivaLast) + ', ili uklonite područje.')
+  await page.getByRole('button', { name: 'Odustani', exact: true }).click()
+  await page.getByRole('button', { name: 'Uredi nacrt', exact: true }).click()
+  await page.getByLabel('Posljednji dan ponude').fill(plivaLast)
+  await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
+  await checkText(page, 'Nacrt je sačuvan.')
+  assert.equal(calls.at(-1).body.validUntil, plivaEnd, 'The last day of the offer is sent as the first day that is no longer offered')
+  assert.equal(calls.at(-1).body.version, 0, 'Saving carries the version of the draft that was shown')
+  await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
+  await checkText(page, 'Verzija je objavljena i više se ne mijenja.')
+  assert.equal(calls.at(-1).body.version, 1, 'Publishing carries the version of the saved draft')
+  await checkText(page, 'Sedmodnevna dozvola · U prodaji')
+  await page.getByRole('button', { name: 'Nova verzija', exact: true }).click()
+  await checkText(page, 'Nacrt nove verzije je pripremljen iz posljednje objavljene verzije.')
+  assert.equal(await page.getByLabel('Prvi dan ponude').inputValue(), shiftDay(businessToday, 1), 'A new version starts after the published one')
+  await page.getByLabel('Cijena (KM)').fill('40')
+  await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
+  await checkText(page, 'Nacrt je sačuvan.')
+  assert.equal(await page.locator('.version-list li').count(), 2)
+  await page.screenshot({ path: '../.cache/permits-admin.png', fullPage: true })
+  // An operator reads the published version only; drafts and catalog changes stay with the administrator.
+  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await checkText(page, 'Prikazane su objavljene verzije. Katalog uređuje administrator udruženja.')
+  assert.equal(await page.getByRole('button', { name: 'Novi proizvod', exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'Sedmodnevna dozvola · U prodaji')
+  assert.equal(await page.locator('.version-list li').count(), 1, 'Operators do not see the draft')
+  assert.equal(await page.getByRole('button', { name: 'Povuci iz prodaje', exact: true }).count(), 0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/permits-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Permit catalog fits a mobile viewport')
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Povuci iz prodaje', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi povlačenje', exact: true }).click()
+  await checkText(page, 'Proizvod je povučen iz prodaje.')
+  assert.equal(calls.at(-1).resource, 'permit-products/' + permitProducts[0].id + '/retire')
+  assert.equal(calls.at(-1).body.version, 0, 'Retiring carries the version of the product that was shown')
+  assert.equal(await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).count(), 0, 'A retired product gets no new versions')
+  assert.equal(calls.filter(call => call.resource.startsWith('permit-products') && call.context !== association).length, 0)
+
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
@@ -710,7 +858,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()
