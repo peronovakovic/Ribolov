@@ -45,6 +45,8 @@ ribolov:
   web-url: ${WEB_URL}
   security:
     issuer: ${OIDC_ISSUER}
+    # Where the backend itself calls the identity provider; the issuer unless it is reachable over a private network.
+    backchannel-issuer: ${OIDC_BACKCHANNEL_ISSUER:${ribolov.security.issuer}}
     web-client-secret: ${OIDC_WEB_SECRET}
   invitations:
     signing-key: ${INVITATION_SIGNING_KEY:}
