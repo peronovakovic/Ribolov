@@ -170,14 +170,14 @@ class PostgresTerritoryIT {
     }
 
     @Test
-    void rowPoliciesRejectForeignScopeStaleMfaAndHistoryChanges() throws Exception {
+    void rowPoliciesRejectForeignScopeStaleLoginAndHistoryChanges() throws Exception {
         String insert = "INSERT INTO access.territorial_authorization(id,assignment_id,area_id,valid_from) VALUES (?,?,?,CURRENT_TIMESTAMP)";
         try (var connection = runtime.getConnection()) {
             connection.setAutoCommit(false);
             identity(connection, adminA, aContext, Instant.now());
             assertThat(count(connection, "SELECT count(*) FROM waters.fishing_area")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM waters.area_jurisdiction")).isEqualTo(1);
-            // Another association's warden, another association's area, stale MFA and the system level are all rejected.
+            // Another association's warden, another association's area, a stale login and the system level are all rejected.
             for (UUID[] target : new UUID[][] {{wardenBRole, areaA}, {wardenARole, areaB}}) {
                 connection.rollback();
                 identity(connection, adminA, aContext, Instant.now());
@@ -279,11 +279,11 @@ class PostgresTerritoryIT {
     }
     private void identity(Connection c, UUID user, UUID context, Instant authTime) throws SQLException {
         try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
-                + " set_config('ribolov.assignment_id', ?, true), set_config('ribolov.acr', '2', true), set_config('ribolov.auth_time', ?, true)")) {
+                + " set_config('ribolov.assignment_id', ?, true), set_config('ribolov.auth_time', ?, true)")) {
             q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, context.toString()); q.setString(4, Long.toString(authTime.getEpochSecond())); q.execute();
         }
     }
-    private AdminCaller caller(UUID id) { return new AdminCaller(ISSUER, id.toString(), "2", Instant.now()); }
+    private AdminCaller caller(UUID id) { return new AdminCaller(ISSUER, id.toString(),  Instant.now()); }
     private UUID user(String name) throws SQLException {
         UUID id = UUID.randomUUID(); users.add(id);
         execute("INSERT INTO access.application_user(id,issuer,subject,display_name,active) VALUES (?,?,?,?,true)", id, ISSUER, id.toString(), name); return id;

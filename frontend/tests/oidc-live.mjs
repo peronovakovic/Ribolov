@@ -5,7 +5,6 @@ import { readFile, mkdir, open } from 'node:fs/promises'
 import { resolve, dirname, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
-import { createOtpGenerator } from './support/otp.mjs'
 import { verifyLoginTheme } from './support/login-theme.mjs'
 import { spawn } from 'node:child_process'
 
@@ -16,7 +15,7 @@ assert.ok(['localhost','127.0.0.1'].includes(new URL(keycloak).hostname),'Use a 
 for(const key of ['IT_DATABASE_URL','IT_DATABASE_USERNAME','IT_DATABASE_PASSWORD','IT_MIGRATION_USERNAME','IT_MIGRATION_PASSWORD','TEST_KEYCLOAK_ADMIN_PASSWORD'])assert.ok(process.env[key],key+' is required')
 const realmName='ribolov-e2e-'+randomBytes(6).toString('hex'),clientSecret=randomBytes(24).toString('hex'),password=randomBytes(24).toString('hex')
 const email='login-'+randomBytes(4).toString('hex')+'@example.test'
-let adminToken,ownedRealm=false,backend,browser,web,logFile,otpSecret,backendError
+let adminToken,ownedRealm=false,backend,browser,web,logFile,backendError
 async function waitFor(url) {
  for(let i=0;i<180;i++){if(backendError || (backend && backend.exitCode!==null))throw new Error('Test backend failed to start');try{if((await fetch(url,{signal:AbortSignal.timeout(1000)})).ok)return}catch{}
   await new Promise(r=>setTimeout(r,500))}
@@ -32,33 +31,19 @@ async function kc(path,method='GET',body){
  assert.ok(r.ok,'Keycloak administration failed: '+method+' '+path+' ('+r.status+')')
  return r
 }
-const nextOtp = createOtpGenerator()
+// Login asks for the password only: an OTP setup or OTP code screen fails the test.
 async function authenticate(page,renew=false){
  await page.goto('http://localhost:5174/oauth2/authorization/keycloak')
- let submittedOtp=false
+ let submittedPassword=false
  for(let step=0;step<30;step++){
   if(page.url().startsWith('http://localhost:5174/')&&!page.url().includes('/oauth2/')&&!page.url().includes('/login/')){
-   assert.ok(submittedOtp,'MFA must be exercised during '+(renew?'renewal':'login'));return
+   if(!renew)assert.ok(submittedPassword,'The first login asks for the password');return
   }
-  const secret=page.locator('#kc-totp-secret-key')
-  if(await secret.isVisible()){
-   assert.equal(await page.locator('body.ribolov-auth').count(),1,'OTP setup uses the Ribolov theme')
-   otpSecret=await secret.innerText()
-   await page.locator('#totp').fill(await nextOtp(otpSecret))
-   const label=page.locator('#userLabel');if(await label.isVisible())await label.fill('CI authenticator')
-   await page.locator('input[type=submit], button[type=submit]').first().click()
-   submittedOtp=true
-  }else if(await page.locator('#username').isVisible()){
+  assert.equal(await page.locator('#kc-totp-secret-key, #otp, #totp').count(),0,'Login must not ask for an OTP')
+  if(await page.locator('#username').isVisible()){
+   assert.equal(await page.locator('body.ribolov-auth').count(),1,'Login uses the Ribolov theme')
    await page.locator('#username').fill(email);await page.locator('#password').fill(password)
-   await page.locator('#kc-login').click()
-  }else if(await page.locator('#otp').isVisible()){
-   assert.equal(await page.locator('body.ribolov-auth').count(),1,'OTP login uses the Ribolov theme')
-   assert.ok(otpSecret,'OTP setup must have completed')
-   await page.locator('#otp').fill(await nextOtp(otpSecret));await page.locator('#kc-login').click();submittedOtp=true
-  }else if(await page.locator('#mode-manual').isVisible()){
-   await page.locator('#mode-manual').click()
-  }else if(await page.getByRole('link',{name:/Unable to scan/i}).isVisible()){
-   await page.getByRole('link',{name:/Unable to scan/i}).click()
+   await page.locator('#kc-login').click();submittedPassword=true
   }else await page.waitForTimeout(300)
  }
  throw new Error('OIDC '+(renew?'renewal':'login')+' did not complete')
@@ -77,7 +62,7 @@ async function assertSession(page){
  assert.ok(result.session.subject)
  assert.deepEqual(result.contexts,[],'First login does not grant business roles')
  assert.equal(result.without,403,'CSRF remains required')
- assert.equal(result.withToken,400,'Signed ID token must contain fresh MFA and verified email before token validation: '+JSON.stringify(result.denial))
+ assert.equal(result.withToken,400,'A fresh login and a verified email must pass before token validation: '+JSON.stringify(result.denial))
 }
 try{
  await waitFor(keycloak+'/realms/master/.well-known/openid-configuration')
@@ -87,7 +72,7 @@ try{
  const realm=JSON.parse(await readFile(resolve(root,'infra/keycloak/realm.json'),'utf8'))
  realm.realm=realmName
  realm.clients.find(c=>c.clientId==='ribolov-web').secret=clientSecret
- realm.users=[{username:email,email,emailVerified:true,enabled:true,firstName:'Test',lastName:'Login',requiredActions:['CONFIGURE_TOTP'],credentials:[{type:'password',value:password,temporary:false}]}]
+ realm.users=[{username:email,email,emailVerified:true,enabled:true,firstName:'Test',lastName:'Login',requiredActions:[],credentials:[{type:'password',value:password,temporary:false}]}]
  await kc('realms','POST',realm);ownedRealm=true
  const dist=resolve(root,'frontend/dist')
  await readFile(resolve(dist,'index.html'))
@@ -123,7 +108,7 @@ try{
  await page.getByRole('button',{name:'Odjava',exact:true}).click()
  await page.getByRole('link',{name:'Prijavite se',exact:true}).waitFor()
  assert.equal(await page.evaluate(async()=> (await fetch('/api/v1/session')).status),401)
- console.log('PASS: real Keycloak password/OTP, signed email/MFA claims, renewal, CSRF, no automatic grants, federated logout')
+ console.log('PASS: real Keycloak password login without OTP, signed email claims, renewal, CSRF, no automatic grants, federated logout')
 }finally{
  await browser?.close();if(web)await new Promise(r=>web.close(r));backend?.kill();await logFile?.close()
  if(ownedRealm)await kc('realms/'+realmName,'DELETE')

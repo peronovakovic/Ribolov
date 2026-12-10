@@ -1,0 +1,396 @@
+package ba.ribolov.membership.internal;
+
+import ba.ribolov.access.api.OperationalAccess;
+import ba.ribolov.access.api.Role;
+import ba.ribolov.membership.internal.application.MembershipCatalog;
+import ba.ribolov.membership.internal.application.MembershipCatalog.CategoryView;
+import ba.ribolov.membership.internal.application.MembershipCatalog.CorrectFee;
+import ba.ribolov.membership.internal.application.MembershipCatalog.CreateCategory;
+import ba.ribolov.membership.internal.application.MembershipCatalog.FeeView;
+import ba.ribolov.membership.internal.application.MembershipCatalog.Retire;
+import ba.ribolov.membership.internal.application.MembershipCatalog.SetFee;
+import ba.ribolov.membership.internal.application.MembershipRegistry;
+import ba.ribolov.membership.internal.application.MembershipRegistry.ChangeStatus;
+import ba.ribolov.membership.internal.application.MembershipRegistry.HistoryView;
+import ba.ribolov.membership.internal.application.MembershipRegistry.Request;
+import ba.ribolov.membership.internal.application.MembershipRegistry.View;
+import ba.ribolov.people.internal.application.PersonRegistry;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.OptimisticLockException;
+import java.sql.*;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.context.ActiveProfiles;
+import static ba.ribolov.membership.model.MembershipStatus.*;
+import static org.assertj.core.api.Assertions.*;
+
+@SpringBootTest(properties = {
+        "spring.datasource.url=${IT_DATABASE_URL}", "spring.datasource.username=${IT_DATABASE_USERNAME}",
+        "spring.datasource.password=${IT_DATABASE_PASSWORD}", "spring.flyway.enabled=true",
+        "spring.flyway.url=${IT_DATABASE_URL}", "spring.flyway.user=${IT_MIGRATION_USERNAME}",
+        "spring.flyway.password=${IT_MIGRATION_PASSWORD}", "spring.jpa.hibernate.ddl-auto=validate",
+        "ribolov.database.identity-context=true"
+})
+@ActiveProfiles("test")
+class PostgresMembershipIT {
+    private static final String ISSUER = "https://identity.example.test";
+    private static final LocalDate SEASON = LocalDate.of(2026, 1, 1);
+    private static final List<String> TABLES = List.of("membership.membership_category", "membership.membership_fee",
+            "membership.membership", "membership.membership_event");
+    private static final String INSERT_MEMBERSHIP = "INSERT INTO membership.membership(id,person_id,organization_id,category_id,fee_id,"
+            + "start_date,end_date,status,requested_by_id,requested_at) VALUES (?,?,?,?,?,?::date,?::date,?,?,CURRENT_TIMESTAMP)";
+    @Autowired MembershipCatalog catalog;
+    @Autowired MembershipRegistry registry;
+    @Autowired PersonRegistry people;
+    @Autowired DataSource runtime;
+    private Connection owner;
+    private final List<UUID> users = new ArrayList<>(), organizations = new ArrayList<>();
+    private UUID operatorA, adminA, operatorB, adminB, wardenA, sys, a, b;
+    private UUID operatorARole, adminARole, operatorBRole, adminBRole, wardenARole, sysRole;
+
+    @BeforeEach
+    void fixtures() throws Exception {
+        owner = DriverManager.getConnection(System.getenv("IT_DATABASE_URL"), System.getenv("IT_MIGRATION_USERNAME"), System.getenv("IT_MIGRATION_PASSWORD"));
+        operatorA = user("Operater A"); adminA = user("Admin A"); operatorB = user("Operater B"); adminB = user("Admin B");
+        wardenA = user("Čuvar A"); sys = user("System");
+        a = organization("A", "ASSOCIATION"); b = organization("B", "ASSOCIATION");
+        operatorARole = role(operatorA, a, "OPERATOR");
+        adminARole = role(adminA, a, "ASSOCIATION_ADMIN");
+        operatorBRole = role(operatorB, b, "OPERATOR");
+        adminBRole = role(adminB, b, "ASSOCIATION_ADMIN");
+        wardenARole = role(wardenA, a, "WARDEN");
+        sysRole = role(sys, null, "SYSTEM_ADMIN");
+    }
+    @AfterEach
+    void cleanup() throws Exception {
+        if (owner == null) return;
+        try {
+            for (UUID organization : organizations) {
+                execute("DELETE FROM membership.membership_event WHERE organization_id = ?", organization);
+                execute("DELETE FROM membership.membership WHERE organization_id = ?", organization);
+                execute("DELETE FROM membership.membership_fee WHERE category_id IN (SELECT id FROM membership.membership_category WHERE organization_id = ?)", organization);
+                execute("DELETE FROM membership.membership_category WHERE organization_id = ?", organization);
+            }
+            for (UUID organization : organizations) {
+                var persons = new ArrayList<UUID>();
+                try (var q = owner.prepareStatement("SELECT person_id FROM people.person_registration WHERE organization_id = ?")) {
+                    q.setObject(1, organization);
+                    try (var rows = q.executeQuery()) { while (rows.next()) persons.add(rows.getObject(1, UUID.class)); }
+                }
+                for (UUID person : persons) {
+                    execute("DELETE FROM people.person_event WHERE person_id = ?", person);
+                    execute("DELETE FROM people.person_registration WHERE person_id = ?", person);
+                    execute("DELETE FROM people.person WHERE id = ?", person);
+                }
+            }
+            for (UUID id : users) execute("DELETE FROM access.role_assignment WHERE user_id = ?", id);
+            for (UUID id : organizations) execute("DELETE FROM organizations.organization WHERE id = ?", id);
+            for (UUID id : users) execute("DELETE FROM access.application_user WHERE id = ?", id);
+        } finally { owner.close(); users.clear(); organizations.clear(); }
+    }
+
+    @Test
+    void staffKeepMembershipsWithRuntimeAccountAndAssociationsAreIsolated() {
+        assertThatThrownBy(() -> catalog.create(caller(operatorA), operatorARole, new CreateCategory("Redovni"))).isInstanceOf(AccessDeniedException.class);
+        UUID category = catalog.create(caller(adminA), adminARole, new CreateCategory("Redovni")).id();
+        assertThatThrownBy(() -> catalog.create(caller(adminA), adminARole, new CreateCategory("redovni"))).isInstanceOf(IllegalStateException.class);
+        catalog.setFee(caller(adminA), adminARole, category, new SetFee(SEASON, "100"));
+        var priced = catalog.setFee(caller(adminA), adminARole, category, new SetFee(SEASON.plusYears(1), "120.50"));
+        assertThat(priced.fees()).extracting(FeeView::amount).containsExactly("100.00", "120.50");
+        // An operator reads the price list and who among the staff entered it.
+        assertThat(catalog.list(caller(operatorA), operatorARole)).singleElement().satisfies(view ->
+                assertThat(view.fees()).extracting(FeeView::createdBy).containsOnly("Admin A"));
+        var unused = priced.fees().get(1);
+        var corrected = catalog.correctFee(caller(adminA), adminARole, category, unused.id(), new CorrectFee(unused.version(), "125", "Pogrešan unos"));
+        assertThat(corrected.fees()).extracting(FeeView::amount).containsExactly("100.00", "125.00");
+
+        UUID person = person(operatorA, operatorARole, "Marko", "Šarić");
+        var requested = registry.request(caller(operatorA), operatorARole, new Request(person, category, SEASON, SEASON.plusYears(1), "Zahtjev na šalteru"));
+        UUID id = requested.membership().id();
+        assertThat(requested.membership().fee()).isEqualTo("100.00");
+        assertThat(requested.requestedBy()).isEqualTo("Operater A");
+        var first = corrected.fees().get(0);
+        assertThatThrownBy(() -> catalog.correctFee(caller(adminA), adminARole, category, first.id(), new CorrectFee(first.version(), "90", "Naknadna izmjena")))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThatThrownBy(() -> registry.changeStatus(caller(operatorA), operatorARole, id, new ChangeStatus(-1L, APPROVED, null))).isInstanceOf(OptimisticLockException.class);
+        var approved = registry.changeStatus(caller(operatorA), operatorARole, id, new ChangeStatus(requested.membership().version(), APPROVED, null));
+        assertThatThrownBy(() -> registry.changeStatus(caller(operatorA), operatorARole, id,
+                new ChangeStatus(approved.membership().version(), SUSPENDED, "Odluka uprave"))).isInstanceOf(AccessDeniedException.class);
+        var suspended = registry.changeStatus(caller(adminA), adminARole, id, new ChangeStatus(approved.membership().version(), SUSPENDED, "Odluka uprave"));
+        assertThat(suspended.membership().status()).isEqualTo(SUSPENDED);
+        assertThat(suspended.history()).extracting(HistoryView::newStatus).containsExactly(REQUESTED, APPROVED, SUSPENDED);
+        assertThat(suspended.history()).extracting(HistoryView::actor).containsExactly("Operater A", "Operater A", "Admin A");
+        assertThat(suspended.history().get(2).actorRole()).isEqualTo(Role.ASSOCIATION_ADMIN);
+        assertThat(registry.list(caller(operatorA), operatorARole, "saric", SUSPENDED, person, 0).items()).extracting(View::id).containsExactly(id);
+        assertThat(registry.get(caller(operatorA), operatorARole, id).history()).hasSize(3);
+
+        // Another association sees neither the price list nor the membership, and cannot touch them.
+        assertThat(catalog.list(caller(adminB), adminBRole)).isEmpty();
+        assertThat(registry.list(caller(adminB), adminBRole, "", null, null, 0).items()).isEmpty();
+        assertThatThrownBy(() -> registry.get(caller(adminB), adminBRole, id)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> registry.changeStatus(caller(adminB), adminBRole, id,
+                new ChangeStatus(suspended.membership().version(), TERMINATED, "Tuđe članstvo"))).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> catalog.setFee(caller(adminB), adminBRole, category, new SetFee(SEASON.plusYears(2), "1"))).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> registry.request(caller(operatorB), operatorBRole, new Request(person, category, SEASON, SEASON.plusYears(1), null)))
+                .isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> registry.list(caller(sys), sysRole, "", null, null, 0)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> catalog.list(caller(wardenA), wardenARole)).isInstanceOf(AccessDeniedException.class);
+
+        var retired = catalog.retire(caller(adminA), adminARole, category, new Retire(corrected.version()));
+        assertThat(retired.retiredAt()).isNotNull();
+        assertThatThrownBy(() -> registry.request(caller(operatorA), operatorARole, new Request(person, category, SEASON.plusYears(1), SEASON.plusYears(2), null)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(catalog.create(caller(adminA), adminARole, new CreateCategory("Redovni")).id()).isNotEqualTo(category);
+    }
+
+    @Test
+    void onlyOneOfTwoConcurrentApprovalsOfOverlappingRequestsSucceeds() throws Exception {
+        UUID category = pricedCategory(adminA, adminARole, "Redovni");
+        UUID person = person(operatorA, operatorARole, "Marko", "Šarić");
+        var one = registry.request(caller(operatorA), operatorARole, new Request(person, category, SEASON, SEASON.plusYears(1), null)).membership();
+        var two = registry.request(caller(adminA), adminARole, new Request(person, category, SEASON.plusMonths(6), SEASON.plusMonths(18), null)).membership();
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(approval(start, operatorA, operatorARole, one));
+            var second = pool.submit(approval(start, adminA, adminARole, two));
+            start.countDown();
+            assertThat(List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(count(owner, "SELECT count(*) FROM membership.membership WHERE person_id = '" + person + "' AND status = 'APPROVED'")).isEqualTo(1);
+        assertThat(count(owner, "SELECT count(*) FROM membership.membership WHERE person_id = '" + person + "' AND status = 'REQUESTED'")).isEqualTo(1);
+        assertThat(count(owner, "SELECT count(*) FROM membership.membership_event WHERE organization_id = '" + a + "' AND new_status = 'APPROVED'")).isEqualTo(1);
+
+        // The same person may be a member of another association in the same period.
+        execute("INSERT INTO people.person_registration(id,person_id,organization_id,registered_by_id,registered_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)",
+                UUID.randomUUID(), person, b, operatorBRole);
+        UUID categoryB = pricedCategory(adminB, adminBRole, "Redovni");
+        var elsewhere = registry.request(caller(operatorB), operatorBRole, new Request(person, categoryB, SEASON, SEASON.plusYears(1), null)).membership();
+        assertThat(registry.changeStatus(caller(operatorB), operatorBRole, elsewhere.id(), new ChangeStatus(elsewhere.version(), APPROVED, null))
+                .membership().status()).isEqualTo(APPROVED);
+    }
+
+    @Test
+    void rowPoliciesIsolateMembershipsAndProtectHistory() throws Exception {
+        UUID category = pricedCategory(adminA, adminARole, "Redovni");
+        UUID fee = catalog.list(caller(adminA), adminARole).get(0).fees().get(0).id();
+        UUID spare = catalog.create(caller(adminA), adminARole, new CreateCategory("Počasni")).id();
+        UUID spareFee = catalog.setFee(caller(adminA), adminARole, spare, new SetFee(SEASON, "10")).fees().get(0).id();
+        UUID mine = person(operatorA, operatorARole, "Marko", "Šarić");
+        UUID membership = registry.request(caller(operatorA), operatorARole, new Request(mine, category, SEASON, SEASON.plusYears(1), null)).membership().id();
+        UUID categoryB = pricedCategory(adminB, adminBRole, "Redovni");
+        UUID foreignPerson = person(operatorB, operatorBRole, "Petar", "Ilić");
+        UUID foreign = registry.request(caller(operatorB), operatorBRole, new Request(foreignPerson, categoryB, SEASON, SEASON.plusYears(1), null)).membership().id();
+
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            // No identity, a warden, the administrative context and the system level see nothing.
+            for (String table : TABLES) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
+            connection.rollback();
+            operational(connection, wardenA, wardenARole);
+            for (String table : TABLES) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
+            connection.rollback();
+            administrative(connection, adminA, adminARole);
+            for (String table : TABLES) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
+            connection.rollback();
+            administrative(connection, sys, sysRole);
+            for (String table : TABLES) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
+            connection.rollback();
+
+            // Staff see the records of their own association only; the history is part of the record for operators too.
+            operational(connection, operatorA, operatorARole);
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership_category")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership_fee")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership WHERE id = '" + foreign + "'")).isZero();
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership_event")).isEqualTo(5);
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership_event WHERE organization_id = '" + b + "'")).isZero();
+            connection.rollback();
+
+            String request = "INSERT INTO membership.membership(id,person_id,organization_id,category_id,fee_id,start_date,end_date,status,requested_by_id,requested_at)"
+                    + " VALUES ('" + UUID.randomUUID() + "','%s','" + a + "','" + category + "','" + fee + "','2028-01-01','2029-01-01','%s','%s',CURRENT_TIMESTAMP)";
+            // An operator cannot change the price list, skip the request, write in another name, rewrite or delete anything.
+            for (String forbidden : List.of(
+                    "INSERT INTO membership.membership_category(id,organization_id,name) VALUES ('" + UUID.randomUUID() + "','" + a + "','Porodični')",
+                    "INSERT INTO membership.membership_fee(id,category_id,valid_from,amount,created_by_id,created_at) VALUES ('" + UUID.randomUUID() + "','" + category + "','2027-01-01',120,'" + adminARole + "',CURRENT_TIMESTAMP)",
+                    request.formatted(mine, "APPROVED", operatorARole),
+                    request.formatted(mine, "REQUESTED", adminARole),
+                    "INSERT INTO membership.membership_event(id,occurred_at,actor_id,organization_id,membership_id,action) VALUES ('" + UUID.randomUUID() + "',CURRENT_TIMESTAMP,'" + adminARole + "','" + a + "','" + membership + "','MEMBERSHIP_STATUS_CHANGED')",
+                    "DELETE FROM membership.membership_category", "DELETE FROM membership.membership_fee", "DELETE FROM membership.membership",
+                    "DELETE FROM membership.membership_event", "UPDATE membership.membership SET start_date = '2020-01-01'",
+                    "UPDATE membership.membership SET fee_id = '" + spareFee + "'", "UPDATE membership.membership_event SET reason = 'Izmijenjeno'",
+                    "UPDATE membership.membership_category SET name = 'Izmijenjeno'", "UPDATE membership.membership_fee SET valid_from = '2020-01-01'")) {
+                operational(connection, operatorA, operatorARole);
+                try (var q = connection.createStatement()) { assertSqlState("42501", () -> q.executeUpdate(forbidden)); }
+                connection.rollback();
+            }
+            operational(connection, operatorA, operatorARole);
+            try (var q = connection.createStatement()) {
+                assertSqlState("23514", () -> q.executeUpdate(request.formatted(foreignPerson, "REQUESTED", operatorARole)));
+            }
+            connection.rollback();
+            // What an operator may not change is simply not there to be changed.
+            operational(connection, operatorA, operatorARole);
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate("UPDATE membership.membership_category SET retired_at = CURRENT_TIMESTAMP")).isZero();
+                assertThat(q.executeUpdate("UPDATE membership.membership_fee SET amount = 1")).isZero();
+                assertThat(q.executeUpdate("UPDATE membership.membership SET status = 'APPROVED' WHERE id = '" + foreign + "'")).isZero();
+                assertThat(q.executeUpdate(request.formatted(mine, "REQUESTED", operatorARole))).isEqualTo(1);
+                // The operator decides on a request, but does not change an approved membership.
+                assertThat(q.executeUpdate("UPDATE membership.membership SET status = 'APPROVED' WHERE id = '" + membership + "'")).isEqualTo(1);
+                assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership SET status = 'SUSPENDED' WHERE id = '" + membership + "'"));
+            }
+            connection.rollback();
+            operational(connection, operatorA, operatorARole);
+            try (var q = connection.createStatement()) {
+                assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership SET status = 'SUSPENDED' WHERE id = '" + membership + "'"));
+            }
+            connection.rollback();
+
+            // The administrator follows the same order of statuses and cannot reopen what is closed or retired.
+            operational(connection, adminA, adminARole);
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate("UPDATE membership.membership SET status = 'APPROVED' WHERE id = '" + membership + "'")).isEqualTo(1);
+                assertThat(q.executeUpdate("UPDATE membership.membership SET status = 'SUSPENDED' WHERE id = '" + membership + "'")).isEqualTo(1);
+                assertThat(q.executeUpdate("UPDATE membership.membership SET status = 'TERMINATED' WHERE id = '" + membership + "'")).isEqualTo(1);
+                assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership SET status = 'APPROVED' WHERE id = '" + membership + "'"));
+            }
+            connection.rollback();
+            operational(connection, adminA, adminARole);
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate("UPDATE membership.membership_fee SET amount = 11 WHERE id = '" + spareFee + "'")).isEqualTo(1);
+                assertThat(q.executeUpdate("UPDATE membership.membership_category SET retired_at = CURRENT_TIMESTAMP WHERE id = '" + spare + "'")).isEqualTo(1);
+                assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership_category SET retired_at = NULL WHERE id = '" + spare + "'"));
+            }
+            connection.rollback();
+            operational(connection, adminA, adminARole);
+            try (var q = connection.createStatement()) {
+                // The amount a membership was requested under is final, even for the administrator.
+                assertSqlState("23514", () -> q.executeUpdate("UPDATE membership.membership_fee SET amount = 1 WHERE id = '" + fee + "'"));
+            }
+            connection.rollback();
+            operational(connection, adminA, adminARole);
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate("UPDATE membership.membership_fee SET amount = 1 WHERE category_id = '" + categoryB + "'")).isZero();
+                assertSqlState("42501", () -> q.executeUpdate("INSERT INTO membership.membership_category(id,organization_id,name) VALUES ('" + UUID.randomUUID() + "','" + b + "','Tuđa')"));
+            }
+            connection.rollback();
+        }
+        assertThat(count(owner, "SELECT count(*) FROM membership.membership WHERE id = '" + membership + "' AND status = 'REQUESTED' AND version = 0")).isEqualTo(1);
+    }
+
+    @Test
+    void databaseRejectsInvalidMembershipRows() throws Exception {
+        UUID category = catalog.create(caller(adminA), adminARole, new CreateCategory("Redovni")).id();
+        catalog.setFee(caller(adminA), adminARole, category, new SetFee(SEASON, "100"));
+        List<FeeView> fees = catalog.setFee(caller(adminA), adminARole, category, new SetFee(SEASON.plusYears(1), "120")).fees();
+        UUID fee = fees.get(0).id(), nextFee = fees.get(1).id();
+        UUID categoryB = pricedCategory(adminB, adminBRole, "Redovni");
+        UUID feeB = catalog.list(caller(adminB), adminBRole).get(0).fees().get(0).id();
+        UUID person = person(operatorA, operatorARole, "Marko", "Šarić");
+        UUID foreignPerson = person(operatorB, operatorBRole, "Petar", "Ilić");
+        UUID federation = organization("Savez", "FEDERATION");
+
+        assertSqlState("23514", () -> execute("INSERT INTO membership.membership_category(id,organization_id,name) VALUES (?,?,'Redovni')", UUID.randomUUID(), federation));
+        assertSqlState("23514", () -> execute("INSERT INTO membership.membership_category(id,organization_id,name) VALUES (?,?,' ')", UUID.randomUUID(), a));
+        assertSqlState("23505", () -> execute("INSERT INTO membership.membership_category(id,organization_id,name) VALUES (?,?,'REDOVNI')", UUID.randomUUID(), a));
+        String price = "INSERT INTO membership.membership_fee(id,category_id,valid_from,amount,created_by_id,created_at) VALUES (?,?,?::date,?,?,CURRENT_TIMESTAMP)";
+        assertSqlState("23514", () -> execute(price, UUID.randomUUID(), category, "2028-01-01", 0, adminARole));
+        assertSqlState("23514", () -> execute(price, UUID.randomUUID(), category, "2028-01-01", 100, operatorARole));
+        assertSqlState("23514", () -> execute(price, UUID.randomUUID(), category, "2028-01-01", 100, adminBRole));
+        assertSqlState("23505", () -> execute(price, UUID.randomUUID(), category, "2026-01-01", 90, adminARole));
+
+        UUID approved = UUID.randomUUID();
+        execute(INSERT_MEMBERSHIP, approved, person, a, category, fee, "2026-01-01", "2027-01-01", "APPROVED", operatorARole);
+        // Approved and suspended periods exclude each other; a request for the same days does not.
+        assertSqlState("23P01", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2026-06-01", "2026-12-01", "SUSPENDED", operatorARole));
+        execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2026-06-01", "2026-12-01", "REQUESTED", operatorARole);
+        execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2027-01-01", "2028-01-01", "APPROVED", operatorARole);
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2029-01-01", "2029-01-01", "REQUESTED", operatorARole));
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2029-01-01", "2030-01-01", "ACTIVE", operatorARole));
+        // The price list version must be the one in force on the first day of the period.
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2026-06-01", "2026-07-01", "REQUESTED", operatorARole));
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2029-01-01", "2030-01-01", "REQUESTED", operatorARole));
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2025-01-01", "2026-01-01", "REQUESTED", operatorARole));
+        // Everything in a membership belongs to one association, which keeps the person.
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, categoryB, feeB, "2029-01-01", "2030-01-01", "REQUESTED", operatorARole));
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, feeB, "2029-01-01", "2030-01-01", "REQUESTED", operatorARole));
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), foreignPerson, a, category, nextFee, "2029-01-01", "2030-01-01", "REQUESTED", operatorARole));
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2029-01-01", "2030-01-01", "REQUESTED", wardenARole));
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2029-01-01", "2030-01-01", "REQUESTED", operatorBRole));
+
+        String event = "INSERT INTO membership.membership_event(id,occurred_at,actor_id,organization_id,membership_id,category_id,action) VALUES (?,CURRENT_TIMESTAMP,?,?,?,?,'FEE_SET')";
+        assertSqlState("23514", () -> execute(event, UUID.randomUUID(), adminARole, a, null, null));
+        assertSqlState("23514", () -> execute(event, UUID.randomUUID(), adminARole, a, approved, category));
+        assertSqlState("23514", () -> execute(event, UUID.randomUUID(), adminBRole, b, approved, null));
+        assertSqlState("23514", () -> execute(event, UUID.randomUUID(), adminBRole, b, null, category));
+        assertSqlState("23514", () -> execute("UPDATE membership.membership_fee SET amount = 1 WHERE id = ?", fee));
+        assertSqlState("23503", () -> execute("DELETE FROM membership.membership_category WHERE id = ?", category));
+        assertSqlState("23503", () -> execute("DELETE FROM membership.membership_fee WHERE id = ?", fee));
+    }
+
+    private Callable<Boolean> approval(CountDownLatch start, UUID user, UUID assignment, View membership) {
+        return () -> {
+            start.await();
+            try {
+                registry.changeStatus(caller(user), assignment, membership.id(), new ChangeStatus(membership.version(), APPROVED, null));
+                return true;
+            } catch (IllegalStateException overlapping) { return false; }
+        };
+    }
+    private UUID pricedCategory(UUID admin, UUID assignment, String name) {
+        CategoryView category = catalog.create(caller(admin), assignment, new CreateCategory(name));
+        catalog.setFee(caller(admin), assignment, category.id(), new SetFee(SEASON, "100"));
+        return category.id();
+    }
+    private UUID person(UUID staff, UUID assignment, String firstName, String lastName) {
+        return people.register(caller(staff), assignment, new PersonRegistry.Register(firstName, lastName, LocalDate.of(1990, 5, 17), "BA", null, null, false)).person().id();
+    }
+    private OperationalAccess.Caller caller(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString()); }
+    private void operational(Connection c, UUID user, UUID assignment) throws SQLException {
+        try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
+                + " set_config('ribolov.operation_assignment_id', ?, true)")) {
+            q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.execute();
+        }
+    }
+    private void administrative(Connection c, UUID user, UUID assignment) throws SQLException {
+        try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
+                + " set_config('ribolov.assignment_id', ?, true), set_config('ribolov.auth_time', ?, true)")) {
+            q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.setString(4, Long.toString(Instant.now().getEpochSecond())); q.execute();
+        }
+    }
+    private UUID user(String name) throws SQLException {
+        UUID id = UUID.randomUUID(); users.add(id);
+        execute("INSERT INTO access.application_user(id,issuer,subject,display_name,active) VALUES (?,?,?,?,true)", id, ISSUER, id.toString(), name); return id;
+    }
+    private UUID organization(String name, String type) throws SQLException {
+        UUID id = UUID.randomUUID(); organizations.add(id);
+        execute("INSERT INTO organizations.organization(id,name,type,status) VALUES (?,?,?,'ACTIVE')", id, name, type); return id;
+    }
+    private UUID role(UUID user, UUID organization, String role) throws SQLException {
+        UUID id = UUID.randomUUID();
+        execute("INSERT INTO access.role_assignment(id,user_id,organization_id,role,valid_from) VALUES (?,?,?,?,CURRENT_TIMESTAMP - interval '1 hour')", id, user, organization, role); return id;
+    }
+    private void execute(String sql, Object... values) throws SQLException {
+        try (var q = owner.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] == null) q.setNull(i + 1, Types.OTHER); else q.setObject(i + 1, values[i]);
+            }
+            q.executeUpdate();
+        }
+    }
+    private int count(Connection c, String sql) throws SQLException {
+        try (var q = c.createStatement(); var rows = q.executeQuery(sql)) { rows.next(); return rows.getInt(1); }
+    }
+    private void assertSqlState(String state, SqlAction action) {
+        assertThatThrownBy(action::run).isInstanceOf(SQLException.class).satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo(state));
+    }
+    @FunctionalInterface private interface SqlAction { void run() throws SQLException; }
+}

@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Ribolov API
-  version: 0.4.0
-  description: Identitet, organizacije, administracija, osobe i jednokratni pozivi. Nove uloge se dodjeljuju tek prihvatanjem
-    poziva uz potvrđenu e-poštu i svježi MFA.
+  version: 0.5.0
+  description: Identitet, organizacije, administracija, osobe, članstvo i jednokratni pozivi. Nove uloge se dodjeljuju tek prihvatanjem
+    poziva uz potvrđenu e-poštu i svježu prijavu.
 servers:
 - url: http://localhost:8081
 paths:
@@ -158,7 +158,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -175,7 +175,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge.
+      description: Samo zapisi u opsegu aktivno izabrane uloge.
     post:
       operationId: createOrganization
       summary: 'SYS: kreiranje organizacije'
@@ -211,7 +211,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -228,7 +228,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i
         obavezan razlog.
   /api/v1/admin/organizations/{id}:
     put:
@@ -272,7 +272,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -289,7 +289,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i
         obavezan razlog.
   /api/v1/admin/organizations/{id}/parent:
     post:
@@ -333,7 +333,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -350,7 +350,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i
         obavezan razlog.
   /api/v1/admin/organizations/{id}/history:
     get:
@@ -390,7 +390,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -407,7 +407,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge.
+      description: Samo zapisi u opsegu aktivno izabrane uloge.
   /api/v1/admin/users:
     get:
       operationId: listUsers
@@ -439,7 +439,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -456,7 +456,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge.
+      description: Samo zapisi u opsegu aktivno izabrane uloge.
   /api/v1/admin/users/{id}:
     put:
       operationId: updateUser
@@ -499,7 +499,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -516,7 +516,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i
         obavezan razlog.
   /api/v1/admin/roles:
     get:
@@ -548,7 +548,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -565,7 +565,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge.
+      description: Samo zapisi u opsegu aktivno izabrane uloge.
   /api/v1/admin/roles/{id}/revoke:
     post:
       operationId: revokeRole
@@ -608,7 +608,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -625,7 +625,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i
         obavezan razlog.
   /api/v1/admin/events:
     get:
@@ -657,7 +657,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -674,7 +674,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge.
+      description: Samo zapisi u opsegu aktivno izabrane uloge.
   /api/v1/admin/invitations:
     get:
       operationId: listInvitations
@@ -700,7 +700,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -741,7 +741,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -795,7 +795,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -849,7 +849,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -903,7 +903,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -920,7 +920,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge. Administrator udruženja vidi područja nad kojima je njegovo udruženje imalo ili ima nadležnost.
+      description: Samo zapisi u opsegu aktivno izabrane uloge. Administrator udruženja vidi područja nad kojima je njegovo udruženje imalo ili ima nadležnost.
     post:
       operationId: createArea
       summary: Novo područje; samo administrator sistema
@@ -956,7 +956,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -973,7 +973,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
   /api/v1/admin/areas/{id}:
     put:
       operationId: updateArea
@@ -1016,7 +1016,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -1033,7 +1033,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
   /api/v1/admin/areas/{id}/jurisdictions:
     get:
       operationId: getAreaJurisdictions
@@ -1072,7 +1072,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -1089,7 +1089,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge. Administrator udruženja vidi samo periode vlastitog udruženja.
+      description: Samo zapisi u opsegu aktivno izabrane uloge. Administrator udruženja vidi samo periode vlastitog udruženja.
   /api/v1/admin/areas/{id}/jurisdiction:
     post:
       operationId: assignAreaJurisdiction
@@ -1132,7 +1132,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -1149,7 +1149,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog. Prethodna nadležnost prestaje na početku nove i ostaje u historiji; retroaktivni početak i druga zakazana promjena se odbijaju.
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog. Prethodna nadležnost prestaje na početku nove i ostaje u historiji; retroaktivni početak i druga zakazana promjena se odbijaju.
   /api/v1/admin/wardens:
     get:
       operationId: listWardens
@@ -1180,7 +1180,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -1197,7 +1197,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Dostupno samo administratoru udruženja, za vlastito udruženje.
+      description: Dostupno samo administratoru udruženja, za vlastito udruženje.
   /api/v1/admin/territories:
     get:
       operationId: listTerritorialAuthorizations
@@ -1228,7 +1228,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -1245,7 +1245,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Samo zapisi u opsegu aktivno izabrane uloge. Administrator sistema ima samo pregled.
+      description: Samo zapisi u opsegu aktivno izabrane uloge. Administrator sistema ima samo pregled.
     post:
       operationId: grantTerritorialAuthorization
       summary: Dodjela područja ribočuvaru; samo administrator njegovog udruženja
@@ -1281,7 +1281,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -1298,7 +1298,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog. Na početku ovlaštenja moraju važiti uloga ribočuvara i nadležnost udruženja nad područjem. Tuđi ribočuvar ili područje daju 404.
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog. Na početku ovlaštenja moraju važiti uloga ribočuvara i nadležnost udruženja nad područjem. Tuđi ribočuvar ili područje daju 404.
   /api/v1/admin/territories/{id}/revoke:
     post:
       operationId: revokeTerritorialAuthorization
@@ -1341,7 +1341,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen kontekst/radnja, CSRF ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -1358,7 +1358,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: MFA acr=2 iz verifikovanog OIDC ID tokena. Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
+      description: Upis zahtijeva auth_time ne stariji od 5 minuta i obavezan razlog.
   /api/v1/people:
     get:
       operationId: listPeople
@@ -1390,7 +1390,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1407,7 +1407,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Svaka riječ pretrage mora se nalaziti u imenu ili prezimenu, bez obzira na redoslijed, veličinu slova i dijakritike.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Svježa prijava unutar 5 minuta se ne traži. Svaka riječ pretrage mora se nalaziti u imenu ili prezimenu, bez obzira na redoslijed, veličinu slova i dijakritike.
     post:
       operationId: registerPerson
       summary: Unos osobe; nalog i e-pošta nisu potrebni
@@ -1443,7 +1443,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1460,7 +1460,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/DuplicateCandidatesProblem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Ako u evidenciji udruženja postoji osoba s istim imenom, prezimenom i datumom rođenja, odgovor je 409 s listom candidates; osoba se čuva tek uz confirmedDistinct=true.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Svježa prijava unutar 5 minuta se ne traži. Ako u evidenciji udruženja postoji osoba s istim imenom, prezimenom i datumom rođenja, odgovor je 409 s listom candidates; osoba se čuva tek uz confirmedDistinct=true.
   /api/v1/people/{id}:
     get:
       operationId: getPerson
@@ -1496,7 +1496,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1513,7 +1513,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Svježa prijava unutar 5 minuta se ne traži.
     put:
       operationId: updatePerson
       summary: Izmjena podataka uz obavezan razlog
@@ -1555,7 +1555,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1572,7 +1572,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Promjena imena, prezimena ili datuma rođenja vraća identitet u stanje UNVERIFIED.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Svježa prijava unutar 5 minuta se ne traži. Promjena imena, prezimena ili datuma rođenja vraća identitet u stanje UNVERIFIED.
   /api/v1/people/{id}/identity-verifications:
     post:
       operationId: verifyPersonIdentity
@@ -1615,7 +1615,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1632,7 +1632,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži. Broj i kopija dokumenta se ne unose.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Svježa prijava unutar 5 minuta se ne traži. Broj i kopija dokumenta se ne unose.
   /api/v1/people/{id}/events:
     get:
       operationId: listPersonEvents
@@ -1669,7 +1669,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1686,7 +1686,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2); svježa prijava unutar 5 minuta se ne traži.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Svježa prijava unutar 5 minuta se ne traži.
   /api/v1/people/{id}/account-invitations:
     post:
       operationId: inviteToAccount
@@ -1729,7 +1729,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1746,7 +1746,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2). Identitet osobe mora biti potvrđen, osoba ne smije imati povezan nalog niti poziv koji još važi. Poziv važi 48 sati, a poruka se šalje u pozadini.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Identitet osobe mora biti potvrđen, osoba ne smije imati povezan nalog niti poziv koji još važi. Poziv važi 48 sati, a poruka se šalje u pozadini.
   /api/v1/people/{id}/account-invitations/{invitationId}/revoke:
     post:
       operationId: revokeAccountInvitation
@@ -1795,7 +1795,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1812,7 +1812,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2). Veza odmah prestaje važiti.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Veza odmah prestaje važiti.
   /api/v1/people/{id}/account/unlink:
     post:
       operationId: unlinkAccount
@@ -1855,7 +1855,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga ili CSRF; reauthenticate=true traži prijavu s drugim faktorom
+          description: Nedozvoljena uloga ili CSRF
           content:
             application/problem+json:
               schema:
@@ -1872,7 +1872,522 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Potrebna je sesija s drugim faktorom (acr=2). Nalog ostaje, ali više ne predstavlja osobu. Prekid je konačan; osoba se može ponovo pozvati.
+      description: Dostupno administratoru i operateru udruženja, samo za osobe koje je evidentiralo njihovo udruženje. Nalog ostaje, ali više ne predstavlja osobu. Prekid je konačan; osoba se može ponovo pozvati.
+  /api/v1/memberships:
+    get:
+      operationId: listMemberships
+      summary: Pretraga članstava izabranog udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/Search'
+      - name: status
+        in: query
+        schema:
+          $ref: '#/components/schemas/MembershipStatus'
+        description: Samo članstva u ovom stanju.
+      - name: person
+        in: query
+        schema:
+          type: string
+          format: uuid
+        description: Samo članstva ove osobe.
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članstvo, osoba ili kategorija ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Svaka riječ pretrage mora se nalaziti u imenu ili prezimenu osobe. Redoslijed je prezime, ime, pa noviji period.
+    post:
+      operationId: requestMembership
+      summary: Unos zahtjeva za članstvo osobe koju udruženje vodi
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestMembership'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članstvo, osoba ili kategorija ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Kategorija je povučena ili nema cijenu na prvi dan perioda, ili osoba u tom periodu već ima odobreno ili suspendovano članstvo u ovom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Zahtjev trajno zadržava cijenu koja važi na prvi dan perioda. Članstva iste osobe u različitim udruženjima mogu se preklapati.
+  /api/v1/memberships/{id}:
+    get:
+      operationId: getMembership
+      summary: Članstvo s historijom promjena stanja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članstvo, osoba ili kategorija ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži.
+  /api/v1/memberships/{id}/status:
+    post:
+      operationId: changeMembershipStatus
+      summary: Promjena stanja članstva
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeMembershipStatus'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članstvo, osoba ili kategorija ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, nedozvoljen prelaz stanja ili preklapanje s drugim odobrenim ili suspendovanim članstvom iste osobe
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Zahtjev (REQUESTED) administrator ili operater odobrava, odbija ili otkazuje. Odobreno članstvo suspenduje ili prekida samo administrator, a suspendovano vraća u odobreno ili prekida, također samo administrator. Odbijeno, otkazano i prekinuto članstvo se ne otvara ponovo. Razlog je obavezan, osim za odobravanje i otkazivanje zahtjeva. Promjena važi od trenutka upisa.
+  /api/v1/membership-categories:
+    get:
+      operationId: listMembershipCategories
+      summary: Kategorije članstva i cjenovnik izabranog udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 200
+                items:
+                  $ref: '#/components/schemas/MembershipCategory'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Kategorija ili cijena ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Sukob stanja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Vraća i povučene kategorije, po nazivu; cijene su poredane po početku važenja.
+    post:
+      operationId: createMembershipCategory
+      summary: Nova kategorija članstva
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMembershipCategory'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipCategory'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Kategorija ili cijena ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Kategorija s tim nazivom već postoji
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za kategorije njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Naziv je jedinstven među kategorijama udruženja koje nisu povučene i poslije unosa se ne mijenja.
+  /api/v1/membership-categories/{id}/retire:
+    post:
+      operationId: retireMembershipCategory
+      summary: Povlačenje kategorije
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetireMembershipCategory'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipCategory'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Kategorija ili cijena ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili je kategorija već povučena
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za kategorije njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Povučena kategorija ne prima nove zahtjeve ni cijene; postojeća članstva ostaju. Povlačenje je konačno.
+  /api/v1/membership-categories/{id}/fees:
+    post:
+      operationId: setMembershipFee
+      summary: Nova cijena od zadanog dana
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMembershipFee'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipCategory'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Kategorija ili cijena ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Kategorija je povučena ili cijena s tim početkom važenja već postoji
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za kategorije njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Cijena važi za članstva čiji period počinje tog dana ili kasnije, do početka sljedeće cijene. Ranije uneseni zahtjevi zadržavaju svoju cijenu.
+  /api/v1/membership-categories/{id}/fees/{feeId}:
+    put:
+      operationId: correctMembershipFee
+      summary: Ispravka pogrešno unesenog iznosa
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: feeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectMembershipFee'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipCategory'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Kategorija ili cijena ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili po ovoj cijeni već postoji zahtjev za članstvo
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za kategorije njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Iznos se može ispraviti samo dok se nijedno članstvo ne poziva na ovu cijenu; poslije toga se unosi nova cijena s kasnijim početkom.
   /api/v1/account-invitations/preview:
     post:
       operationId: previewAccountInvitation
@@ -1908,7 +2423,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: CSRF, nepotvrđena e-pošta, neaktivan nalog ili MFA; reauthenticate=true traži novu prijavu
+          description: CSRF, nepotvrđena e-pošta ili neaktivan nalog
           content:
             application/problem+json:
               schema:
@@ -1925,7 +2440,60 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Za pozvanu osobu, bez izabrane uloge. Verifikovani ID token mora imati acr=2, auth_time do pet minuta star i email_verified=true, a potvrđena adresa mora odgovarati pozivu. Veza se šalje u tijelu zahtjeva; identitet se ne prihvata iz tijela ili zaglavlja. Pregled ništa ne mijenja.
+      description: Za pozvanu osobu, bez izabrane uloge. Verifikovani ID token mora imati email_verified=true, a potvrđena adresa mora odgovarati pozivu. Veza se šalje u tijelu zahtjeva; identitet se ne prihvata iz tijela ili zaglavlja. Pregled ništa ne mijenja.
+  /api/v1/account-invitations/code:
+    post:
+      operationId: sendAccountLinkCode
+      summary: Slanje jednokratnog koda na pozvanu adresu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationToken'
+      responses:
+        '200':
+          description: Kod je poslan; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountLinkCode'
+        '400':
+          description: Neispravni podaci
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: CSRF, nepotvrđena e-pošta ili neaktivan nalog
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Poziv nije dostupan ili je poslan na drugu adresu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Poziv više nije važeći, kod je poslan prije manje od minute ili slanje nije uspjelo
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Za pozvanu osobu, bez izabrane uloge. Verifikovani ID token mora imati email_verified=true, a potvrđena adresa mora odgovarati pozivu. Šestocifreni kod važi 10 minuta i šalje se na adresu iz poziva; novi kod može se zatražiti nakon jedne minute i poništava prethodni. Kod se ne vraća u odgovoru.
   /api/v1/account-invitations/accept:
     post:
       operationId: acceptAccountInvitation
@@ -1939,7 +2507,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/InvitationToken'
+              $ref: '#/components/schemas/AccountLinkAcceptance'
       responses:
         '200':
           description: Uspješno; DTO, bez keširanja
@@ -1953,7 +2521,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AccountLinked'
         '400':
-          description: Neispravni podaci
+          description: Neispravni podaci ili pogrešan kod; detail navodi preostale pokušaje
           content:
             application/problem+json:
               schema:
@@ -1961,7 +2529,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: CSRF, nepotvrđena e-pošta, neaktivan nalog ili MFA; reauthenticate=true traži novu prijavu
+          description: CSRF, nepotvrđena e-pošta ili neaktivan nalog
           content:
             application/problem+json:
               schema:
@@ -1973,12 +2541,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: Poziv je istekao, opozvan, iskorišten ili više nije važeći, ili je nalog već povezan
+          description: Poziv je istekao, opozvan, iskorišten ili više nije važeći, nalog je već povezan, ili kod nije zatražen, istekao je, iskorišten je ili je potrošeno pet pokušaja
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Za pozvanu osobu, bez izabrane uloge. Verifikovani ID token mora imati acr=2, auth_time do pet minuta star i email_verified=true, a potvrđena adresa mora odgovarati pozivu. Veza se šalje u tijelu zahtjeva; identitet se ne prihvata iz tijela ili zaglavlja. U jednoj transakciji nastaju lokalni nalog ako ne postoji, uloga ribolovca, veza osobe i naloga i audit. Poziv se može iskoristiti jednom.
+      description: Za pozvanu osobu, bez izabrane uloge. Verifikovani ID token mora imati email_verified=true, a potvrđena adresa mora odgovarati pozivu. Potreban je posljednji kod poslan na tu adresu, unesen u roku od 10 minuta i u najviše pet pokušaja; svježa prijava se ne traži. Veza se šalje u tijelu zahtjeva; identitet se ne prihvata iz tijela ili zaglavlja. U jednoj transakciji nastaju lokalni nalog ako ne postoji, uloga ribolovca, veza osobe i naloga i audit. Poziv se može iskoristiti jednom.
   /api/v1/invitations/preview:
     post:
       operationId: previewInvitation
@@ -2003,7 +2571,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -2026,7 +2594,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/InvitationToken'
-      description: Verifikovani ID token mora imati acr=2, auth_time do pet minuta star i email_verified=true. Potvrđena
+      description: Verifikovani ID token mora imati auth_time do pet minuta star i email_verified=true. Potvrđena
         email adresa mora odgovarati pozivu. Ne prihvata identitet iz tijela ili zaglavlja.
   /api/v1/invitations/accept:
     post:
@@ -2052,7 +2620,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili MFA; reauthenticate=true traži novu prijavu
+          description: Nedozvoljen opseg, CSRF, nepotvrđena e-pošta ili zastarjela prijava; reauthenticate=true traži novu prijavu
           content:
             application/problem+json:
               schema:
@@ -2075,7 +2643,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/InvitationToken'
-      description: Verifikovani ID token mora imati acr=2, auth_time do pet minuta star i email_verified=true. Potvrđena
+      description: Verifikovani ID token mora imati auth_time do pet minuta star i email_verified=true. Potvrđena
         email adresa mora odgovarati pozivu. Ne prihvata identitet iz tijela ili zaglavlja.
 components:
   securitySchemes:
@@ -3452,6 +4020,36 @@ components:
         expiresAt:
           type: string
           format: date-time
+    AccountLinkAcceptance:
+      type: object
+      required:
+      - token
+      - code
+      properties:
+        token:
+          type: string
+          writeOnly: true
+          minLength: 80
+          maxLength: 80
+          description: Tajna iz fragmenta primljene veze. Slati samo u tijelu POST zahtjeva, bez logovanja.
+        code:
+          type: string
+          writeOnly: true
+          pattern: ^[0-9]{6}$
+          description: Posljednji kod poslan na adresu iz poziva.
+    AccountLinkCode:
+      type: object
+      required:
+      - expiresAt
+      - resendAfter
+      properties:
+        expiresAt:
+          type: string
+          format: date-time
+        resendAfter:
+          type: string
+          format: date-time
+          description: Od ovog trenutka može se zatražiti novi kod.
     AccountLinked:
       type: object
       required:
@@ -3465,6 +4063,332 @@ components:
           type: string
         lastName:
           type: string
+    MembershipStatus:
+      type: string
+      enum:
+      - REQUESTED
+      - APPROVED
+      - SUSPENDED
+      - REJECTED
+      - CANCELLED
+      - TERMINATED
+    MembershipFee:
+      type: object
+      description: Verzija cjenovnika jedne kategorije.
+      required:
+      - id
+      - version
+      - validFrom
+      - validUntil
+      - amount
+      - used
+      - createdBy
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        validFrom:
+          type: string
+          format: date
+          description: Prvi dan početka perioda članstva na koji se cijena primjenjuje.
+        validUntil:
+          type:
+          - string
+          - 'null'
+          format: date
+          description: Dan od kojeg važi sljedeća cijena; null za posljednju.
+        amount:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+          description: Iznos u BAM, uvijek s dvije decimale.
+        used:
+          type: boolean
+          description: Po ovoj cijeni postoji zahtjev za članstvo, pa se iznos više ne može ispraviti.
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    MembershipCategory:
+      type: object
+      required:
+      - id
+      - version
+      - name
+      - retiredAt
+      - fees
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 100
+        retiredAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Vrijeme povlačenja; null dok kategorija prima zahtjeve.
+        fees:
+          type: array
+          description: Cjenovnik, po početku važenja.
+          items:
+            $ref: '#/components/schemas/MembershipFee'
+    Membership:
+      type: object
+      required:
+      - id
+      - version
+      - person
+      - category
+      - startDate
+      - endDate
+      - status
+      - validity
+      - fee
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        person:
+          type: object
+          required:
+          - id
+          - firstName
+          - lastName
+          - birthDate
+          properties:
+            id:
+              type: string
+              format: uuid
+            firstName:
+              type: string
+            lastName:
+              type: string
+            birthDate:
+              type: string
+              format: date
+        category:
+          type: object
+          required:
+          - id
+          - name
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        startDate:
+          type: string
+          format: date
+          description: Prvi dan perioda.
+        endDate:
+          type: string
+          format: date
+          description: Prvi dan koji period više ne obuhvata; period je [startDate, endDate).
+        status:
+          $ref: '#/components/schemas/MembershipStatus'
+        validity:
+          type: string
+          enum:
+          - UPCOMING
+          - CURRENT
+          - EXPIRED
+          description: Izvedeno iz perioda i poslovnog datuma (Europe/Sarajevo); nije stanje koje se ručno mijenja.
+        fee:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+          description: Iznos članarine u BAM po cijeni koja je važila na prvi dan perioda. Ne govori da je članarina plaćena.
+    MembershipPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Membership'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    MembershipChange:
+      type: object
+      required:
+      - id
+      - occurredAt
+      - previousStatus
+      - newStatus
+      - actor
+      - actorRole
+      - reason
+      properties:
+        id:
+          type: string
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+        previousStatus:
+          anyOf:
+          - $ref: '#/components/schemas/MembershipStatus'
+          - type: 'null'
+          description: Null za unos zahtjeva.
+        newStatus:
+          $ref: '#/components/schemas/MembershipStatus'
+        actor:
+          type: string
+        actorRole:
+          $ref: '#/components/schemas/Role'
+        reason:
+          type:
+          - string
+          - 'null'
+    MembershipDetails:
+      type: object
+      required:
+      - membership
+      - note
+      - requestedAt
+      - requestedBy
+      - history
+      properties:
+        membership:
+          $ref: '#/components/schemas/Membership'
+        note:
+          type:
+          - string
+          - 'null'
+        requestedAt:
+          type: string
+          format: date-time
+        requestedBy:
+          type: string
+        history:
+          type: array
+          maxItems: 200
+          description: Promjene stanja, od najstarije.
+          items:
+            $ref: '#/components/schemas/MembershipChange'
+    RequestMembership:
+      type: object
+      required:
+      - personId
+      - categoryId
+      - startDate
+      - endDate
+      properties:
+        personId:
+          type: string
+          format: uuid
+          description: Osoba koju je evidentiralo izabrano udruženje.
+        categoryId:
+          type: string
+          format: uuid
+          description: Kategorija izabranog udruženja koja nije povučena i ima cijenu na prvi dan perioda.
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+          description: Prvi dan koji period više ne obuhvata; mora biti poslije startDate.
+        note:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+    ChangeMembershipStatus:
+      type: object
+      required:
+      - version
+      - status
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija članstva iz posljednjeg pregleda.
+        status:
+          type: string
+          enum:
+          - APPROVED
+          - SUSPENDED
+          - REJECTED
+          - CANCELLED
+          - TERMINATED
+        reason:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+          description: Obavezno, osim za odobravanje i otkazivanje zahtjeva.
+    CreateMembershipCategory:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    RetireMembershipCategory:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija kategorije iz posljednjeg pregleda.
+    SetMembershipFee:
+      type: object
+      required:
+      - validFrom
+      - amount
+      properties:
+        validFrom:
+          type: string
+          format: date
+          description: Jedinstven unutar kategorije.
+        amount:
+          type: string
+          pattern: '^\d{1,8}(\.\d{1,2})?$'
+          description: Iznos u BAM veći od nule, s decimalnom tačkom i najviše dvije decimale.
+    CorrectMembershipFee:
+      type: object
+      required:
+      - version
+      - amount
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija cijene iz posljednjeg pregleda.
+        amount:
+          type: string
+          pattern: '^\d{1,8}(\.\d{1,2})?$'
+          description: Iznos u BAM veći od nule, s decimalnom tačkom i najviše dvije decimale.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
   parameters:
     AdminContext:
       name: X-Access-Context

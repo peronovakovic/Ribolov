@@ -42,7 +42,7 @@ Tačne verzije su u Maven/Gradle konfiguraciji, `frontend/package-lock.json` i C
 | `organizations` | Organizacije, kontakti i vremenska historija hijerarhije |
 | `access` | Korisnički pristup, dodjele uloga, teritorijalna ovlaštenja ribočuvara i veze na OIDC identitete |
 | `people` | Osobe, veza s udruženjem koje ih vodi, provjere identiteta i veza osobe s korisničkim nalogom; spajanje duplikata tek slijedi |
-| `membership` | Članstvo osobe u organizaciji i sezoni |
+| `membership` | Kategorije članstva s cjenovnikom i članstvo osobe u udruženju po periodu, s historijom stanja; obaveza članarine i članska kartica tek slijede |
 | `waters` | Ribolovna područja i nadležnost udruženja; vode, prostorne granice i režimi tek slijede |
 | `billing` | Uplate, raspodjele, ispravke i finansijske reference |
 | `permits` | Vrste, izdavanje, važenje i poništavanje dozvola |
@@ -52,9 +52,9 @@ Tačne verzije su u Maven/Gradle konfiguraciji, `frontend/package-lock.json` i C
 | `notifications` | SMTP transport; ostala asinhrona obavještenja tek slijede |
 | `audit` | Evidencija poslovnih i sigurnosnih promjena |
 
-Postoji 12 modula. `organizations` i `access` sadrže JPA entitete, migracije, pregled vlastitih ovlaštenja i administrativne API/web tokove s auditom. Detalji i granice ovog koraka su u [Organizacije i pristup](Organizacije_i_pristup.md). `waters` sadrži područja i nadležnost udruženja, a `access` teritorijalna ovlaštenja ribočuvara; vidi [Teritorijalna ovlaštenja](Teritorijalna_ovlastenja.md). `people` sadrži evidenciju osoba i povezivanje naloga, s vlastitim rutama, auditom i redom poziva; vidi [Osobe](Osobe.md). Modul notifications pruža SMTP transport; red poziva i retry podaci ostaju u vlasništvu access modula. Ostali moduli još nemaju domenske tabele ili ekrane.
+Postoji 12 modula. `organizations` i `access` sadrže JPA entitete, migracije, pregled vlastitih ovlaštenja i administrativne API/web tokove s auditom. Detalji i granice ovog koraka su u [Organizacije i pristup](Organizacije_i_pristup.md). `waters` sadrži područja i nadležnost udruženja, a `access` teritorijalna ovlaštenja ribočuvara; vidi [Teritorijalna ovlaštenja](Teritorijalna_ovlastenja.md). `people` sadrži evidenciju osoba i povezivanje naloga, s vlastitim rutama, auditom i redom poziva; vidi [Osobe](Osobe.md). `membership` sadrži kategorije, cjenovnik i članstva, s vlastitim rutama i historijom promjena; vidi [Članstvo](Clanstvo.md). Modul notifications pruža SMTP transport; red poziva i retry podaci ostaju u vlasništvu access modula. Ostali moduli još nemaju domenske tabele ili ekrane.
 
-Moduli izlažu DTO-ove i servisne ugovore kroz named interface `api`. Za stvarne međumodulske JPA veze organizacije izlažu `organizations :: model`, područja `waters :: model`, nalozi i dodjele uloga `access :: model`, a osobe `people :: model`; to ne otvara pravo tuđeg upisa. Pri dodavanju funkcionalnosti struktura je:
+Moduli izlažu DTO-ove i servisne ugovore kroz named interface `api`. Za stvarne međumodulske JPA veze organizacije izlažu `organizations :: model`, područja `waters :: model`, nalozi i dodjele uloga `access :: model`, osobe `people :: model`, a članstvo `membership :: model`; to ne otvara pravo tuđeg upisa. Pri dodavanju funkcionalnosti struktura je:
 
 ```text
 ba.ribolov.<modul>
@@ -71,23 +71,23 @@ Prazne slojeve ne dodajemo unaprijed. Postojeći mali sigurnosni adapteri nalaze
 Pravila razvoja:
 
 1. Modul koristi drugi modul preko odobrenog named interface-a (`api`, odnosno `model` za JPA reference). Ne koristi tuđi repozitorij, internu klasu ili SQL tabelu za upis.
-2. Svaka nova zavisnost eksplicitno se dodaje u `@ApplicationModule(allowedDependencies = ...)`, npr. `people :: api`. Postojeće zavisnosti su `access` → `organizations :: model`, `organizations :: api`, `waters :: model`, `waters :: api` i `notifications :: api`, `waters` → `organizations :: model` te `people` → `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api`.
+2. Svaka nova zavisnost eksplicitno se dodaje u `@ApplicationModule(allowedDependencies = ...)`, npr. `people :: api`. Postojeće zavisnosti su `access` → `organizations :: model`, `organizations :: api`, `waters :: model`, `waters :: api` i `notifications :: api`, `waters` → `organizations :: model`, `people` → `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api` te `membership` → `access :: api`, `access :: model`, `organizations :: model` i `people :: model`.
 3. Transakciju započinje aplikacijski slučaj upotrebe. U istoj bazi dozvoljeno je pozvati drugi javni ugovor u istoj transakciji kada poslovni invariant to traži.
 4. Slanje poruka, izrada dokumenata i obavještavanje idu poslije potvrde transakcije preko trajnog outbox-a. Trajni red poziva je implementiran; opšti outbox drugih slučajeva tek slijedi.
 5. Arhitektonski test provjerava postojanje svih modula, cikluse i neovlaštene zavisnosti. Novi poslovni slučaj dobija test koji provjerava njegovo pravilo, a ne samo strukturu metoda.
 
 ## Identitet i pristup
 
-Keycloak upravlja prijavom, lozinkama i MFA politikom. Backend upravlja poslovnim ovlaštenjima, organizacionim opsegom i teritorijalnim opsegom ribočuvara; primjena teritorijalnog opsega na dozvole i kontrole slijedi s tim modulima. OIDC identitet se trajno povezuje preko para `issuer + subject`; email ili prikazano ime nisu identifikatori ovlaštenja.
+Keycloak upravlja prijavom i lozinkama; prijava ne koristi drugi faktor. Backend upravlja poslovnim ovlaštenjima, organizacionim opsegom i teritorijalnim opsegom ribočuvara; primjena teritorijalnog opsega na dozvole i kontrole slijedi s tim modulima. OIDC identitet se trajno povezuje preko para `issuer + subject`; email ili prikazano ime nisu identifikatori ovlaštenja.
 
 Postoje dva odvojena sigurnosna lanca:
 
 - Web `/api/v1/**`: backend je OIDC klijent; preglednik dobija HttpOnly sesijski kolačić, bez pohrane access/refresh tokena u JavaScriptu. Mutacije zahtijevaju CSRF token. Prijava počinje na `/oauth2/authorization/keycloak`, a odjava je POST `/logout` uz CSRF.
 - Android `/api/mobile/**`: stateless bearer autentikacija; provjeravaju se potpis, issuer, vrijeme važenja i audience `ribolov-api`. CSRF je isključen samo za ovaj lanac. Klijent je public s obaveznim PKCE S256; mobilni login još nije povezan.
 
-Dostupni su identitet sesije, pregled vlastitih aktivnih ovlaštenja, CSRF token, administracija organizacija/korisnika/uloga, područja i teritorijalnih ovlaštenja te zdravstvene provjere. Administrativne rute zahtijevaju tačno jednu aktivnu dodjelu i MFA, a upis i prijavu ne stariju od pet minuta. Rute `/api/v1/people/**` pripadaju modulu `people`. On preko `access :: api` (`OperationalAccess`) pri svakom zahtjevu traži vlastitu aktivnu dodjelu administratora ili operatera udruženja i sesiju s drugim faktorom; za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. Operativni rad ima zaseban transakcijski kontekst baze, odvojen od administrativnog. Ostale poslovne rute imaju `denyAll` dok se ne uvedu ovlaštenja. Prijavljen korisnik ne dobija automatski pravo pristupa osobama, članovima ili dozvolama.
+Dostupni su identitet sesije, pregled vlastitih aktivnih ovlaštenja, CSRF token, administracija organizacija/korisnika/uloga, područja i teritorijalnih ovlaštenja te zdravstvene provjere. Administrativne rute zahtijevaju tačno jednu aktivnu dodjelu, a upis i prijavu ne stariju od pet minuta. Rute `/api/v1/people/**` pripadaju modulu `people`, a `/api/v1/memberships/**` i `/api/v1/membership-categories/**` modulu `membership`. Oba modula preko `access :: api` (`OperationalAccess`) pri svakom zahtjevu traže vlastitu aktivnu dodjelu administratora ili operatera udruženja; za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. Operativni rad ima zaseban transakcijski kontekst baze, odvojen od administrativnog. Ostale poslovne rute imaju `denyAll` dok se ne uvedu ovlaštenja. Prijavljen korisnik ne dobija automatski pravo pristupa osobama, članovima ili dozvolama.
 
-Web sesije su trenutno u memoriji jednog procesa. Prije više backend instanci potreban je zajednički session store, npr. Spring Session JDBC, uz definisanu politiku opoziva. Razvojni realm sadrži MFA tok; postojeći realm treba namjenski ažurirati. Stvarna OIDC/OTP integracija, obnova prijave i odjava potvrđene su u [CI provjeri od 24.11.2026.](https://github.com/peronovakovic/Ribolov/actions/runs/45369955061). Web klijent mora imati podrazumijevani `basic` scope za potpisani `auth_time`.
+Web sesije su trenutno u memoriji jednog procesa. Prije više backend instanci potreban je zajednički session store, npr. Spring Session JDBC, uz definisanu politiku opoziva. Razvojni realm koristi ugrađeni tok prijave lozinkom; postojeći lokalni realm usklađuje `scripts/Set-LocalLoginTheme.ps1`. Stvarna OIDC integracija, obnova prijave i odjava potvrđene su u [CI provjeri od 24.11.2026.](https://github.com/peronovakovic/Ribolov/actions/runs/45369955061), tada još s OTP-om; prijava bez OTP-a još nije provjerena na stvarnom Keycloaku. Web klijent mora imati podrazumijevani `basic` scope za potpisani `auth_time`.
 
 ## Baza i migracije
 
@@ -106,7 +106,7 @@ Pri kreiranju prvih domenskih tabela uvode se:
 - Optimističko zaključavanje promjenjivih zapisa, jedinstveni indeksi i strani ključevi za ključne invariante.
 - Iznosi kao decimalni novčani tipovi s valutom; bez floating-point računanja.
 
-RLS je implementiran za pregled vlastitih ovlaštenja i administrativne slučajeve. V003 dodaje upis samo dozvoljenih uloga/organizacija uz svježi MFA kontekst, pregled historije za SYS i audit u opsegu aktivne dodjele. Runtime prava ažuriranja ograničena su na promjenjive kolone; audit se ne može mijenjati ili brisati. V005 dodaje područja, nadležnost i teritorijalna ovlaštenja: politike su ograničene na udruženje aktivne dodjele, a ribočuvar čita samo područja u kojima njegovo ovlaštenje trenutno važi. V006 dodaje evidenciju osoba: službenik vidi samo osobe koje je evidentiralo njegovo udruženje, a administrator sistema nijednu. V007 dodaje pozive za povezivanje naloga i vezu osobe s nalogom: primalac vidi samo svoj poziv i pozvanu osobu, a vlastiti nalog i ulogu ribolovca može kreirati samo dok ima važeći poziv. Ostale domenske tabele još ne postoje i dobit će zasebne politike uz implementaciju; odvojene šeme same ne pružaju izolaciju.
+RLS je implementiran za pregled vlastitih ovlaštenja i administrativne slučajeve. V003 dodaje upis samo dozvoljenih uloga/organizacija uz svježu prijavu, pregled historije za SYS i audit u opsegu aktivne dodjele. Runtime prava ažuriranja ograničena su na promjenjive kolone; audit se ne može mijenjati ili brisati. V005 dodaje područja, nadležnost i teritorijalna ovlaštenja: politike su ograničene na udruženje aktivne dodjele, a ribočuvar čita samo područja u kojima njegovo ovlaštenje trenutno važi. V006 dodaje evidenciju osoba: službenik vidi samo osobe koje je evidentiralo njegovo udruženje, a administrator sistema nijednu. V007 dodaje pozive za povezivanje naloga i vezu osobe s nalogom: primalac vidi samo svoj poziv i pozvanu osobu, a vlastiti nalog i ulogu ribolovca može kreirati samo dok ima važeći poziv. V008 dodaje kategorije članstva, cjenovnik, članstva i njihovu historiju: službenik vidi samo evidenciju svog udruženja, cjenovnik mijenja samo administrator udruženja, prelaze stanja provjerava okidač, a preklapanje odobrenih i suspendovanih perioda iste osobe u istom udruženju sprečava ograničenje isključenja. V009 uklanja zahtjev za drugim faktorom iz politika i dodaje jednokratne kodove: osoba se s nalogom povezuje tek uz kod poslan na adresu iz poziva. Ostale domenske tabele još ne postoje i dobit će zasebne politike uz implementaciju; odvojene šeme same ne pružaju izolaciju.
 
 ## Uplate, dozvole i događaji
 
@@ -141,7 +141,7 @@ Actuator javno izlaže samo zdravstvene provjere bez detalja. Readiness treba pr
 
 Pozivi i njihova potvrda opisani su u [posebnom dokumentu](Pozivi_i_prijava.md).
 
-Prije produkcije slijede HTTPS i reverse proxy, produkcijska Keycloak konfiguracija/MFA, zaseban migrator, tajne iz odgovarajuće pohrane, ograničenja saobraćaja, backup i provjera povrata, nadzor, privatna objektna pohrana i testovi izolacije organizacija.
+Prije produkcije slijede HTTPS i reverse proxy, produkcijska Keycloak konfiguracija, zaseban migrator, tajne iz odgovarajuće pohrane, ograničenja saobraćaja, backup i provjera povrata, nadzor, privatna objektna pohrana i testovi izolacije organizacija.
 
 ## Redoslijed razvoja
 

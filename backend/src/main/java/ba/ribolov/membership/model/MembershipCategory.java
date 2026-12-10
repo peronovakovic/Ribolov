@@ -1,0 +1,65 @@
+package ba.ribolov.membership.model;
+
+import ba.ribolov.access.model.RoleAssignment;
+import ba.ribolov.organizations.model.Organization;
+import jakarta.persistence.*;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/** A kind of membership that an association offers, with its own dated price list. */
+@Entity
+@Table(name = "membership_category", schema = "membership")
+public class MembershipCategory {
+    @Id
+    private UUID id;
+    @Version
+    private Long version;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "organization_id", nullable = false, updatable = false, foreignKey = @ForeignKey(name = "fk_category_organization"))
+    private Organization organization;
+    @Column(nullable = false, length = 100, updatable = false)
+    private String name;
+    @Column(name = "retired_at")
+    private Instant retiredAt;
+    @OneToMany(mappedBy = "category", fetch = FetchType.LAZY)
+    @OrderBy("validFrom")
+    private List<MembershipFee> fees = new ArrayList<>();
+
+    protected MembershipCategory() {}
+
+    public MembershipCategory(RoleAssignment administrator, String name) {
+        this.organization = Staff.administrator(administrator).getOrganization();
+        if (name == null || name.isBlank() || name.strip().length() > 100)
+            throw new IllegalArgumentException("Naziv kategorije mora imati od 1 do 100 znakova.");
+        this.name = name.strip().replaceAll("\\s+", " ");
+        this.id = UUID.randomUUID();
+    }
+
+    /** A retired category takes no new requests or prices; memberships that use it keep it. */
+    public void retire(Instant now) {
+        if (retiredAt != null) throw new IllegalStateException("Kategorija je već povučena.");
+        retiredAt = Objects.requireNonNull(now);
+    }
+
+    /** The price list version for a membership that starts on the given day: the latest one in force by then. */
+    public Optional<MembershipFee> feeOn(LocalDate start) {
+        return fees.stream().filter(fee -> !fee.getValidFrom().isAfter(start)).max(Comparator.comparing(MembershipFee::getValidFrom));
+    }
+
+    void addFee(MembershipFee fee) { fees.add(fee); }
+
+    public UUID getId() { return id; }
+    public Long getVersion() { return version; }
+    public Organization getOrganization() { return organization; }
+    public String getName() { return name; }
+    public Instant getRetiredAt() { return retiredAt; }
+    public boolean isRetired() { return retiredAt != null; }
+    public List<MembershipFee> getFees() { return Collections.unmodifiableList(fees); }
+}

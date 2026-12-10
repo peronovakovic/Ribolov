@@ -81,12 +81,10 @@ class PeopleTests {
         assertThat(same.person().id()).isNotEqualTo(id);
         assertThat(registry.list(caller("operator-a"), operatorA.getId(), "", 0).items()).hasSize(1);
 
-        // The system level, wardens, a foreign context and a session without the second factor have no access.
+        // The system level, wardens and a foreign context have no access.
         assertThatThrownBy(() -> registry.list(caller("system"), system.getId(), "", 0)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> registry.list(caller("warden-a"), wardenA.getId(), "", 0)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> registry.list(caller("operator-b"), operatorA.getId(), "", 0)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> registry.list(new OperationalAccess.Caller(ISSUER, "operator-a", "1", Instant.now()), operatorA.getId(), "", 0))
-                .isInstanceOf(ReauthenticationRequired.class);
     }
 
     @Test
@@ -188,46 +186,42 @@ class PeopleTests {
     }
 
     @Test
-    void httpRequiresCsrfAndSecondFactorAndReturnsCandidatesOnConflict() throws Exception {
+    void httpRequiresCsrfAndReturnsCandidatesOnConflict() throws Exception {
         var a = organization("Udruženje A", OrganizationType.ASSOCIATION);
         var operator = context(Role.OPERATOR, a, "operator-a");
         String body = "{\"firstName\":\"Marko\",\"lastName\":\"Šarić\",\"birthDate\":\"1990-05-17\",\"residenceCountry\":\"BA\"}";
         mvc.perform(post("/api/v1/people").header("X-Access-Context", operator.getId())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "2")))
+                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER)))
                         .contentType("application/json").content(body))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/people").header("X-Access-Context", operator.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "1")))
-                        .contentType("application/json").content(body))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.reauthenticate").value(true));
-        // Everyday records need the second factor, but not a login repeated within the last five minutes.
+        // Everyday records do not need a login repeated within the last five minutes.
         var created = mvc.perform(post("/api/v1/people").header("X-Access-Context", operator.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().minusSeconds(1200).getEpochSecond())))
+                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("auth_time", Instant.now().minusSeconds(1200).getEpochSecond())))
                         .contentType("application/json").content(body))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.person.lastName").value("Šarić"))
                 .andExpect(jsonPath("$.person.birthDate").value("1990-05-17"))
                 .andExpect(header().string("Cache-Control", "no-store")).andReturn();
         String id = com.jayway.jsonpath.JsonPath.read(created.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), "$.person.id");
         mvc.perform(post("/api/v1/people").header("X-Access-Context", operator.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "2")))
+                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER)))
                         .contentType("application/json").content(body))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.candidates[0].id").value(id));
         mvc.perform(get("/api/v1/people").param("search", "saric").header("X-Access-Context", operator.getId())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "2"))))
+                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(id)).andExpect(jsonPath("$.hasNext").value(false));
         mvc.perform(post("/api/v1/people").header("X-Access-Context", operator.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "2")))
+                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER)))
                         .contentType("application/json").content("{\"firstName\":\"Marko\",\"lastName\":\"Šarić\",\"birthDate\":\"17.05.1990.\"}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/people/" + id + "/events").header("X-Access-Context", operator.getId())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "2"))))
+                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER))))
                 .andExpect(status().isForbidden());
     }
 
     private PersonRegistry.Register register(String firstName, String lastName, LocalDate birthDate, boolean confirmedDistinct) {
         return new PersonRegistry.Register(firstName, lastName, birthDate, "ba", null, null, confirmedDistinct);
     }
-    private OperationalAccess.Caller caller(String subject) { return new OperationalAccess.Caller(ISSUER, subject, "2", Instant.now()); }
+    private OperationalAccess.Caller caller(String subject) { return new OperationalAccess.Caller(ISSUER, subject); }
     private Organization organization(String name, OrganizationType type) { var o = new Organization(name, type, null, null); em.persist(o); return o; }
     private RoleAssignment context(Role role, Organization organization, String subject) {
         var user = new ApplicationUser(ISSUER, subject);

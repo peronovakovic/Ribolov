@@ -54,8 +54,8 @@ Migracija V005 dodaje `waters.fishing_area`, `waters.area_jurisdiction` i `acces
 - Exclusion ograničenja sprečavaju dvije nadležnosti nad istim područjem u istom trenutku i dva neopozvana ovlaštenja istog ribočuvara za isto područje u periodima koji se preklapaju.
 - Triggeri odbijaju nadležnost organizacije koja nije udruženje i ovlaštenje za dodjelu koja nije uloga ribočuvara.
 - Runtime račun ne može brisati ove zapise. Mijenjati može samo naziv područja, kraj nadležnosti i vrijeme opoziva. Kraj nadležnosti može samo skratiti, a opoziv ne može poništiti.
-- SYS čita sva područja i nadležnosti, a upisuje ih uz svježu MFA prijavu. ADM čita područja i periode nadležnosti vlastitog udruženja.
-- Ovlaštenje upisuje i opoziva samo ADM udruženja kojem ribočuvar pripada, uz svježu MFA prijavu. Upis se dodatno odbija ako na početku ne važe uloga ili nadležnost.
+- SYS čita sva područja i nadležnosti, a upisuje ih uz svježu prijavu. ADM čita područja i periode nadležnosti vlastitog udruženja.
+- Ovlaštenje upisuje i opoziva samo ADM udruženja kojem ribočuvar pripada, uz svježu prijavu. Upis se dodatno odbija ako na početku ne važe uloga ili nadležnost.
 - Ribočuvar izvan administrativnog konteksta čita vlastita ovlaštenja, a područje i nadležnost samo dok ovlaštenje stvarno važi.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.

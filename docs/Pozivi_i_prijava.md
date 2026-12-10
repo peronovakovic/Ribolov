@@ -7,8 +7,8 @@ Implementirano 23.11.2026. Pozivni tok zamjenjuje ručno povezivanje naloga i di
 1. SYS poziva analitičara Ministarstva/Saveza ili administratora udruženja. ADM poziva operatera ili ribočuvara samo svog aktivno izabranog udruženja.
 2. Administrator unosi adresu e-pošte, ulogu, organizaciju i razlog. Opcioni kraj ovlaštenja mora biti nakon isteka poziva.
 3. Poziv i audit upisuju se u istoj transakciji. Poziv važi tačno 48 sati. Još ne postoji nova dodjela uloge.
-4. Pozadinski proces šalje vezu. Primalac se prijavljuje ili registruje u Keycloaku, potvrđuje svoju adresu i podešava OTP.
-5. Server traži svježu MFA prijavu i potvrđenu adresu koja odgovara pozivu. Adresa, potvrda, issuer, subject, acr i auth_time dolaze iz verifikovanog ID tokena.
+4. Pozadinski proces šalje vezu. Primalac se prijavljuje ili registruje u Keycloaku i potvrđuje svoju adresu.
+5. Server traži prijavu ne stariju od pet minuta i potvrđenu adresu koja odgovara pozivu. Adresa, potvrda, issuer, subject i auth_time dolaze iz verifikovanog ID tokena.
 6. Ekran prikazuje organizaciju, ulogu i rok. Tek dugme „Prihvati poziv” kreira/povezuje lokalni nalog, kreira JPA dodjelu, označava poziv prihvaćenim i evidentira audit, u jednoj transakciji.
 
 Otvaranje veze i GET zahtjev ne aktiviraju ulogu. Dva istovremena prihvatanja daju samo jednu dodjelu. Ponovljeni pokušaj nakon uspjeha se odbija. Pogrešna/nepotvrđena adresa, neaktivan lokalni nalog, istek, opoziv i povučeno ovlaštenje pošiljaoca sprečavaju prihvatanje. Poziv ne reaktivira deaktiviran nalog.
@@ -59,15 +59,15 @@ Za zajedničko okruženje podesiti stvarni SMTP, njegove kredencijale, `SMTP_STA
 Promjena signing ključa ne poništava već poslane veze: njihovi digest-i ostaju važeći do prihvatanja, opoziva ili isteka. Neposlani stari pozivi ne mogu se regenerisati novim ključem, pa dostava prijavljuje neuspjeh. Planirana rotacija zahtijeva završetak ili opoziv tih poziva; nakon kompromitovanja treba opozvati sve pogođene pozive.
 
 ## Keycloak i provjere
-Web klijent mora imati `basic` među podrazumijevanim client scope-ovima. U Keycloaku 26.7 taj scope daje potpisani `auth_time`, kojim backend provjerava starost MFA prijave. Ako je realm već uvezen, otvori **Clients → ribolov-web → Client scopes → Add client scope**, dodaj `basic` kao **Default** i ponovi prijavu. Ponovni import JSON-a ne ažurira postojeći realm. Bez ove postavke prijava može uspjeti, ali administrativni upisi i preuzimanje poziva ispravno ostaju odbijeni.
+Web klijent mora imati `basic` među podrazumijevanim client scope-ovima. U Keycloaku 26.7 taj scope daje potpisani `auth_time`, kojim backend provjerava starost prijave. Ako je realm već uvezen, otvori **Clients → ribolov-web → Client scopes → Add client scope**, dodaj `basic` kao **Default** i ponovi prijavu. Ponovni import JSON-a ne ažurira postojeći realm. Bez ove postavke prijava može uspjeti, ali administrativni upisi i preuzimanje poziva ispravno ostaju odbijeni.
 
 Izvor: [Keycloak 26.7 definicija basic scope-a](https://github.com/keycloak/keycloak/blob/26.7.0/services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocolFactory.java).
 
-Realm sada dopušta registraciju, zahtijeva potvrdu e-pošte i OTP, a web klijent traži email scope i potpisane email/email_verified tvrdnje. Sama registracija ne daje poslovnu ulogu. Postojeći realm se ne mijenja automatski: primijeni promjene iz `infra/keycloak/realm.json` kroz namjensku administraciju, čuvajući korisnike.
+Realm sada dopušta registraciju i zahtijeva potvrdu e-pošte, prijava traži samo lozinku, a web klijent traži email scope i potpisane email/email_verified tvrdnje. Sama registracija ne daje poslovnu ulogu. Postojeći realm se ne mijenja automatski: primijeni promjene iz `infra/keycloak/realm.json` kroz namjensku administraciju, čuvajući korisnike. Lokalni realm usklađuje `scripts/Set-LocalLoginTheme.ps1`.
 
-OIDC provjera prvo izvršava četiri brza testa OTP generatora: standardne TOTP primjere, obnovu u istom intervalu, granicu isteka i obnovu u kasnijem intervalu. Browser scenarij dva puta obnavlja prijavu i za svako slanje čeka novi OTP interval. Time test poštuje zaštitu od ponovne upotrebe i ne šalje isti kod ponovo.
+Browser scenarij OIDC provjere dva puta obnavlja prijavu i pada ako se pojavi ekran za podešavanje ili unos OTP koda.
 
-`npm run test:oidc` iz `frontend` priprema zaseban slučajno imenovan testni realm, korisnika i OTP, pokreće izgrađeni backend JAR i poslužuje izgrađeni web. Provjerava stvarnu OIDC prijavu, svježe MFA/email tvrdnje, obnovu OTP-a, CSRF, odsustvo automatskih poslovnih uloga i odjavu. Nakon toga uklanja samo realm koji je sam kreirao.
+`npm run test:oidc` iz `frontend` priprema zaseban slučajno imenovan testni realm i korisnika, pokreće izgrađeni backend JAR i poslužuje izgrađeni web. Provjerava stvarnu OIDC prijavu, svježe email tvrdnje i `auth_time`, obnovu prijave bez OTP-a, CSRF, odsustvo automatskih poslovnih uloga i odjavu. Nakon toga uklanja samo realm koji je sam kreirao.
 
 Preduslovi: slobodni portovi 8080/5174, lokalni Keycloak na 8180, izgrađen JAR i `frontend/dist`, instaliran Playwright Chromium te zasebna testna baza. Postavi `IT_DATABASE_URL`, `IT_DATABASE_USERNAME`, `IT_DATABASE_PASSWORD`, `IT_MIGRATION_USERNAME`, `IT_MIGRATION_PASSWORD` i `TEST_KEYCLOAK_ADMIN_PASSWORD`; opcionalno `TEST_KEYCLOAK_ADMIN_USERNAME`. CI ih postavlja nad izolovanim servisima. Testni korisnik ima unaprijed potvrđenu adresu; potpuni tok samostalne registracije i klika na Keycloak verifikacijsku poruku treba dodatno potvrditi ručno.
 

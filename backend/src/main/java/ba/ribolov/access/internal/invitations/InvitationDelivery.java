@@ -37,7 +37,7 @@ public class InvitationDelivery {
             if(!InvitationTokens.hash(token).equals(i.getTokenHash()))throw new IllegalStateException("Invitation key changed");
             mail.send(i.getEmail(),"Poziv za pristup portalu Ribolov",
                 "Pozvani ste da preuzmete poslovnu ulogu u portalu Ribolov.\n\n"
-                +"Otvorite vezu, prijavite se ili napravite nalog s ovom adresom e-pošte, potvrdite adresu i uključite drugi faktor prijave.\n"
+                +"Otvorite vezu, prijavite se ili napravite nalog s ovom adresom e-pošte i potvrdite adresu. Za prihvatanje je potrebna prijava u posljednjih pet minuta.\n"
                 +"Prije prihvatanja prikazat ćemo organizaciju i ulogu. Poziv važi do "+i.getExpiresAt()+" (UTC).\n\n"
                 +webUrl+"#invite="+token+"\n\nAko niste očekivali poziv, zanemarite ovu poruku.");
             i.delivered(now);

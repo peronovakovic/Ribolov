@@ -9,6 +9,7 @@ import ba.ribolov.notifications.api.EmailDelivery;
 import ba.ribolov.people.internal.application.AccountInvitationDelivery;
 import ba.ribolov.people.internal.application.AccountLinking;
 import ba.ribolov.people.internal.application.PersonRegistry;
+import ba.ribolov.people.internal.domain.AccountLinkCode;
 import ba.ribolov.people.model.VerificationMethod;
 import jakarta.persistence.EntityNotFoundException;
 import java.sql.*;
@@ -22,11 +23,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -75,6 +78,7 @@ class PostgresAccountLinkingIT {
                 }
                 for (UUID person : people) {
                     execute("DELETE FROM people.person_event WHERE person_id = ?", person);
+                    execute("DELETE FROM people.account_link_code WHERE invitation_id IN (SELECT id FROM people.account_invitation WHERE person_id = ?)", person);
                     execute("DELETE FROM people.account_invitation WHERE person_id = ?", person);
                     execute("DELETE FROM people.person_account WHERE person_id = ?", person);
                     execute("DELETE FROM people.identity_verification WHERE person_id = ?", person);
@@ -104,12 +108,18 @@ class PostgresAccountLinkingIT {
         assertThat(preview.lastName()).isEqualTo("Šarić");
         assertThat(count(owner, "SELECT count(*) FROM access.application_user WHERE subject = '" + recipient + "'")).as("Preview creates nothing").isZero();
 
-        assertThat(linking.accept(recipient(EMAIL), token).firstName()).isEqualTo("Marko");
+        String code = sendCode(recipient(EMAIL), token);
+        assertThat(count(owner, "SELECT count(*) FROM people.account_link_code WHERE code_hash = '" + code + "'")).as("Only a digest is stored").isZero();
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), token, wrong(code))).isInstanceOf(AccountLinking.WrongCode.class);
+        assertThat(count(owner, "SELECT attempts FROM people.account_link_code WHERE invitation_id = '" + invited.invitation().id() + "'"))
+                .as("A wrong attempt is kept although the request failed").isEqualTo(1);
+        assertThat(count(owner, "SELECT count(*) FROM access.application_user WHERE subject = '" + recipient + "'")).isZero();
+        assertThat(linking.accept(recipient(EMAIL), token, code).firstName()).isEqualTo("Marko");
         assertThat(count(owner, "SELECT count(*) FROM access.role_assignment r JOIN access.application_user u ON u.id = r.user_id"
                 + " WHERE u.subject = '" + recipient + "' AND r.role = 'ANGLER' AND r.organization_id IS NULL")).isEqualTo(1);
         assertThat(count(owner, "SELECT count(*) FROM people.person_account WHERE person_id = '" + person + "' AND ended_at IS NULL")).isEqualTo(1);
         assertThat(contexts.available(ISSUER, recipient)).singleElement().satisfies(context -> assertThat(context.role()).isEqualTo(Role.ANGLER));
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), token)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), token, code)).isInstanceOf(IllegalStateException.class);
 
         var details = registry.get(staff(operatorA), operatorARole, person);
         assertThat(details.account()).isNotNull();
@@ -134,16 +144,18 @@ class PostgresAccountLinkingIT {
     void wrongAddressExpiredInvitationAndWithdrawnAuthorCannotConnect() throws Exception {
         var invited = invitedPerson("Marko", "Šarić", EMAIL);
         String token = links.token("account-link", invited.invitation().id());
-        assertThatThrownBy(() -> linking.accept(recipient("drugi@example.test"), token)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> linking.accept(recipient("drugi@example.test"), token, "123456")).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> linking.sendCode(recipient("drugi@example.test"), token)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> linking.preview(recipient("drugi@example.test"), token)).isInstanceOf(EntityNotFoundException.class);
         execute("UPDATE access.role_assignment SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?", operatorARole);
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), token)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.sendCode(recipient(EMAIL), token)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), token, "123456")).isInstanceOf(IllegalStateException.class);
         assertThat(delivery.deliverNext()).isTrue();
         verifyNoInteractions(mail);
         execute("UPDATE access.role_assignment SET revoked_at = NULL WHERE id = ?", operatorARole);
         execute("UPDATE people.account_invitation SET created_at = CURRENT_TIMESTAMP - interval '49 hours', expires_at = CURRENT_TIMESTAMP - interval '1 hour' WHERE id = ?",
                 invited.invitation().id());
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), token)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), token, "123456")).isInstanceOf(IllegalStateException.class);
         assertThat(count(owner, "SELECT count(*) FROM access.application_user WHERE subject = '" + recipient + "'")).isZero();
         assertThat(count(owner, "SELECT count(*) FROM people.person_account WHERE person_id = '" + invited.person().id() + "'")).isZero();
         // Staff of another association neither see nor revoke the invitation.
@@ -159,11 +171,12 @@ class PostgresAccountLinkingIT {
     void onlyOneConcurrentAcceptanceSucceeds() throws Exception {
         var invited = invitedPerson("Marko", "Šarić", EMAIL);
         String token = links.token("account-link", invited.invitation().id());
+        String code = sendCode(recipient(EMAIL), token);
         var start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
             Callable<Boolean> accept = () -> {
                 start.await();
-                try { linking.accept(recipient(EMAIL), token); return true; } catch (IllegalStateException rejected) { return false; }
+                try { linking.accept(recipient(EMAIL), token, code); return true; } catch (IllegalStateException rejected) { return false; }
             };
             var one = pool.submit(accept);
             var two = pool.submit(accept);
@@ -183,17 +196,20 @@ class PostgresAccountLinkingIT {
         execute("INSERT INTO access.role_assignment(id,user_id,organization_id,role,valid_from) VALUES (?,?,?,'OPERATOR',CURRENT_TIMESTAMP - interval '1 hour')",
                 UUID.randomUUID(), existing, b);
         var invited = invitedPerson("Marko", "Šarić", EMAIL);
-        linking.accept(recipient(EMAIL), links.token("account-link", invited.invitation().id()));
+        String token = links.token("account-link", invited.invitation().id());
+        linking.accept(recipient(EMAIL), token, sendCode(recipient(EMAIL), token));
         assertThat(count(owner, "SELECT count(*) FROM access.application_user WHERE subject = '" + recipient + "'")).isEqualTo(1);
         assertThat(count(owner, "SELECT count(*) FROM people.person_account WHERE user_id = '" + existing + "' AND ended_at IS NULL")).isEqualTo(1);
         assertThat(contexts.available(ISSUER, recipient)).extracting(context -> context.role()).containsExactlyInAnyOrder(Role.OPERATOR, Role.ANGLER);
-        // The same account cannot represent a second person.
+        // The same account cannot represent a second person. The failed attempt leaves the code unused.
         var second = invitedPerson("Marko", "Šarić-Ilić", EMAIL);
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), links.token("account-link", second.invitation().id()))).isInstanceOf(IllegalStateException.class);
+        String secondToken = links.token("account-link", second.invitation().id());
+        String secondCode = sendCode(recipient(EMAIL), secondToken);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), secondToken, secondCode)).isInstanceOf(IllegalStateException.class);
 
         execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE user_id = ?", existing);
         execute("UPDATE access.application_user SET active = false WHERE id = ?", existing);
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), links.token("account-link", second.invitation().id()))).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL), secondToken, secondCode)).isInstanceOf(AccessDeniedException.class);
         assertThat(count(owner, "SELECT count(*) FROM access.application_user WHERE subject = '" + recipient + "' AND NOT active")).isEqualTo(1);
         assertThat(count(owner, "SELECT count(*) FROM people.person_account WHERE person_id = '" + second.person().id() + "'")).isZero();
     }
@@ -205,6 +221,7 @@ class PostgresAccountLinkingIT {
         UUID other = registry.register(staff(operatorA), operatorARole, new PersonRegistry.Register("Ana", "Marić", LocalDate.of(1988, 1, 1), "BA", null, null, true)).person().id();
         String hash = links.digest(links.token("account-link", invitation));
         String wrongHash = links.digest(links.token("account-link", UUID.randomUUID()));
+        UUID codeId = UUID.randomUUID();
 
         try (var connection = runtime.getConnection()) {
             connection.setAutoCommit(false);
@@ -216,12 +233,9 @@ class PostgresAccountLinkingIT {
                 try (var q = connection.createStatement()) { assertSqlState("42501", () -> q.executeUpdate(ownAccount(UUID.randomUUID()))); }
                 connection.rollback();
             }
-            recipientContext(connection, hash, EMAIL, Instant.now().minusSeconds(301));
-            assertThat(count(connection, "SELECT count(*) FROM people.account_invitation")).as("A stale login opens nothing").isZero();
-            connection.rollback();
-
-            // The recipient sees exactly the invitation, the invited person and the inviting association.
-            recipientContext(connection, hash, EMAIL, Instant.now());
+            // The recipient sees exactly the invitation, the invited person and the inviting association,
+            // also with an older login: the code sent by e-mail protects connecting.
+            recipientContext(connection, hash, EMAIL, Instant.now().minusSeconds(3600));
             assertThat(count(connection, "SELECT count(*) FROM people.account_invitation")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM people.person")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM people.person WHERE id = '" + other + "'")).isZero();
@@ -229,7 +243,43 @@ class PostgresAccountLinkingIT {
             assertThat(count(connection, "SELECT count(*) FROM people.identity_verification")).isZero();
             assertThat(count(connection, "SELECT count(*) FROM people.person_event")).isZero();
             connection.rollback();
-            // With a valid invitation the recipient may create only their own account, only the angler role and only this link.
+
+            // Codes: only for the recipient's own identity, at most one a minute, and only with the digest of the entered code.
+            execute("INSERT INTO people.account_link_code(id,invitation_id,issuer,subject,code_hash,created_at,expires_at)"
+                    + " VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + interval '10 minutes')",
+                    codeId, invitation, ISSUER, recipient, AccountLinkCode.hash(codeId, "123456"));
+            String codeHash = AccountLinkCode.hash(codeId, "123456");
+            recipientContext(connection, hash, EMAIL, Instant.now());
+            assertThat(count(connection, "SELECT count(*) FROM people.account_link_code")).isEqualTo(1);
+            try (var q = connection.createStatement()) {
+                assertSqlState("42501", () -> q.executeUpdate(ownAccount(UUID.randomUUID())));
+            }
+            connection.rollback();
+            for (String forbidden : List.of(
+                    newCode(invitation, "netko-drugi", "CURRENT_TIMESTAMP"),
+                    newCode(invitation, recipient, "CURRENT_TIMESTAMP"),
+                    "UPDATE people.account_link_code SET attempts = attempts + 2",
+                    "UPDATE people.account_link_code SET used_at = CURRENT_TIMESTAMP",
+                    "UPDATE people.account_link_code SET code_hash = 'x'",
+                    "DELETE FROM people.account_link_code")) {
+                recipientContext(connection, hash, EMAIL, Instant.now());
+                try (var q = connection.createStatement()) { assertSqlState("42501", () -> q.executeUpdate(forbidden)); }
+                connection.rollback();
+            }
+            recipientContext(connection, hash, EMAIL, Instant.now());
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate("UPDATE people.account_link_code SET attempts = attempts + 1")).isEqualTo(1);
+            }
+            connection.rollback();
+            // Another identity with the same address sees no code of the recipient.
+            try (var q = connection.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', 'netko-drugi', true),"
+                    + " set_config('ribolov.verified_email', ?, true), set_config('ribolov.account_invitation_hash', ?, true)")) {
+                q.setString(1, ISSUER); q.setString(2, EMAIL); q.setString(3, hash); q.execute();
+            }
+            assertThat(count(connection, "SELECT count(*) FROM people.account_link_code")).isZero();
+            connection.rollback();
+
+            // With a valid invitation and a confirmed code the recipient may create only their own account, only the angler role and only this link.
             UUID created = UUID.randomUUID();
             for (String forbidden : List.of(
                     "INSERT INTO access.application_user(id,issuer,subject,display_name,active) VALUES ('" + UUID.randomUUID() + "','" + ISSUER + "','netko-drugi','Tuđi',true)",
@@ -244,6 +294,7 @@ class PostgresAccountLinkingIT {
                     "UPDATE people.account_invitation SET email = 'drugi@example.test' WHERE id = '" + invitation + "'",
                     "DELETE FROM people.account_invitation")) {
                 recipientContext(connection, hash, EMAIL, Instant.now());
+                confirmCode(connection, codeHash);
                 try (var q = connection.createStatement()) {
                     assertThat(q.executeUpdate(ownAccount(created))).isEqualTo(1);
                     assertSqlState("42501", () -> q.executeUpdate(forbidden));
@@ -251,6 +302,7 @@ class PostgresAccountLinkingIT {
                 connection.rollback();
             }
             recipientContext(connection, hash, EMAIL, Instant.now());
+            confirmCode(connection, codeHash);
             try (var q = connection.createStatement()) {
                 assertThat(q.executeUpdate(ownAccount(created))).isEqualTo(1);
                 assertThat(q.executeUpdate("INSERT INTO access.role_assignment(id,user_id,role,valid_from) VALUES ('" + UUID.randomUUID() + "','" + created + "','ANGLER',CURRENT_TIMESTAMP)")).isEqualTo(1);
@@ -291,7 +343,9 @@ class PostgresAccountLinkingIT {
         }
 
         // Only the association administrator ends a link, and an ended link cannot be reopened.
-        linking.accept(recipient(EMAIL), links.token("account-link", invitation));
+        execute("DELETE FROM people.account_link_code WHERE id = ?", codeId);
+        String token = links.token("account-link", invitation);
+        linking.accept(recipient(EMAIL), token, sendCode(recipient(EMAIL), token));
         try (var connection = runtime.getConnection()) {
             connection.setAutoCommit(false);
             operational(connection, operatorA, operatorARole);
@@ -324,10 +378,31 @@ class PostgresAccountLinkingIT {
     private String ownAccount(UUID id) {
         return "INSERT INTO access.application_user(id,issuer,subject,display_name,active) VALUES ('" + id + "','" + ISSUER + "','" + recipient + "','Novi',true)";
     }
-    private OperationalAccess.Caller staff(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString(), "2", Instant.now()); }
-    private PortalAccounts.Caller recipient(String email) { return new PortalAccounts.Caller(ISSUER, recipient, "2", Instant.now(), email, true, "Marko Šarić"); }
+    private OperationalAccess.Caller staff(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString()); }
+    private PortalAccounts.Caller recipient(String email) { return new PortalAccounts.Caller(ISSUER, recipient, email, true, "Marko Šarić"); }
+    /** Asks for a code through the application and reads it from the message that would be sent. */
+    private String sendCode(PortalAccounts.Caller caller, String token) {
+        clearInvocations(mail);
+        linking.sendCode(caller, token);
+        var text = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(anyString(), eq("Kod za povezivanje naloga"), text.capture());
+        var match = java.util.regex.Pattern.compile("\\b([0-9]{6})\\b").matcher(text.getValue());
+        assertThat(match.find()).isTrue();
+        return match.group(1);
+    }
+    private static String wrong(String code) { return code.equals("000000") ? "000001" : "000000"; }
+    private String newCode(UUID invitation, String subject, String createdAt) {
+        UUID id = UUID.randomUUID();
+        return "INSERT INTO people.account_link_code(id,invitation_id,issuer,subject,code_hash,created_at,expires_at) VALUES ('" + id + "','"
+                + invitation + "','" + ISSUER + "','" + subject + "','" + AccountLinkCode.hash(id, "654321") + "'," + createdAt + "," + createdAt + " + interval '10 minutes')";
+    }
+    /** What the application does after comparing the entered code: the database checks the digest again. */
+    private void confirmCode(Connection c, String codeHash) throws SQLException {
+        try (var q = c.prepareStatement("SELECT set_config('ribolov.account_link_code_hash', ?, true)")) { q.setString(1, codeHash); q.execute(); }
+        try (var q = c.createStatement()) { assertThat(q.executeUpdate("UPDATE people.account_link_code SET used_at = CURRENT_TIMESTAMP")).isEqualTo(1); }
+    }
     private void recipientContext(Connection c, String hash, String email, Instant authTime) throws SQLException {
-        try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true), set_config('ribolov.acr', '2', true),"
+        try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
                 + " set_config('ribolov.auth_time', ?, true), set_config('ribolov.verified_email', ?, true), set_config('ribolov.account_invitation_hash', ?, true)")) {
             q.setString(1, ISSUER); q.setString(2, recipient); q.setString(3, Long.toString(authTime.getEpochSecond()));
             q.setString(4, email == null ? "" : email); q.setString(5, hash == null ? "" : hash); q.execute();
@@ -340,7 +415,7 @@ class PostgresAccountLinkingIT {
     }
     private void operational(Connection c, UUID user, UUID assignment) throws SQLException {
         try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
-                + " set_config('ribolov.operation_assignment_id', ?, true), set_config('ribolov.acr', '2', true)")) {
+                + " set_config('ribolov.operation_assignment_id', ?, true)")) {
             q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.execute();
         }
     }

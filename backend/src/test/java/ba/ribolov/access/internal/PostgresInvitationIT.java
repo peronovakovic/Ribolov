@@ -106,8 +106,8 @@ class PostgresInvitationIT {
   }
  }
  private InvitationService.View create(UUID user,UUID context,UUID org,Role role){return service.create(caller(user),context,new InvitationService.Create("member@example.test",role,org,null,"Imenovanje"));}
- private AdminCaller caller(UUID user){return new AdminCaller(ISSUER,user.toString(),"2",Instant.now());}
- private InvitationCaller recipient(){return new InvitationCaller(new AdminCaller(ISSUER,subject,"2",Instant.now()),"member@example.test",true,"Novi korisnik");}
+ private AdminCaller caller(UUID user){return new AdminCaller(ISSUER,user.toString(), Instant.now());}
+ private InvitationCaller recipient(){return new InvitationCaller(new AdminCaller(ISSUER,subject, Instant.now()),"member@example.test",true,"Novi korisnik");}
  private void exec(String sql,Object... args)throws SQLException{try(var q=owner.prepareStatement(sql)){for(int i=0;i<args.length;i++)q.setObject(i+1,args[i]);q.executeUpdate();}}
  private int count(String sql)throws SQLException{try(var q=owner.createStatement();var r=q.executeQuery(sql)){r.next();return r.getInt(1);}}
 }

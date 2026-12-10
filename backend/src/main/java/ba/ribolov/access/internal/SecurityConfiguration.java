@@ -73,9 +73,10 @@ class SecurityConfiguration {
         var authorizationRequests = new org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver(
                 registrations, "/oauth2/authorization");
         authorizationRequests.setAuthorizationRequestCustomizer(builder -> builder.additionalParameters(parameters -> {
-            parameters.put("acr_values", "2");
-            parameters.put("claims", "{\"id_token\":{\"acr\":{\"essential\":true,\"values\":[\"2\"]}}}");
+            // A login older than five minutes asks for the password again, for changes that need a fresh one.
             parameters.put("max_age", 300);
+            // Keycloak ranks ui_locales above the browser's Accept-Language; the language menu still overrides it.
+            parameters.put("ui_locales", "sr");
         }));
         var loginSuccess = new SimpleUrlAuthenticationSuccessHandler(webUrl);
         loginSuccess.setAlwaysUseDefaultTargetUrl(true);
@@ -89,7 +90,9 @@ class SecurityConfiguration {
                         .requestMatchers("/api/v1/admin/**").authenticated()
                         // Each module authorizes the selected role and association on every request.
                         .requestMatchers("/api/v1/people/**").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/accept").authenticated()
+                        .requestMatchers("/api/v1/memberships/**", "/api/v1/membership-categories/**").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/code",
+                                "/api/v1/account-invitations/accept").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors.defaultAuthenticationEntryPointFor(

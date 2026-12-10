@@ -21,18 +21,18 @@ class SecurityTests {
     @Autowired jakarta.persistence.EntityManager entityManager;
 
     @Test
-    void authorizationRequestRequiresMfaFreshLoginAndVerifiedEmailScope() throws Exception {
+    void authorizationRequestAsksForFreshLoginSerbianScreenAndEmailScopeWithoutSecondFactor() throws Exception {
         var response=mvc.perform(get("/oauth2/authorization/keycloak")).andExpect(status().is3xxRedirection()).andReturn().getResponse();
         var query=java.net.URLDecoder.decode(java.net.URI.create(response.getRedirectedUrl()).getRawQuery(),java.nio.charset.StandardCharsets.UTF_8);
-        org.assertj.core.api.Assertions.assertThat(query).contains("acr_values=2","max_age=300","email","openid");
-        org.assertj.core.api.Assertions.assertThat(query).contains("\"essential\":true","\"values\":[\"2\"]");
+        org.assertj.core.api.Assertions.assertThat(query).contains("max_age=300","email","openid","ui_locales=sr");
+        org.assertj.core.api.Assertions.assertThat(query).doesNotContain("acr_values","claims=");
     }
 
     @Test
     void issuedCsrfTokenWorksWithSignedClaimsAndInvalidTokensAreRejected() throws Exception {
         var session = new org.springframework.mock.web.MockHttpSession();
         var identity = oidcLogin().idToken(token -> token.subject("csrf-recipient")
-                .claim("iss", "https://identity.example.test").claim("acr", "2")
+                .claim("iss", "https://identity.example.test")
                 .claim("auth_time", java.time.Instant.now()).claim("email", "recipient@example.test")
                 .claim("email_verified", true));
         var response = mvc.perform(get("/api/v1/csrf").session(session).with(identity))

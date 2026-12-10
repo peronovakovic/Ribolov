@@ -2,7 +2,7 @@
 
 Informacioni sistem za upravljanje sportskim ribolovom Republike Srpske.
 
-Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz MFA provjeru, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate, a osobu jednokratnim pozivom pozivaju da poveže vlastiti korisnički nalog. Članstvo, izdavanje dozvola i terenske kontrole tek slijede.
+Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz provjeru svježe prijave, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate, a osobu jednokratnim pozivom pozivaju da poveže vlastiti korisnički nalog, što osoba potvrđuje kodom poslanim e-poštom. Administrator udruženja uređuje kategorije članstva i cjenovnik, a administrator i operateri vode članstva: zahtjev, odobravanje ili odbijanje, suspenziju i prekid, bez preklapanja perioda u istom udruženju. Evidencija članarine, izdavanje dozvola i terenske kontrole tek slijede.
 
 ## Struktura
 
@@ -43,7 +43,7 @@ npm --prefix frontend run dev
 
 Otvori **http://localhost:5174**. Keycloak je na **http://localhost:8180**. Za prvi test prijave u Keycloak administraciji odaberi realm `ribolov`, kreiraj testnog korisnika i postavi lozinku. Administratorsko ime je `admin`, a lozinka vrijednost `KEYCLOAK_ADMIN_PASSWORD` iz lokalnog `.env`.
 
-Za početnog administratora i OTP koristi [upute za prvi administratorski nalog](docs/Razvoj.md#prvi-administrator-i-mfa). Prijava prikazuje identitet i postojeća važeća ovlaštenja korisnika; sama po sebi ne dodjeljuje poslovne uloge. Novi nalog dobija prazan pregled dok ne postoje odobrene dodjele u bazi. Web sesija ostaje na backendu. Postavke iz `.env.example` služe isključivo lokalnom razvoju.
+Za početnog administratora koristi [upute za prvi administratorski nalog](docs/Razvoj.md#prvi-administrator). Prijava traži samo lozinku, bez drugog faktora. Prijava prikazuje identitet i postojeća važeća ovlaštenja korisnika; sama po sebi ne dodjeljuje poslovne uloge. Novi nalog dobija prazan pregled dok ne postoje odobrene dodjele u bazi. Web sesija ostaje na backendu. Postavke iz `.env.example` služe isključivo lokalnom razvoju.
 
 Detaljne upute, adrese servisa i način testiranja nalaze se u [razvojnom vodiču](docs/Razvoj.md).
 
@@ -71,6 +71,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [Pozivi, e-pošta i provjera prijave](docs/Pozivi_i_prijava.md)
 - [Područja, nadležnost i teritorijalna ovlaštenja ribočuvara](docs/Teritorijalna_ovlastenja.md)
 - [Evidencija osoba i povezivanje naloga](docs/Osobe.md)
+- [Članstvo, kategorije i cjenovnik](docs/Clanstvo.md)
 - [OpenAPI ugovor](docs/api/openapi.yaml)
 
-Slijedi članstvo. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima i evidenciji osoba.
+Slijede evidencija članarine i katalog dozvola. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima, evidenciji osoba i članstvu.

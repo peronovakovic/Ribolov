@@ -49,11 +49,11 @@ class InvitationTests {
         assertThat(em.createQuery("select count(e) from AdministrationEvent e where e.invitation.id=:id",Long.class).setParameter("id",invitation.id()).getSingleResult()).isEqualTo(2);
         assertThat(em.find(RoleInvitation.class,invitation.id()).getTokenHash()).doesNotContain(token);
     }
-    @Test void anotherEmailUnverifiedEmailAndStaleMfaCannotAccept(){
+    @Test void anotherEmailUnverifiedEmailAndStaleLoginCannotAccept(){
         var i=create();var token=tokens.token(i.id());
         assertThatThrownBy(()->service.accept(recipient("other@example.test",true),token)).isInstanceOf(jakarta.persistence.EntityNotFoundException.class);
         assertThatThrownBy(()->service.accept(recipient("member@example.test",false),token)).isInstanceOf(AccessDeniedException.class);
-        var stale=new InvitationCaller(new AdminCaller(ISSUER,"recipient","2",now.minusSeconds(301)),"member@example.test",true,"Member");
+        var stale=new InvitationCaller(new AdminCaller(ISSUER,"recipient", now.minusSeconds(301)),"member@example.test",true,"Member");
         assertThatThrownBy(()->service.accept(stale,token)).isInstanceOf(ReauthenticationRequired.class);
         assertThat(em.find(RoleInvitation.class,i.id()).getAcceptedAssignment()).isNull();
     }
@@ -93,12 +93,12 @@ class InvitationTests {
         assertThat(delivery.deliverNext()).isFalse();verifyNoInteractions(mail);
     }
     @Test void recipientClaimsComeFromIdTokenEvenIfUserinfoDiffers(){
-        var token=new OidcIdToken("test",START,START.plusSeconds(3600),Map.of("iss",ISSUER,"sub","recipient","acr","2","auth_time",START.getEpochSecond(),"email","id@example.test","email_verified",false));
+        var token=new OidcIdToken("test",START,START.plusSeconds(3600),Map.of("iss",ISSUER,"sub","recipient","auth_time",START.getEpochSecond(),"email","id@example.test","email_verified",false));
         var info=new OidcUserInfo(Map.of("sub","recipient","email","userinfo@example.test","email_verified",true));
         var user=new DefaultOidcUser(List.of(new SimpleGrantedAuthority("OIDC_USER")),token,info);
         var caller=InvitationCaller.from(user);assertThat(caller.email()).isEqualTo("id@example.test");assertThat(caller.emailVerified()).isFalse();
     }
     private InvitationService.View create(){return service.create(admin(),context.getId(),new InvitationService.Create("Member@example.test",Role.OPERATOR,org.getId(),null,"Novo zaduženje"));}
-    private AdminCaller admin(){return new AdminCaller(ISSUER,"admin","2",now);}
-    private InvitationCaller recipient(String email,boolean verified){return new InvitationCaller(new AdminCaller(ISSUER,"recipient","2",now),email,verified,"Novi član");}
+    private AdminCaller admin(){return new AdminCaller(ISSUER,"admin", now);}
+    private InvitationCaller recipient(String email,boolean verified){return new InvitationCaller(new AdminCaller(ISSUER,"recipient", now),email,verified,"Novi član");}
 }

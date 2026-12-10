@@ -47,14 +47,14 @@ Svaki zahtjev bira tačno jednu vlastitu važeću dodjelu kroz `X-Access-Context
 
 Promjena pripadnosti zatvara prethodni period i kreira novu JPA vezu. Dopušteni su Savez → Ministarstvo i udruženje → Savez, s najviše jednim roditeljem u trenutku. Može početi odmah ili u budućnosti; retroaktivni upis i druga paralelna zakazana promjena se odbijaju. Tip organizacije se ne mijenja.
 
-Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-administrator-i-mfa). Ostali nalozi i nove uloge nastaju kroz [jednokratne pozive](Pozivi_i_prijava.md), nakon potvrđene adrese i prihvatanja. Ručni unos OIDC subject-a i dodjela preko korisničkog UUID-a više nisu dostupni kroz HTTP/web.
+Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-administrator). Ostali nalozi i nove uloge nastaju kroz [jednokratne pozive](Pozivi_i_prijava.md), nakon potvrđene adrese i prihvatanja. Ručni unos OIDC subject-a i dodjela preko korisničkog UUID-a više nisu dostupni kroz HTTP/web.
 
 ## Sigurnost i migracije
 
 - Web koristi serversku OIDC sesiju i CSRF token. Administracija nije izložena mobilnim bearer rutama.
-- `acr=2` se čita iz verifikovanog ID tokena. Za upis je potreban `auth_time` najviše pet minuta star; korisnik inače dobija 403 i zahtjev za obnovu prijave. Browser ne može dostaviti te tvrdnje kroz poslovna zaglavlja.
-- Keycloak razvojni realm ima tok lozinka + OTP i nivo autentikacije 2 za web. Promjena JSON-a ne mijenja ranije uvezeni realm; vidi razvojni vodič.
-- Transakcijski PostgreSQL kontekst koristi `set_config(..., true)`. RLS nezavisno ograničava izabrano udruženje, dozvoljene uloge, MFA i svježinu prijave.
+- `auth_time` se čita iz verifikovanog ID tokena. Za upis je potrebna prijava najviše pet minuta stara; korisnik inače dobija 403 i zahtjev za obnovu prijave. Browser ne može dostaviti te tvrdnje kroz poslovna zaglavlja.
+- Keycloak razvojni realm koristi ugrađeni tok prijave lozinkom, bez drugog faktora. Promjena JSON-a ne mijenja ranije uvezeni realm; vidi razvojni vodič.
+- Transakcijski PostgreSQL kontekst koristi `set_config(..., true)`. RLS nezavisno ograničava izabrano udruženje, dozvoljene uloge i svježinu prijave.
 - Primalac poziva dobija pristup samo svom pozivu i potrebnim povezanim zapisima; ne otvara se globalna pretraga korisnika.
 - V002 uvodi organizacije, korisnike, pripadnosti i dodjele, FK i exclusion ograničenja. V003 uvodi administrativni audit, ime za prikaz, uske write politike i prava ažuriranja pojedinih kolona. V004 dodaje pozive i njihove politike. V005 dodaje područja, nadležnost udruženja i teritorijalna ovlaštenja ribočuvara.
 - Runtime `ribolov_app` nije vlasnik tabela niti ima `BYPASSRLS`. Migracije i jednokratni bootstrap koristi zaseban vlasnik.
@@ -77,7 +77,7 @@ Primalac koristi `POST /api/v1/invitations/preview` i `POST /api/v1/invitations/
 
 Sve liste imaju stranice od 50 zapisa, indeks od nule i `hasNext`; historija pripadnosti ima limit od 1000 zapisa. Organizacije i korisnici podržavaju pretragu naziva/imena. Svaki upis traži razlog. Vrijeme se prenosi kao UTC instant; obrazac jasno prikazuje lokalnu vremensku zonu uređaja.
 
-Web prikazuje aktivnu ulogu, organizacije, korisnike, dodjele i historiju promjena. Obrasci podržavaju kreiranje, izmjenu, promjenu pripadnosti i opoziv; istovremeni upis zaključava izbor konteksta. Konflikt traži osvježavanje i ponovno otvaranje obrasca, a istek MFA vodi na ponovnu prijavu.
+Web prikazuje aktivnu ulogu, organizacije, korisnike, dodjele i historiju promjena. Obrasci podržavaju kreiranje, izmjenu, promjenu pripadnosti i opoziv; istovremeni upis zaključava izbor konteksta. Konflikt traži osvježavanje i ponovno otvaranje obrasca, a zastarjela prijava vodi na ponovnu prijavu.
 
 ## Provjera i preostali posao
 
@@ -87,4 +87,4 @@ TypeScript provjera i produkcijski web build prolaze. Browser test u `frontend/t
 
 [CI provjera](https://github.com/peronovakovic/Ribolov/actions/runs/45369955061) potvrdila je puni `mvn -Ppostgres-it verify`, stvarni Keycloak OIDC/OTP tok s obnovom prijave i odjavom te Android unit testove i debug APK. Novi sigurnosni test provjerava stvarno izdati CSRF token i odbija nedostajući ili neispravan token. Lokalno ograničenje javac arhiva ostaje specifično za ograničeni Windows izvršni prostor.
 
-Teritorijalna ovlaštenja ribočuvara te [evidencija osoba i povezivanje naloga](Osobe.md) implementirani su 4.12.2026. Naredne cjeline su članstvo i arhiviranje uz provjeru obaveza. Pozivni tok iz IAM-06 je implementiran, a stvarna Keycloak prijava potvrđena u CI-ju. Samostalna registracija i klik na verifikacijsku e-poruku ostaju zaseban scenarij prihvatanja. Opšti audit, dozvole, naplata i terenske kontrole još nisu završeni.
+Teritorijalna ovlaštenja ribočuvara te [evidencija osoba i povezivanje naloga](Osobe.md) implementirani su 4.12.2026., a [članstvo s kategorijama i cjenovnikom](Clanstvo.md) 5.12.2026. Naredne cjeline su članarina i arhiviranje uz provjeru obaveza. Pozivni tok iz IAM-06 je implementiran, a stvarna Keycloak prijava potvrđena u CI-ju. Samostalna registracija i klik na verifikacijsku e-poruku ostaju zaseban scenarij prihvatanja. Opšti audit, dozvole, naplata i terenske kontrole još nisu završeni.

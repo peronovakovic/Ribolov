@@ -15,14 +15,19 @@ class AccountInvitationController {
     private final AccountLinking linking;
     AccountInvitationController(AccountLinking linking) { this.linking = linking; }
     record TokenRequest(String token) {}
+    record AcceptRequest(String token, String code) {}
 
     @PostMapping("/preview")
     ResponseEntity<AccountLinking.Preview> preview(@AuthenticationPrincipal OidcUser user, @RequestBody TokenRequest request) {
         return response(linking.preview(PortalAccounts.Caller.from(user), request.token()));
     }
+    @PostMapping("/code")
+    ResponseEntity<AccountLinking.CodeSent> code(@AuthenticationPrincipal OidcUser user, @RequestBody TokenRequest request) {
+        return response(linking.sendCode(PortalAccounts.Caller.from(user), request.token()));
+    }
     @PostMapping("/accept")
-    ResponseEntity<AccountLinking.Linked> accept(@AuthenticationPrincipal OidcUser user, @RequestBody TokenRequest request) {
-        return response(linking.accept(PortalAccounts.Caller.from(user), request.token()));
+    ResponseEntity<AccountLinking.Linked> accept(@AuthenticationPrincipal OidcUser user, @RequestBody AcceptRequest request) {
+        return response(linking.accept(PortalAccounts.Caller.from(user), request.token(), request.code()));
     }
     private <T> ResponseEntity<T> response(T body) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body); }
 }

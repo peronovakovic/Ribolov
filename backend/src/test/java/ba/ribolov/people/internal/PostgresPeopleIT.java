@@ -134,10 +134,7 @@ class PostgresPeopleIT {
             // No identity, a warden, the administrative context and the system level see no personal data.
             for (String table : tables) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
             connection.rollback();
-            operational(connection, wardenA, wardenARole, "2");
-            for (String table : tables) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
-            connection.rollback();
-            operational(connection, operatorA, operatorARole, "1");
+            operational(connection, wardenA, wardenARole);
             for (String table : tables) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
             connection.rollback();
             administrative(connection, adminA, adminARole);
@@ -147,7 +144,7 @@ class PostgresPeopleIT {
             for (String table : tables) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
             connection.rollback();
 
-            operational(connection, operatorA, operatorARole, "2");
+            operational(connection, operatorA, operatorARole);
             assertThat(count(connection, "SELECT count(*) FROM people.person")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM people.person WHERE id = '" + foreign + "'")).isZero();
             assertThat(count(connection, "SELECT count(*) FROM people.person_registration")).isEqualTo(1);
@@ -157,7 +154,7 @@ class PostgresPeopleIT {
             assertThat(count(connection, "SELECT count(*) FROM access.role_assignment")).isEqualTo(3);
             assertThat(count(connection, "SELECT count(*) FROM organizations.organization")).isEqualTo(1);
             connection.rollback();
-            operational(connection, adminA, adminARole, "2");
+            operational(connection, adminA, adminARole);
             assertThat(count(connection, "SELECT count(*) FROM people.person_event")).isEqualTo(1);
             connection.rollback();
 
@@ -171,17 +168,17 @@ class PostgresPeopleIT {
                     "DELETE FROM people.person", "DELETE FROM people.person_registration", "DELETE FROM people.person_event",
                     "UPDATE people.person_event SET reason = 'Izmijenjeno'", "UPDATE people.identity_verification SET note = 'Izmijenjeno'",
                     "UPDATE people.person_registration SET organization_id = '" + b + "'", "UPDATE people.person SET id = '" + UUID.randomUUID() + "'")) {
-                operational(connection, operatorA, operatorARole, "2");
+                operational(connection, operatorA, operatorARole);
                 try (var q = connection.createStatement()) { assertSqlState("42501", () -> q.executeUpdate(forbidden)); }
                 connection.rollback();
             }
-            operational(connection, operatorA, operatorARole, "2");
+            operational(connection, operatorA, operatorARole);
             try (var q = connection.createStatement()) {
                 assertThat(q.executeUpdate("UPDATE people.person SET phone = '065 000 000' WHERE id = '" + foreign + "'")).isZero();
                 assertThat(q.executeUpdate("UPDATE people.person SET phone = '065 000 000' WHERE id = '" + mine + "'")).isEqualTo(1);
             }
             connection.rollback();
-            operational(connection, wardenA, wardenARole, "2");
+            operational(connection, wardenA, wardenARole);
             try (var q = connection.createStatement()) {
                 assertSqlState("42501", () -> q.executeUpdate("INSERT INTO people.person(id,first_name,last_name,normalized_name,birth_date,identity_status) VALUES ('" + UUID.randomUUID() + "','Ana','Marić','ana maric','1990-01-01','UNVERIFIED')"));
             }
@@ -208,16 +205,16 @@ class PostgresPeopleIT {
     private PersonRegistry.Register register(String firstName, String lastName, boolean confirmedDistinct) {
         return new PersonRegistry.Register(firstName, lastName, BIRTH, "BA", null, null, confirmedDistinct);
     }
-    private OperationalAccess.Caller caller(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString(), "2", Instant.now()); }
-    private void operational(Connection c, UUID user, UUID assignment, String acr) throws SQLException {
+    private OperationalAccess.Caller caller(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString()); }
+    private void operational(Connection c, UUID user, UUID assignment) throws SQLException {
         try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
-                + " set_config('ribolov.operation_assignment_id', ?, true), set_config('ribolov.acr', ?, true)")) {
-            q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.setString(4, acr); q.execute();
+                + " set_config('ribolov.operation_assignment_id', ?, true)")) {
+            q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.execute();
         }
     }
     private void administrative(Connection c, UUID user, UUID assignment) throws SQLException {
         try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
-                + " set_config('ribolov.assignment_id', ?, true), set_config('ribolov.acr', '2', true), set_config('ribolov.auth_time', ?, true)")) {
+                + " set_config('ribolov.assignment_id', ?, true), set_config('ribolov.auth_time', ?, true)")) {
             q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.setString(4, Long.toString(Instant.now().getEpochSecond())); q.execute();
         }
     }

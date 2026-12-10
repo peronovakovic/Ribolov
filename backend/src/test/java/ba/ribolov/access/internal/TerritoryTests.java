@@ -242,27 +242,27 @@ class TerritoryTests {
     }
 
     @Test
-    void httpWritesRequireCsrfAndFreshMfa() throws Exception {
+    void httpWritesRequireCsrfAndFreshLogin() throws Exception {
         var sys = context(Role.SYSTEM_ADMIN, null, "system");
         String body = "{\"name\":\"Vrbas\",\"reason\":\"Evidencija\"}";
         mvc.perform(post("/api/v1/admin/areas").header("X-Access-Context", sys.getId())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().getEpochSecond())))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().getEpochSecond())))
                         .contentType("application/json").content(body))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/admin/areas").header("X-Access-Context", sys.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().minusSeconds(301).getEpochSecond())))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().minusSeconds(301).getEpochSecond())))
                         .contentType("application/json").content(body))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.reauthenticate").value(true));
         mvc.perform(post("/api/v1/admin/areas").header("X-Access-Context", sys.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().getEpochSecond())))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().getEpochSecond())))
                         .contentType("application/json").content(body))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("Vrbas"))
                 .andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(get("/api/v1/admin/territories").header("X-Access-Context", sys.getId())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().getEpochSecond()))))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().getEpochSecond()))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(post("/api/v1/admin/territories").header("X-Access-Context", sys.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().getEpochSecond())))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().getEpochSecond())))
                         .contentType("application/json").content("{\"assignmentId\":\"" + sys.getId() + "\",\"areaId\":\"" + UUID.randomUUID() + "\",\"reason\":\"Test\"}"))
                 .andExpect(status().isForbidden());
     }
@@ -271,7 +271,7 @@ class TerritoryTests {
         return contexts.available(ISSUER, subject).stream().filter(context -> context.role() == Role.WARDEN)
                 .findFirst().map(AccessContextView::areas).orElseThrow();
     }
-    private AdminCaller caller(String subject) { return new AdminCaller(ISSUER, subject, "2", Instant.now()); }
+    private AdminCaller caller(String subject) { return new AdminCaller(ISSUER, subject,  Instant.now()); }
     private Organization organization(String name, OrganizationType type) { var o = new Organization(name, type, null, null); em.persist(o); return o; }
     private FishingArea area(String name, Organization manager) {
         var area = new FishingArea(name);

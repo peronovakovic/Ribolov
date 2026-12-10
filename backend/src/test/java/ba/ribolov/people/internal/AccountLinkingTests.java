@@ -4,7 +4,6 @@ import ba.ribolov.access.api.AccessContextView;
 import ba.ribolov.access.api.OneTimeLinks;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.PortalAccounts;
-import ba.ribolov.access.api.ReauthenticationRequired;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.internal.application.AccessContextService;
 import ba.ribolov.access.model.ApplicationUser;
@@ -100,7 +99,23 @@ class AccountLinkingTests {
         assertThat(preview.lastName()).isEqualTo("Šarić");
         assertThat(contexts.available(ISSUER, "recipient")).as("Opening a link changes nothing").isEmpty();
 
-        var linked = linking.accept(recipient("MARKO@example.test", true), token);
+        // Connecting needs a code sent to the invited address; the mail names the association only.
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token, "123456")).isInstanceOf(IllegalStateException.class);
+        var sent = linking.sendCode(recipient(EMAIL, true), token);
+        assertThat(sent.expiresAt()).isEqualTo(START.plus(Duration.ofMinutes(10)));
+        assertThat(sent.resendAfter()).isEqualTo(START.plusSeconds(60));
+        var text = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(eq(EMAIL), eq("Kod za povezivanje naloga"), text.capture());
+        assertThat(text.getValue()).contains("Udruženje Vrbas").doesNotContain("Šarić").doesNotContain("1990");
+        String code = codeIn(text.getValue());
+        assertThat(em.createQuery("select c.codeHash from AccountLinkCode c", String.class).getSingleResult()).doesNotContain(code);
+        assertThatThrownBy(() -> linking.sendCode(recipient(EMAIL, true), token))
+                .as("A new code waits a minute").isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token, wrong(code)))
+                .isInstanceOf(AccountLinking.WrongCode.class).hasMessageContaining("Preostalo pokušaja: 4");
+        assertThat(contexts.available(ISSUER, "recipient")).isEmpty();
+
+        var linked = linking.accept(recipient("MARKO@example.test", true), token, " " + code + " ");
         assertThat(linked.firstName()).isEqualTo("Marko");
         assertThat(contexts.available(ISSUER, "recipient")).singleElement().satisfies(context -> {
             assertThat(context.role()).isEqualTo(Role.ANGLER);
@@ -109,7 +124,7 @@ class AccountLinkingTests {
         var details = registry.get(staff("operator"), operator.getId(), verified.person().id());
         assertThat(details.account().linkedAt()).isEqualTo(START);
         assertThat(details.invitation().status()).isEqualTo("ACCEPTED");
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token, code)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> linking.invite(staff("operator"), operator.getId(), verified.person().id(),
                 new AccountLinking.Invite(details.person().version(), EMAIL))).isInstanceOf(IllegalStateException.class);
 
@@ -124,19 +139,45 @@ class AccountLinkingTests {
     }
 
     @Test
-    void anotherAddressUnverifiedAddressAndStaleLoginCannotAccept() {
+    void anotherAddressUnverifiedAddressAndWrongExpiredOrForeignCodesCannotAccept() {
         var invited = invite(confirmIdentity(person("Marko", "Šarić")));
         String token = links.token("account-link", invited.invitation().id());
-        assertThatThrownBy(() -> linking.accept(recipient("drugi@example.test", true), token)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> linking.sendCode(recipient("drugi@example.test", true), token)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> linking.accept(recipient("drugi@example.test", true), token, "123456")).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> linking.preview(recipient("drugi@example.test", true), token)).isInstanceOf(EntityNotFoundException.class);
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, false), token)).isInstanceOf(AccessDeniedException.class);
-        var stale = new PortalAccounts.Caller(ISSUER, "recipient", "2", now.minusSeconds(301), EMAIL, true, "Marko");
-        assertThatThrownBy(() -> linking.accept(stale, token)).isInstanceOf(ReauthenticationRequired.class);
-        var singleFactor = new PortalAccounts.Caller(ISSUER, "recipient", "1", now, EMAIL, true, "Marko");
-        assertThatThrownBy(() -> linking.accept(singleFactor, token)).isInstanceOf(ReauthenticationRequired.class);
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), "nije-veza")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> linking.sendCode(recipient(EMAIL, false), token)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, false), token, "123456")).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), "nije-veza", "123456")).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(mail);
+
+        // A code belongs to the identity that asked for it.
+        String code = sendCode(recipient(EMAIL, true), token);
+        var impostor = new PortalAccounts.Caller(ISSUER, "impostor", EMAIL, true, "Marko");
+        assertThatThrownBy(() -> linking.accept(impostor, token, code)).isInstanceOf(IllegalStateException.class);
+
+        // Five wrong attempts close the code, even for the right one afterwards.
+        for (int attempt = 4; attempt >= 0; attempt--) {
+            assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token, wrong(code)))
+                    .isInstanceOf(AccountLinking.WrongCode.class).hasMessageContaining(attempt > 0 ? "Preostalo" : "Zatražite novi kod");
+        }
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token, code)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token, "12a456")).isInstanceOf(IllegalStateException.class);
+
+        // A new code replaces the old one and expires after ten minutes.
+        now = now.plusSeconds(60);
+        String second = sendCode(recipient(EMAIL, true), token);
+        now = now.plus(Duration.ofMinutes(10));
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), token, second)).isInstanceOf(IllegalStateException.class);
         assertThat(users("recipient")).isZero();
         assertThat(registry.get(staff("operator"), operator.getId(), invited.person().id()).account()).isNull();
+    }
+
+    @Test
+    void failedCodeDeliveryIsReported() {
+        var invited = invite(confirmIdentity(person("Marko", "Šarić")));
+        doThrow(new IllegalStateException("SMTP failure marko@example.test")).when(mail).send(anyString(), anyString(), anyString());
+        assertThatThrownBy(() -> linking.sendCode(recipient(EMAIL, true), links.token("account-link", invited.invitation().id())))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Slanje koda nije uspjelo. Pokušajte ponovo za nekoliko minuta.");
     }
 
     @Test
@@ -147,13 +188,13 @@ class AccountLinkingTests {
         UUID personId = invited.person().id();
         String expired = links.token("account-link", invited.invitation().id());
         now = START.plus(Duration.ofHours(48));
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), expired)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), expired, "123456")).isInstanceOf(IllegalStateException.class);
         assertThat(registry.get(staff("operator"), operator.getId(), personId).invitation().status()).isEqualTo("EXPIRED");
 
         // The expired invitation is closed and replaced; its link stays useless.
         var second = linking.invite(staff("operator"), operator.getId(), personId, new AccountLinking.Invite(invited.person().version(), EMAIL));
         assertThat(second.invitation().id()).isNotEqualTo(invited.invitation().id());
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), expired)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), expired, "123456")).isInstanceOf(IllegalStateException.class);
         String revoked = links.token("account-link", second.invitation().id());
         assertThatThrownBy(() -> linking.revokeInvitation(staff("foreign"), foreignOperator.getId(), personId, second.invitation().id(),
                 new AccountLinking.Change(second.invitation().version()))).isInstanceOf(EntityNotFoundException.class);
@@ -162,14 +203,14 @@ class AccountLinkingTests {
         var afterRevoke = linking.revokeInvitation(staff("operator"), operator.getId(), personId, second.invitation().id(),
                 new AccountLinking.Change(second.invitation().version()));
         assertThat(afterRevoke.invitation().status()).isEqualTo("REVOKED");
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), revoked)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), revoked, "123456")).isInstanceOf(IllegalStateException.class);
 
         // A change of identity data after the invitation needs a new check and a new invitation.
         var third = linking.invite(staff("operator"), operator.getId(), personId, new AccountLinking.Invite(afterRevoke.person().version(), EMAIL));
         String outdated = links.token("account-link", third.invitation().id());
         registry.update(staff("operator"), operator.getId(), personId, new PersonRegistry.Update(third.person().version(),
                 "Marko", "Šarić-Ilić", LocalDate.of(1990, 5, 17), "BA", null, null, "Promjena prezimena"));
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), outdated)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), outdated, "123456")).isInstanceOf(IllegalStateException.class);
         assertThat(users("recipient")).isZero();
     }
 
@@ -178,7 +219,7 @@ class AccountLinkingTests {
         var invited = invite(confirmIdentity(person("Marko", "Šarić")));
         operator.revoke(now);
         em.flush();
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), links.token("account-link", invited.invitation().id())))
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), links.token("account-link", invited.invitation().id()), "123456"))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(delivery.deliverNext()).isTrue();
         verifyNoInteractions(mail);
@@ -187,9 +228,11 @@ class AccountLinkingTests {
     @Test
     void oneAccountRepresentsOnePersonAndDeactivatedAccountIsNotRevived() {
         var first = invite(confirmIdentity(person("Marko", "Šarić")));
-        linking.accept(recipient(EMAIL, true), links.token("account-link", first.invitation().id()));
+        accept(recipient(EMAIL, true), links.token("account-link", first.invitation().id()));
         var second = invite(confirmIdentity(person("Marko", "Šarić-Ilić")));
-        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), links.token("account-link", second.invitation().id())))
+        String secondToken = links.token("account-link", second.invitation().id());
+        String secondCode = sendCode(recipient(EMAIL, true), secondToken);
+        assertThatThrownBy(() -> linking.accept(recipient(EMAIL, true), secondToken, secondCode))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(registry.get(staff("operator"), operator.getId(), second.person().id()).account()).isNull();
 
@@ -199,8 +242,10 @@ class AccountLinkingTests {
         em.flush();
         var third = linking.invite(staff("operator"), operator.getId(), confirmIdentity(person("Ana", "Marić")).person().id(),
                 new AccountLinking.Invite(1L, "ana@example.test"));
-        var deactivated = new PortalAccounts.Caller(ISSUER, "inactive", "2", now, "ana@example.test", true, "Ana");
-        assertThatThrownBy(() -> linking.accept(deactivated, links.token("account-link", third.invitation().id())))
+        var deactivated = new PortalAccounts.Caller(ISSUER, "inactive", "ana@example.test", true, "Ana");
+        String thirdToken = links.token("account-link", third.invitation().id());
+        String thirdCode = sendCode(deactivated, thirdToken);
+        assertThatThrownBy(() -> linking.accept(deactivated, thirdToken, thirdCode))
                 .isInstanceOf(AccessDeniedException.class);
         assertThat(inactive.isActive()).isFalse();
     }
@@ -209,7 +254,7 @@ class AccountLinkingTests {
     void administratorEndsWrongLinkAndPersonCanBeInvitedAgain() {
         var invited = invite(confirmIdentity(person("Marko", "Šarić")));
         UUID personId = invited.person().id();
-        linking.accept(recipient(EMAIL, true), links.token("account-link", invited.invitation().id()));
+        accept(recipient(EMAIL, true), links.token("account-link", invited.invitation().id()));
         var linked = registry.get(staff("admin"), admin.getId(), personId);
         assertThatThrownBy(() -> linking.unlink(staff("operator"), operator.getId(), personId,
                 new AccountLinking.Unlink(linked.account().version(), "Pogrešan nalog"))).isInstanceOf(AccessDeniedException.class);
@@ -229,8 +274,8 @@ class AccountLinkingTests {
 
         now = now.plusSeconds(60);
         var again = linking.invite(staff("operator"), operator.getId(), personId, new AccountLinking.Invite(ended.person().version(), "novi@example.test"));
-        var other = new PortalAccounts.Caller(ISSUER, "other", "2", now, "novi@example.test", true, "Marko Š.");
-        linking.accept(other, links.token("account-link", again.invitation().id()));
+        var other = new PortalAccounts.Caller(ISSUER, "other", "novi@example.test", true, "Marko Š.");
+        accept(other, links.token("account-link", again.invitation().id()));
         assertThat(registry.get(staff("admin"), admin.getId(), personId).account().linkedAt()).isEqualTo(now);
     }
 
@@ -262,25 +307,36 @@ class AccountLinkingTests {
     }
 
     @Test
-    void httpKeepsTheLinkInTheBodyAndRequiresCsrfAndFreshLogin() throws Exception {
+    void httpKeepsTheLinkInTheBodyAndRequiresCsrfAndTheEmailCode() throws Exception {
         var invited = invite(confirmIdentity(person("Marko", "Šarić")));
-        String body = "{\"token\":\"" + links.token("account-link", invited.invitation().id()) + "\"}";
-        mvc.perform(post("/api/v1/account-invitations/accept").with(login("recipient", EMAIL, now)).contentType("application/json").content(body))
+        String token = links.token("account-link", invited.invitation().id());
+        String body = "{\"token\":\"" + token + "\"}";
+        mvc.perform(post("/api/v1/account-invitations/code").with(login("recipient", EMAIL, now)).contentType("application/json").content(body))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/account-invitations/accept").with(csrf()).with(login("recipient", EMAIL, now.minusSeconds(301)))
-                        .contentType("application/json").content(body))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.reauthenticate").value(true));
         mvc.perform(post("/api/v1/account-invitations/preview").with(csrf()).with(login("recipient", "drugi@example.test", now))
                         .contentType("application/json").content(body))
                 .andExpect(status().isNotFound());
-        mvc.perform(post("/api/v1/account-invitations/preview").with(csrf()).with(login("recipient", EMAIL, now))
+        // A login made long ago is enough: the code is the fresh proof.
+        mvc.perform(post("/api/v1/account-invitations/preview").with(csrf()).with(login("recipient", EMAIL, now.minusSeconds(3600)))
                         .contentType("application/json").content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lastName").value("Šarić")).andExpect(header().string("Cache-Control", "no-store"));
-        mvc.perform(post("/api/v1/account-invitations/accept").with(csrf()).with(login("recipient", EMAIL, now))
+        mvc.perform(post("/api/v1/account-invitations/code").with(csrf()).with(login("recipient", EMAIL, now.minusSeconds(3600)))
                         .contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.expiresAt").exists()).andExpect(header().string("Cache-Control", "no-store"));
+        var text = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(eq(EMAIL), anyString(), text.capture());
+        String code = codeIn(text.getValue());
+        String withCode = "{\"token\":\"" + token + "\",\"code\":\"" + code + "\"}";
+        mvc.perform(post("/api/v1/account-invitations/accept").with(login("recipient", EMAIL, now)).contentType("application/json").content(withCode))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/account-invitations/accept").with(csrf()).with(login("recipient", EMAIL, now))
+                        .contentType("application/json").content("{\"token\":\"" + token + "\",\"code\":\"" + wrong(code) + "\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value("Kod nije ispravan. Preostalo pokušaja: 4."));
+        mvc.perform(post("/api/v1/account-invitations/accept").with(csrf()).with(login("recipient", EMAIL, now))
+                        .contentType("application/json").content(withCode))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.organization").value("Udruženje Vrbas"));
         mvc.perform(post("/api/v1/account-invitations/accept").with(csrf()).with(login("recipient", EMAIL, now))
-                        .contentType("application/json").content(body))
+                        .contentType("application/json").content(withCode))
                 .andExpect(status().isConflict());
         mvc.perform(post("/api/v1/people/" + invited.person().id() + "/account/unlink").header("X-Access-Context", operator.getId()).with(csrf())
                         .with(login("operator", "operator@example.test", now)).contentType("application/json").content("{\"version\":0,\"reason\":\"Test\"}"))
@@ -288,7 +344,7 @@ class AccountLinkingTests {
     }
 
     private org.springframework.test.web.servlet.request.RequestPostProcessor login(String subject, String email, Instant authenticatedAt) {
-        return oidcLogin().idToken(token -> token.subject(subject).claim("iss", ISSUER).claim("acr", "2")
+        return oidcLogin().idToken(token -> token.subject(subject).claim("iss", ISSUER)
                 .claim("auth_time", authenticatedAt.getEpochSecond()).claim("email", email).claim("email_verified", true));
     }
     private PersonRegistry.Details person(String firstName, String lastName) {
@@ -305,10 +361,27 @@ class AccountLinkingTests {
     private long users(String subject) {
         return em.createQuery("select count(u) from ApplicationUser u where u.subject = :subject", Long.class).setParameter("subject", subject).getSingleResult();
     }
-    private OperationalAccess.Caller staff(String subject) { return new OperationalAccess.Caller(ISSUER, subject, "2", now); }
+    private OperationalAccess.Caller staff(String subject) { return new OperationalAccess.Caller(ISSUER, subject); }
     private PortalAccounts.Caller recipient(String email, boolean verified) {
-        return new PortalAccounts.Caller(ISSUER, "recipient", "2", now, email, verified, "Marko Šarić");
+        return new PortalAccounts.Caller(ISSUER, "recipient", email, verified, "Marko Šarić");
     }
+    /** Asks for a code and reads it from the message that would be sent. */
+    private String sendCode(PortalAccounts.Caller caller, String token) {
+        clearInvocations(mail);
+        linking.sendCode(caller, token);
+        var text = ArgumentCaptor.forClass(String.class);
+        verify(mail).send(anyString(), eq("Kod za povezivanje naloga"), text.capture());
+        return codeIn(text.getValue());
+    }
+    private AccountLinking.Linked accept(PortalAccounts.Caller caller, String token) {
+        return linking.accept(caller, token, sendCode(caller, token));
+    }
+    private static String codeIn(String text) {
+        var match = java.util.regex.Pattern.compile("\\b([0-9]{6})\\b").matcher(text);
+        assertThat(match.find()).as("The message contains a six-digit code").isTrue();
+        return match.group(1);
+    }
+    private static String wrong(String code) { return code.equals("000000") ? "000001" : "000000"; }
     private Organization organization(String name) {
         var organization = new Organization(name, OrganizationType.ASSOCIATION, null, null);
         em.persist(organization);

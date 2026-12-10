@@ -11,20 +11,18 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
  */
 public interface PortalAccounts {
     /** Claims of the verified OIDC ID token; userinfo and request data are never used for identity. */
-    record Caller(String issuer, String subject, String acr, Instant authenticatedAt,
-                  String email, boolean emailVerified, String displayName) {
+    record Caller(String issuer, String subject, String email, boolean emailVerified, String displayName) {
         public static Caller from(OidcUser user) {
             if (user == null || user.getIdToken() == null) throw new AccessDeniedException("Prijava je potrebna.");
             var token = user.getIdToken();
             return new Caller(token.getIssuer() == null ? null : token.getIssuer().toString(), token.getSubject(),
-                    token.getClaimAsString("acr"), token.getAuthenticatedAt(), token.getEmail(),
-                    Boolean.TRUE.equals(token.getEmailVerified()), token.getFullName());
+                    token.getEmail(), Boolean.TRUE.equals(token.getEmailVerified()), token.getFullName());
         }
     }
 
     /**
-     * Requires a login with the second factor repeated within the last five minutes and a verified
-     * e-mail address, and binds the current transaction to this identity for row-level security.
+     * Requires a verified e-mail address and binds the current transaction to this identity for
+     * row-level security. The calling use case adds its own proof, such as a code sent to that address.
      *
      * @return the verified address in normalized form
      */
