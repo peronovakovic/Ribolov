@@ -1,6 +1,6 @@
 # Evidencija osoba i povezivanje naloga
 
-Implementirano 4.12.2026. Ovo je dio cjeline „Osobe i članstvo”: evidencija osoba koju vode službenici udruženja i povezivanje osobe s njenim korisničkim nalogom. Samostalna registracija i članstvo nisu obuhvaćeni; vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 4.12.2026. Ovo je dio cjeline „Osobe i članstvo”: evidencija osoba koju vode službenici udruženja i povezivanje osobe s njenim korisničkim nalogom. Članstvo je opisano u [zasebnom dokumentu](Clanstvo.md). Samostalna registracija nije obuhvaćena; vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Evidencija osoba
 
@@ -18,7 +18,7 @@ Pravila unosa:
 
 ## Veza osobe i udruženja
 
-Po specifikaciji operater pretražuje osobe „vezane za svoje udruženje”. Dok članstvo ne postoji, tu vezu čini zapis da je udruženje evidentiralo osobu. Članstvo će kasnije dodati svoju vezu.
+Po specifikaciji operater pretražuje osobe „vezane za svoje udruženje”. Tu vezu čini zapis da je udruženje evidentiralo osobu. [Članstvo](Clanstvo.md) se unosi samo za osobu s takvim zapisom i ne zamjenjuje ga: osoba ostaje u evidenciji udruženja i kada nema nijedno članstvo.
 
 Posljedica je da drugo udruženje ne može saznati da osoba postoji. Ako dva udruženja evidentiraju istu osobu, nastaju dva zapisa. Kandidati za duplikat se zato traže samo unutar udruženja. Povezivanje preko jednokratnog postupka (OSO-06) i kontrolisano spajanje (OSO-08) tek slijede.
 
@@ -44,7 +44,7 @@ Neuspjelo slanje poruke se ponavlja najviše pet puta s rastućim razmakom. Ako 
 
 ## Pristup operativnim evidencijama
 
-Ovo je prvi modul u kojem radi operater, pa su uvedena dva pravila koja će koristiti i članstvo, dozvole i uplate.
+Ovo je prvi modul u kojem radi operater, pa su uvedena dva pravila koja koristi i članstvo, a koristit će ih dozvole i uplate.
 
 - Modul `access` izlaže `OperationalAccess`. On pri svakom zahtjevu traži vlastitu aktivnu dodjelu administratora ili operatera udruženja i sesiju s drugim faktorom (`acr=2`).
 - Za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. To pravilo ostaje za administraciju organizacija, uloga, područja i ovlaštenja te za prihvatanje poziva.
@@ -71,7 +71,7 @@ erDiagram
     ROLE_ASSIGNMENT ||--o{ PERSON_EVENT : autor
 ```
 
-Osoba, veza s udruženjem, provjere identiteta, pozivi i veza s nalogom pripadaju modulu `people`, koji ima i vlastite HTTP rute i audit. Izlaže `people :: model` za buduće veze članstva i dozvola. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api`; `access` ne zavisi od `people`.
+Osoba, veza s udruženjem, provjere identiteta, pozivi i veza s nalogom pripadaju modulu `people`, koji ima i vlastite HTTP rute i audit. Izlaže `people :: model` za veze članstva i budućih dozvola. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api`; `access` ne zavisi od `people`.
 
 Da bi autor zapisa bio stvarna JPA veza, nalog i dodjela uloge premješteni su u izloženi paket `access :: model`. Autor je dodjela uloge, pa audit nosi korisnika i aktivnu ulogu. Nema kolone `code` ni skalarnih referenci u entitetima.
 
@@ -127,7 +127,7 @@ Veza iz poruke koristi dio adrese `#account=...`, koji se ne šalje serveru kao 
 - Fotografija osobe (OSO-01, OSO-04), jer privatna pohrana dokumenata još ne postoji.
 - Povezivanje osobe s drugim udruženjem (OSO-06), spajanje duplikata (OSO-08) i uvoz postojećih evidencija.
 - Privremeni pristup podrške ličnim podacima (IAM-04).
-- Članstvo i članarina.
+- Članarina. Članstvo je naknadno implementirano; vidi [Članstvo](Clanstvo.md).
 
 ## Provjera
 

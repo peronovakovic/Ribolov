@@ -2,7 +2,7 @@
 
 Informacioni sistem za upravljanje sportskim ribolovom Republike Srpske.
 
-Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz MFA provjeru, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate, a osobu jednokratnim pozivom pozivaju da poveže vlastiti korisnički nalog. Članstvo, izdavanje dozvola i terenske kontrole tek slijede.
+Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz MFA provjeru, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate, a osobu jednokratnim pozivom pozivaju da poveže vlastiti korisnički nalog. Administrator udruženja uređuje kategorije članstva i cjenovnik, a administrator i operateri vode članstva: zahtjev, odobravanje ili odbijanje, suspenziju i prekid, bez preklapanja perioda u istom udruženju. Evidencija članarine, izdavanje dozvola i terenske kontrole tek slijede.
 
 ## Struktura
 
@@ -71,6 +71,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [Pozivi, e-pošta i provjera prijave](docs/Pozivi_i_prijava.md)
 - [Područja, nadležnost i teritorijalna ovlaštenja ribočuvara](docs/Teritorijalna_ovlastenja.md)
 - [Evidencija osoba i povezivanje naloga](docs/Osobe.md)
+- [Članstvo, kategorije i cjenovnik](docs/Clanstvo.md)
 - [OpenAPI ugovor](docs/api/openapi.yaml)
 
-Slijedi članstvo. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima i evidenciji osoba.
+Slijede evidencija članarine i katalog dozvola. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima, evidenciji osoba i članstvu.

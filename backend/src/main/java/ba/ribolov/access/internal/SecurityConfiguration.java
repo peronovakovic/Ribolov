@@ -89,6 +89,7 @@ class SecurityConfiguration {
                         .requestMatchers("/api/v1/admin/**").authenticated()
                         // Each module authorizes the selected role and association on every request.
                         .requestMatchers("/api/v1/people/**").authenticated()
+                        .requestMatchers("/api/v1/memberships/**", "/api/v1/membership-categories/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/accept").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()
                         .anyRequest().denyAll())

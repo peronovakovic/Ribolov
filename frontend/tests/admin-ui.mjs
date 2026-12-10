@@ -23,6 +23,9 @@ const personDetails = person => ({ person: personView(person), registeredAt: dat
 const accountInvitationId = uuid(60), accountLink = accountInvitationId + '.' + 'B'.repeat(43)
 const personEvent = (action, extra = {}) => personEvents.unshift({ id: uuid(80 + personEvents.length), occurredAt: date, action, actor: 'Test operater', actorRole: 'OPERATOR',
   reason: null, previousFirstName: null, previousLastName: null, previousBirthDate: null, ...extra })
+let categories = [], memberships = []
+const membershipView = ({ note, history, ...item }) => item
+const membershipDetails = item => ({ membership: membershipView(item), note: item.note, requestedAt: date, requestedBy: 'Test administrator', history: item.history })
 const calls = [], errors = []
 let responseMode = 'ok', created = [], invitations = [], assignments = [{ id: uuid(6), version: 0, user: { id: userId, displayName: 'Novi operater' }, organization: { id: orgId, name: org.name }, role: 'OPERATOR', validFrom: date, validUntil: null, revokedAt: null }], browser
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--configLoader', 'native', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -127,6 +130,71 @@ try {
       const { version, reason, ...data } = body
       Object.assign(person, data, { version: person.version + 1, identityStatus: identityChanged ? 'UNVERIFIED' : person.identityStatus })
       return respond(personDetails(person))
+    }
+    if (path === '/api/v1/membership-categories' || path.startsWith('/api/v1/membership-categories/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/membership-categories'.length)
+      assert.ok([association, operator].includes(staff), 'The price list is read by association staff only')
+      if (req.method() === 'GET') return respond(categories)
+      assert.equal(staff, association, 'Only the administrator keeps categories and the price list')
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON()
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'membership-categories' + rest, context: staff, body })
+      if (rest === '') {
+        const item = { id: uuid(100 + categories.length), version: 0, name: body.name, retiredAt: null, fees: [] }
+        categories.push(item)
+        return respond(item, 201)
+      }
+      const category = categories.find(item => rest.startsWith('/' + item.id))
+      if (rest.endsWith('/retire')) {
+        assert.equal(body.version, category.version)
+        category.version++; category.retiredAt = date
+        return respond(category)
+      }
+      assert.match(body.amount, /^\d{1,8}(\.\d{1,2})?$/, 'An amount is sent with a decimal point')
+      if (rest.endsWith('/fees')) {
+        assert.match(body.validFrom, /^\d{4}-\d{2}-\d{2}$/, 'A price starts on a calendar date')
+        category.fees.push({ id: uuid(110 + category.fees.length), version: 0, validFrom: body.validFrom, validUntil: null, amount: Number(body.amount).toFixed(2),
+          used: false, createdBy: 'Test administrator', createdAt: date })
+        return respond(category, 201)
+      }
+      const fee = category.fees.find(item => rest.endsWith('/fees/' + item.id))
+      assert.equal(body.version, fee.version)
+      assert.ok(body.reason, 'A corrected amount states its reason')
+      assert.equal(fee.used, false, 'A price that a request refers to is final')
+      fee.version++; fee.amount = Number(body.amount).toFixed(2)
+      return respond(category)
+    }
+    if (path === '/api/v1/memberships' || path.startsWith('/api/v1/memberships/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/memberships'.length)
+      assert.ok([association, operator].includes(staff), 'Memberships are kept by association staff only')
+      if (req.method() === 'GET') {
+        const status = url.searchParams.get('status')
+        if (rest === '') return respond({ items: memberships.filter(item => !status || item.status === status).map(membershipView), page: 0, hasNext: false })
+        return respond(membershipDetails(memberships.find(item => '/' + item.id === rest)))
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON()
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'memberships' + rest, context: staff, body })
+      const author = staff === association ? { actor: 'Test administrator', actorRole: 'ASSOCIATION_ADMIN' } : { actor: 'Test operater', actorRole: 'OPERATOR' }
+      if (rest === '') {
+        const person = people.find(item => item.id === body.personId), category = categories.find(item => item.id === body.categoryId)
+        const fee = category.fees.findLast(item => item.validFrom <= body.startDate)
+        assert.ok(body.endDate > body.startDate)
+        fee.used = true
+        const item = { id: uuid(120 + memberships.length), version: 0, person: { id: person.id, firstName: person.firstName, lastName: person.lastName, birthDate: person.birthDate },
+          category: { id: category.id, name: category.name }, startDate: body.startDate, endDate: body.endDate, status: 'REQUESTED', validity: 'CURRENT', fee: fee.amount,
+          note: body.note, history: [{ id: uuid(140), occurredAt: date, previousStatus: null, newStatus: 'REQUESTED', ...author, reason: null }] }
+        memberships.push(item)
+        return respond(membershipDetails(item), 201)
+      }
+      const item = memberships.find(candidate => rest === '/' + candidate.id + '/status')
+      assert.equal(body.version, item.version, 'Writes carry the version that was shown')
+      if (item.status !== 'REQUESTED') assert.equal(staff, association, 'Only the administrator changes an approved membership')
+      item.history.push({ id: uuid(140 + item.history.length), occurredAt: date, previousStatus: item.status, newStatus: body.status, ...author, reason: body.reason })
+      item.status = body.status; item.version++
+      return respond(membershipDetails(item))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -350,6 +418,97 @@ try {
   await page.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
   await checkText(page, 'Korisnički nalog: poziv na čekanju')
 
+  // The administrator keeps categories and the price list; a request keeps the price of its first day.
+  await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
+  await checkText(page, 'Udruženje još nema evidentiranih članstava.')
+  await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
+  await checkText(page, 'Udruženje još nema kategorija članstva.')
+  await page.getByRole('button', { name: 'Nova kategorija', exact: true }).click()
+  await page.getByLabel('Naziv kategorije').fill('Redovni')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, 'Bez cijene; zahtjevi još nisu mogući.')
+  await page.getByRole('button', { name: 'Nova cijena', exact: true }).click()
+  await page.getByLabel('Važi za periode koji počinju od').fill('2026-01-01')
+  await page.getByLabel('Iznos (KM)').fill('120,5')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, '120,50 KM')
+  assert.equal(calls.at(-1).body.amount, '120.5', 'A decimal comma is sent as a point')
+  assert.equal(calls.at(-1).body.validFrom, '2026-01-01', 'A price starts on a calendar date')
+  await page.getByRole('button', { name: 'Ispravi iznos', exact: true }).click()
+  await page.getByLabel('Iznos (KM)').fill('120')
+  await page.getByLabel('Razlog ispravke').fill('Pogrešan unos')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, '120,00 KM')
+  assert.equal(calls.at(-1).method, 'PUT')
+  await page.getByRole('button', { name: 'Nazad na članstva', exact: true }).click()
+  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+  await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
+  await page.locator('.editor').getByLabel('Kategorija').selectOption(categories[0].id)
+  await page.getByLabel('Prvi dan').fill('2026-01-01')
+  await page.getByLabel('Posljednji dan').fill('2026-12-31')
+  await checkText(page, 'Cijena po cjenovniku: 120,00 KM')
+  await page.getByRole('button', { name: 'Sačuvaj zahtjev', exact: true }).click()
+  await checkText(page, 'Stanje: Zahtjev')
+  assert.equal(calls.at(-1).body.personId, people[0].id)
+  assert.equal(calls.at(-1).body.startDate, '2026-01-01')
+  assert.equal(calls.at(-1).body.endDate, '2027-01-01', 'The period is sent with the first day that is not covered')
+  await page.getByRole('cell', { name: '01.01.2026. – 31.12.2026.', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Odobri', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi odobrenje', exact: true }).click()
+  await checkText(page, 'Stanje: Odobreno')
+  assert.equal(calls.at(-1).body.status, 'APPROVED')
+  assert.equal(calls.at(-1).body.reason, null, 'An approval needs no reason')
+  await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
+  await checkText(page, '120,00 KM')
+  assert.equal(await page.getByRole('button', { name: 'Ispravi iznos', exact: true }).count(), 0, 'A price that a request refers to is final')
+  await page.getByRole('button', { name: 'Nazad na članstva', exact: true }).click()
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Suspenduj', exact: true }).click()
+  await page.getByLabel('Razlog promjene').fill('Odluka uprave')
+  await page.getByRole('button', { name: 'Potvrdi suspenziju', exact: true }).click()
+  await checkText(page, 'Stanje: Suspendovano')
+  assert.equal(calls.at(-1).body.version, 1, 'Writes carry the version that was shown')
+  await page.getByText(/Odobreno → Suspendovano · Test administrator \(Administrator udruženja\) · Razlog: Odluka uprave/).waitFor()
+  await mkdir('../.cache', { recursive: true })
+  await page.screenshot({ path: '../.cache/membership-admin.png', fullPage: true })
+  // An operator enters and decides on requests, reads the price list and does not change an approved membership.
+  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
+  await page.getByLabel('Stanje članstva').selectOption('REQUESTED')
+  await page.getByRole('button', { name: 'Pretraži', exact: true }).click()
+  await checkText(page, 'Nema članstava koja odgovaraju pretrazi.')
+  await page.getByLabel('Stanje članstva').selectOption('')
+  await page.getByRole('button', { name: 'Pretraži', exact: true }).click()
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'Odobreno članstvo mijenja administrator udruženja.')
+  assert.equal(await page.getByRole('button', { name: 'Ukini suspenziju', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Prekini članstvo', exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
+  await checkText(page, '120,00 KM')
+  assert.equal(await page.getByRole('button', { name: 'Nova kategorija', exact: true }).count(), 0, 'Operators only read the price list')
+  assert.equal(await page.getByRole('button', { name: 'Nova cijena', exact: true }).count(), 0)
+  await page.screenshot({ path: '../.cache/membership-catalog.png', fullPage: true })
+  await page.getByRole('button', { name: 'Nazad na članstva', exact: true }).click()
+  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+  await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
+  await page.locator('.editor').getByLabel('Kategorija').selectOption(categories[0].id)
+  await page.getByLabel('Prvi dan').fill('2027-01-01')
+  await page.getByLabel('Posljednji dan').fill('2027-12-31')
+  await page.getByRole('button', { name: 'Sačuvaj zahtjev', exact: true }).click()
+  await checkText(page, 'Stanje: Zahtjev')
+  await page.getByRole('button', { name: 'Odbij', exact: true }).click()
+  await page.getByLabel('Razlog promjene').fill('Nepotpuna dokumentacija')
+  await page.getByRole('button', { name: 'Potvrdi odbijanje', exact: true }).click()
+  await checkText(page, 'Stanje: Odbijeno')
+  assert.equal(calls.at(-1).context, operator)
+  assert.equal(calls.at(-1).body.reason, 'Nepotpuna dokumentacija')
+  assert.equal(await page.getByRole('button', { name: 'Odobri', exact: true }).count(), 0, 'A closed request offers no further change')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/membership-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Membership page fits a mobile viewport')
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
@@ -416,7 +575,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation, membership categories with a price list, membership requests and status changes by role, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

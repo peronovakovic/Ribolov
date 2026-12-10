@@ -8,20 +8,24 @@ import AreaAdmin from './AreaAdmin.vue'
 import InvitationAdmin from './InvitationAdmin.vue'
 import TerritoryAdmin from './TerritoryAdmin.vue'
 import OrganizationLookup from './OrganizationLookup.vue'
+import MembershipAdmin from './MembershipAdmin.vue'
 import PeopleAdmin from './PeopleAdmin.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories' | 'people'
+type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories' | 'people' | 'membership'
 // These tabs are separate components with their own loading and forms.
-const componentTabs: Tab[] = ['invitations', 'areas', 'territories', 'people']
+const componentTabs: Tab[] = ['invitations', 'areas', 'territories', 'people', 'membership']
+// Everyday records of an association, kept by its staff and closed to the system level.
+const staffTabs: Tab[] = ['people', 'membership']
 type Form = '' | 'organization' | 'parent' | 'user' | 'revoke' | 'history'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
 const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
-  { id: 'areas', name: 'Područja' }, { id: 'territories', name: 'Ovlaštenja ribočuvara' }, { id: 'people', name: 'Osobe' }, { id: 'events', name: 'Historija promjena' }]
-// People are kept by association staff only; an operator has no administrative records.
-const tabs = computed(() => props.context.role === 'OPERATOR' ? allTabs.filter(item => item.id === 'people')
-  : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => item.id !== 'people') : allTabs)
+  { id: 'areas', name: 'Područja' }, { id: 'territories', name: 'Ovlaštenja ribočuvara' }, { id: 'people', name: 'Osobe' }, { id: 'membership', name: 'Članstvo' },
+  { id: 'events', name: 'Historija promjena' }]
+// People and memberships are kept by association staff only; an operator has no administrative records.
+const tabs = computed(() => props.context.role === 'OPERATOR' ? allTabs.filter(item => staffTabs.includes(item.id))
+  : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => !staffTabs.includes(item.id)) : allTabs)
 const tab = ref<Tab>(props.context.role === 'OPERATOR' ? 'people' : 'organizations')
 const organizations = ref<Organization[]>([])
 const users = ref<User[]>([])
@@ -150,6 +154,7 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
     <AreaAdmin v-else-if="tab === 'areas'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <TerritoryAdmin v-else-if="tab === 'territories'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <PeopleAdmin v-else-if="tab === 'people'" :context="context" @busy="saving = $event; emit('busy', $event)" />
+    <MembershipAdmin v-else-if="tab === 'membership'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <template v-else>
     <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name ?? 'Sistemski nivo' }}</p>
     <div v-if="error" class="admin-notice error" role="alert">

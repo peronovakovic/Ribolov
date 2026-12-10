@@ -1,0 +1,139 @@
+# Članstvo, kategorije i cjenovnik
+
+Implementirano 5.12.2026. Ovo je drugi dio cjeline „Osobe i članstvo”: kategorije članstva s cjenovnikom i članstvo osobe koju udruženje vodi u [evidenciji osoba](Osobe.md). Obaveza i uplata članarine, članski broj i članska kartica nisu obuhvaćeni; vidi [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+
+## Kategorije i cjenovnik
+
+1. Administrator udruženja unosi kategorije članstva svog udruženja. Naziv je jedinstven među kategorijama koje nisu povučene, bez obzira na velika i mala slova, i poslije unosa se ne mijenja.
+2. Cjenovnik kategorije čine cijene s početkom važenja. Cijena se primjenjuje na članstva čiji period počinje tog dana ili kasnije, sve do početka sljedeće cijene. Iznos je u konvertibilnim markama, veći od nule, s najviše dvije decimale.
+3. Promjena cijene je nova cijena s kasnijim početkom. Ranije uneseni zahtjevi zadržavaju cijenu pod kojom su uneseni (CLA-03, KP-12).
+4. Pogrešno unesen iznos može se ispraviti, uz razlog, samo dok se nijedno članstvo ne poziva na tu cijenu. Poslije prvog zahtjeva iznos je konačan.
+5. Povučena kategorija ne prima nove zahtjeve ni nove cijene. Postojeća članstva ostaju kakva jesu. Povlačenje je konačno, a isti naziv može se upotrijebiti za novu kategoriju.
+6. Operater čita kategorije i cjenovnik, ali ih ne mijenja.
+
+## Članstvo
+
+1. Administrator ili operater unosi zahtjev za osobu iz evidencije svog udruženja: kategoriju, period i po želji napomenu (CLA-01).
+2. Period je `[početak, kraj)`: kraj je prvi dan koji period više ne obuhvata. Web prikazuje i traži prvi i posljednji dan, a API prima kraj kao naredni dan.
+3. Zahtjev trajno nosi vezu na cijenu koja važi na prvi dan perioda. Ako kategorija tog dana nema cijenu, zahtjev se odbija.
+4. Nova sezona je novo članstvo. Ranije članstvo se ne prepisuje (CLA-03).
+
+Stanja i dozvoljene promjene:
+
+| Stanje | Naredno stanje | Ko mijenja | Razlog |
+| --- | --- | --- | --- |
+| Zahtjev | Odobreno | Administrator ili operater | Nije potreban |
+| Zahtjev | Odbijeno | Administrator ili operater | Obavezan |
+| Zahtjev | Otkazano | Administrator ili operater | Nije potreban |
+| Odobreno | Suspendovano ili Prekinuto | Administrator | Obavezan |
+| Suspendovano | Odobreno ili Prekinuto | Administrator | Obavezan |
+| Odbijeno, Otkazano, Prekinuto | Nema; unosi se novi zahtjev | — | — |
+
+Odobrena i suspendovana članstva iste osobe u istom udruženju ne mogu dijeliti nijedan dan. Na to se upozorava već pri unosu zahtjeva, a provjerava se pri odobravanju. Od dva istovremena odobravanja zahtjeva koji se preklapaju uspijeva jedno (KP-06). Članstva iste osobe u različitim udruženjima mogu se preklapati (ODL-02).
+
+Da li period tek predstoji, traje ili je istekao izvodi se iz datuma po vremenu Europe/Sarajevo. To nije stanje koje se ručno mijenja i isteklo članstvo se ne zatvara posebnom radnjom.
+
+Svaka promjena stanja čuva prethodno i novo stanje, vrijeme, razlog i dodjelu uloge službenika. Tu historiju vide i administrator i operater, jer je dio samog članstva.
+
+<a id="odluke"></a>
+
+## Odluke i pojednostavljenja
+
+Dvije odluke su donesene bez posebne potvrde i lako se mijenjaju prije nastavka:
+
+- **Članarina se ne evidentira.** Odobravanje ne kreira obavezu članarine, pa odobreno članstvo ne govori da je članarina plaćena. Zato se još ne može utvrditi „aktivno članstvo” iz poglavlja 2 specifikacije. Obaveza, uplata i oslobađanje (CLA-02) dolaze s naplatom. Web to navodi uz svako članstvo.
+- **Nema članskog broja.** Projektno pravilo ne dopušta poslovnu šifru bez izričitog zahtjeva, a specifikacija članski broj traži tek na kartici (CLA-04). Verzija cjenovnika također nema svoj broj: članstvo se na cijenu veže JPA relacijom.
+
+Pojednostavljenja u odnosu na specifikaciju:
+
+- Suspenzija, ukidanje suspenzije i prekid važe od trenutka upisa. Suspenzija s kasnijim efektivnim trenutkom nije podržana; uslov iz CLA-01 da trenutak ne bude prije unosa time je ispunjen.
+- Zahtjev unosi i otkazuje službenik. Ribolovac još ne podnosi niti otkazuje zahtjev iz portala.
+- Članstvo se unosi samo za osobu koju je evidentiralo isto udruženje. Osoba koju vodi drugo udruženje prvo se evidentira i ovdje, što daje dva zapisa osobe dok ne postoji povezivanje iz OSO-06.
+- Kategorija se ne preimenuje i nema posebne oznake kategorije oslobođene plaćanja.
+- Historija kategorija i cjenovnika se čuva, ali još nema svoj ekran. Cjenovnik sam prikazuje ko je i kada unio svaku cijenu.
+
+## Model i granice modula
+
+```mermaid
+erDiagram
+    ORGANIZATION ||--o{ MEMBERSHIP_CATEGORY : udruzenje
+    MEMBERSHIP_CATEGORY ||--o{ MEMBERSHIP_FEE : cjenovnik
+    ROLE_ASSIGNMENT ||--o{ MEMBERSHIP_FEE : unio
+    PERSON ||--o{ MEMBERSHIP : osoba
+    ORGANIZATION ||--o{ MEMBERSHIP : udruzenje
+    MEMBERSHIP_CATEGORY ||--o{ MEMBERSHIP : kategorija
+    MEMBERSHIP_FEE ||--o{ MEMBERSHIP : cijena
+    ROLE_ASSIGNMENT ||--o{ MEMBERSHIP : unio
+    MEMBERSHIP ||--o{ MEMBERSHIP_EVENT : clanstvo
+    MEMBERSHIP_CATEGORY ||--o{ MEMBERSHIP_EVENT : kategorija
+    ROLE_ASSIGNMENT ||--o{ MEMBERSHIP_EVENT : autor
+```
+
+Sve pripada modulu `membership`, koji ima vlastite HTTP rute i historiju promjena. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `people :: model`. Izlaže `membership :: model` za buduće veze naplate i dozvola; to drugim modulima ne daje pravo upisa.
+
+Veze su JPA relacije sa stranim ključevima. Nema kolone `code` ni skalarnih referenci u entitetima. Stanje članstva je enum. Autor zahtjeva, cijene i svake promjene je dodjela uloge, pa historija nosi i korisnika i ulogu u kojoj je radio.
+
+Promjena i njen zapis u historiji nastaju u istoj transakciji. Odobravanje prije čitanja zaključava sva članstva te osobe u udruženju, uvijek istim redoslijedom, pa se dva odobravanja odlučuju jedno za drugim.
+
+## Baza i RLS
+
+Migracija V008 dodaje `membership.membership_category`, `membership.membership_fee`, `membership.membership` i `membership.membership_event`.
+
+- Službenik čita kategorije, cijene, članstva i historiju samo svog udruženja. Bez provjerenog identiteta, drugog faktora i operativnog konteksta nije vidljiv nijedan red. Administrator sistema, ribočuvar i administrativni kontekst ne vide ništa.
+- Kategorije i cijene upisuje i mijenja samo administrator udruženja. Runtime račun može promijeniti samo povlačenje kategorije, iznos cijene i stanje članstva.
+- Okidač odbija promjenu iznosa cijene na koju se poziva neko članstvo, čak i administratoru. Upis članstva zaključava red cijene, pa se ispravka i novi zahtjev ne mogu mimoići.
+- Okidač pri upisu članstva provjerava da kategorija, cijena, autor i evidencija osobe pripadaju istom udruženju i da je cijena upravo ona koja važi na prvi dan perioda. Runtime račun upisuje samo zahtjev, u svoje ime.
+- Okidač dopušta samo prelaze iz tabele stanja, a odobreno ili suspendovano članstvo mijenja samo administrator udruženja.
+- Ograničenje isključenja nad osobom, udruženjem i periodom sprečava preklapanje odobrenih i suspendovanih članstava i kada bi aplikacijska provjera bila zaobiđena.
+- Runtime račun ne može brisati ove zapise niti mijenjati historiju.
+
+Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a. Poređenje naziva kategorija radi se u aplikaciji, jer `lower()` u bazi ne ujednačava slova s dijakriticima u svakoj kolaciji; jedinstveni indeks u bazi je dodatna zaštita.
+
+## API i web
+
+`/api/v1/membership-categories` sadrži:
+
+- `GET /` za kategorije s cjenovnikom i `POST /` za novu kategoriju;
+- `POST /{id}/retire`;
+- `POST /{id}/fees` za novu cijenu i `PUT /{id}/fees/{feeId}` za ispravku iznosa.
+
+`/api/v1/memberships` sadrži:
+
+- `GET /` za pretragu po imenu i prezimenu, stanju i osobi i `POST /` za zahtjev;
+- `GET /{id}` s historijom;
+- `POST /{id}/status` za promjenu stanja.
+
+Iznosi se razmjenjuju kao tekst s decimalnom tačkom, na primjer `120.50`, a datumi kao kalendarski datumi. Nedozvoljen prelaz, preklapanje, povučena kategorija i zastarjela verzija daju 409. Tuđe članstvo, kategorija ili osoba daju 404, isto kao nepostojeći zapis. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
+
+Web ima karticu „Članstvo” za administratora i operatera udruženja. Lista se pretražuje po imenu i stanju. Uz članstvo se vide period, cijena po cjenovniku, historija i radnje dostupne izabranoj ulozi. Pregled „Kategorije i cjenovnik” administrator uređuje, a operater samo čita. Novi zahtjev pamti period i kategoriju prethodnog, jer se članovi obično unose jedan za drugim. Iznos se može upisati s decimalnim zarezom.
+
+<a id="sta-nije-obuhvaceno"></a>
+
+## Šta nije obuhvaćeno
+
+- Obaveza članarine, uplata i oslobađanje od plaćanja (CLA-02), a time ni „aktivno članstvo”.
+- Članski broj i članska kartica (CLA-04).
+- Lista povezanih dozvola pri suspenziji ili prekidu (CLA-05), jer dozvole još ne postoje.
+- Zahtjev i otkazivanje iz portala ribolovca te prikaz vlastitih članstava ribolovcu.
+- Članstvo osobe koju vodi samo drugo udruženje (OSO-06) i uvoz postojećih članstava.
+- Suspenzija s odgođenim početkom, preimenovanje kategorije i ekran historije cjenovnika.
+
+## Provjera
+
+Lokalno, 5.12.2026.:
+
+| Provjera | Rezultat |
+| --- | --- |
+| Backend testovi bez PostgreSQL-a | Prošlo 62, od toga 6 za članstvo |
+| PostgreSQL integracijski testovi (`postgres-it`) | Prošlo 35, od toga 4 za članstvo, na PostgreSQL-u 15.1 |
+| Vue/TypeScript i produkcijski bundle | Prošlo |
+| Browser scenarij | Prošlo, s kontrolisanim API odgovorima |
+| OpenAPI ugovor | Sve reference se razrješavaju; 44 putanje, 52 operacije |
+
+Testovi bez PostgreSQL-a pokrivaju kategorije i cjenovnik, cijenu prvog dana perioda i njenu nepromjenjivost poslije zahtjeva, prelaze stanja po ulozi, obavezan razlog, zabranu preklapanja, neispravne periode i iznose te HTTP sloj s CSRF-om i drugim faktorom.
+
+PostgreSQL testovi rade runtime računom. Pokrivaju tok kroz servise, izolaciju dva udruženja, RLS za sve četiri tabele, zabranjene upise i brisanja, okidače i ograničenja u bazi te dva istovremena odobravanja zahtjeva koji se preklapaju, od kojih uspijeva jedno.
+
+Browser scenarij pokriva unos kategorije i cijene, ispravku iznosa, zahtjev, odobravanje, suspenziju, ono što operater smije i ne smije te mobilnu širinu.
+
+Tok kroz stvarni Keycloak i pokrenut backend nije provjeren ručno. GitHub Actions za ovu izmjenu još nije pokrenut; CI koristi PostgreSQL 17.5.
