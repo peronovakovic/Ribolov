@@ -28,17 +28,23 @@ public class MembershipCategory {
     private String name;
     @Column(name = "retired_at")
     private Instant retiredAt;
+    // Marked in advance: only members of such a category may be exempted from paying the fee.
+    @Column(name = "exemption_allowed", nullable = false)
+    private boolean exemptionAllowed;
     @OneToMany(mappedBy = "category", fetch = FetchType.LAZY)
     @OrderBy("validFrom")
     private List<MembershipFee> fees = new ArrayList<>();
 
     protected MembershipCategory() {}
 
-    public MembershipCategory(RoleAssignment administrator, String name) {
+    public MembershipCategory(RoleAssignment administrator, String name) { this(administrator, name, false); }
+
+    public MembershipCategory(RoleAssignment administrator, String name, boolean exemptionAllowed) {
         this.organization = Staff.administrator(administrator).getOrganization();
         if (name == null || name.isBlank() || name.strip().length() > 100)
             throw new IllegalArgumentException("Naziv kategorije mora imati od 1 do 100 znakova.");
         this.name = name.strip().replaceAll("\\s+", " ");
+        this.exemptionAllowed = exemptionAllowed;
         this.id = UUID.randomUUID();
     }
 
@@ -46,6 +52,14 @@ public class MembershipCategory {
     public void retire(Instant now) {
         if (retiredAt != null) throw new IllegalStateException("Kategorija je već povučena.");
         retiredAt = Objects.requireNonNull(now);
+    }
+
+    /** Applies to later exemptions only; an exemption already granted stays. */
+    public void allowExemption(boolean allowed) {
+        if (retiredAt != null) throw new IllegalStateException("Povučena kategorija se ne mijenja.");
+        if (exemptionAllowed == allowed) throw new IllegalStateException(allowed
+                ? "Kategorija već dopušta oslobađanje od plaćanja." : "Kategorija već ne dopušta oslobađanje od plaćanja.");
+        exemptionAllowed = allowed;
     }
 
     /** The price list version for a membership that starts on the given day: the latest one in force by then. */
@@ -61,5 +75,6 @@ public class MembershipCategory {
     public String getName() { return name; }
     public Instant getRetiredAt() { return retiredAt; }
     public boolean isRetired() { return retiredAt != null; }
+    public boolean isExemptionAllowed() { return exemptionAllowed; }
     public List<MembershipFee> getFees() { return Collections.unmodifiableList(fees); }
 }

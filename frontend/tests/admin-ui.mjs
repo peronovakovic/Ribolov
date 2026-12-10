@@ -23,9 +23,19 @@ const personDetails = person => ({ person: personView(person), registeredAt: dat
 const accountInvitationId = uuid(60), accountLink = accountInvitationId + '.' + 'B'.repeat(43)
 const personEvent = (action, extra = {}) => personEvents.unshift({ id: uuid(80 + personEvents.length), occurredAt: date, action, actor: 'Test operater', actorRole: 'OPERATOR',
   reason: null, previousFirstName: null, previousLastName: null, previousBirthDate: null, ...extra })
-let categories = [], memberships = []
+let categories = [], memberships = [], obligations = [], dropPaymentResponse = false
 const membershipView = ({ note, history, ...item }) => item
 const membershipDetails = item => ({ membership: membershipView(item), note: item.note, requestedAt: date, requestedBy: 'Test administrator', history: item.history })
+const obligationView = item => {
+  const membership = memberships.find(candidate => candidate.id === item.membershipId), category = categories.find(candidate => candidate.id === membership.category.id)
+  const state = item.outcome ?? (item.payments.some(payment => !payment.reversedAt) ? 'SETTLED' : 'UNSETTLED')
+  return { id: item.id, version: item.version, person: membership.person, membership: { id: membership.id, category: membership.category.name,
+    startDate: membership.startDate, endDate: membership.endDate, status: membership.status }, amount: item.amount, dueDate: membership.startDate, state,
+    overdue: false, exemptionAllowed: category.exemptionAllowed, activeMembership: membership.status === 'APPROVED' && (state === 'SETTLED' || state === 'EXEMPTED') }
+}
+const obligationDetails = item => ({ obligation: obligationView(item), createdAt: date, decidedAt: item.decidedAt ?? null, decidedBy: item.decidedBy ?? null,
+  decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
+const businessToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sarajevo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const calls = [], errors = []
 let responseMode = 'ok', created = [], invitations = [], assignments = [{ id: uuid(6), version: 0, user: { id: userId, displayName: 'Novi operater' }, organization: { id: orgId, name: org.name }, role: 'OPERATOR', validFrom: date, validUntil: null, revokedAt: null }], browser
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--configLoader', 'native', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -143,7 +153,7 @@ try {
       assert.ok(!Object.hasOwn(body, 'code'))
       calls.push({ method: req.method(), resource: 'membership-categories' + rest, context: staff, body })
       if (rest === '') {
-        const item = { id: uuid(100 + categories.length), version: 0, name: body.name, retiredAt: null, fees: [] }
+        const item = { id: uuid(100 + categories.length), version: 0, name: body.name, retiredAt: null, exemptionAllowed: body.exemptionAllowed === true, fees: [] }
         categories.push(item)
         return respond(item, 201)
       }
@@ -151,6 +161,12 @@ try {
       if (rest.endsWith('/retire')) {
         assert.equal(body.version, category.version)
         category.version++; category.retiredAt = date
+        return respond(category)
+      }
+      if (rest.endsWith('/exemption')) {
+        assert.equal(body.version, category.version)
+        assert.equal(body.allowed, !category.exemptionAllowed)
+        category.version++; category.exemptionAllowed = body.allowed
         return respond(category)
       }
       assert.match(body.amount, /^\d{1,8}(\.\d{1,2})?$/, 'An amount is sent with a decimal point')
@@ -195,8 +211,47 @@ try {
       assert.equal(body.version, item.version, 'Writes carry the version that was shown')
       if (item.status !== 'REQUESTED') assert.equal(staff, association, 'Only the administrator changes an approved membership')
       item.history.push({ id: uuid(140 + item.history.length), occurredAt: date, previousStatus: item.status, newStatus: body.status, ...author, reason: body.reason })
+      // Approving a request opens its fee obligation in the same step.
+      if (item.status === 'REQUESTED' && body.status === 'APPROVED') obligations.push({ id: uuid(160 + obligations.length), version: 0, membershipId: item.id, amount: item.fee, payments: [] })
       item.status = body.status; item.version++
       return respond(membershipDetails(item))
+    }
+    if (path === '/api/v1/obligations' || path.startsWith('/api/v1/obligations/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/obligations'.length)
+      assert.ok([association, operator].includes(staff), 'Fees are kept by association staff only')
+      if (req.method() === 'GET') {
+        const state = url.searchParams.get('state'), membership = url.searchParams.get('membership')
+        if (rest === '') return respond({ items: obligations.map(obligationView).filter(item => (!state || item.state === state) && (!membership || item.membership.id === membership)), page: 0, hasNext: false })
+        return respond(obligationDetails(obligations.find(item => '/' + item.id === rest)))
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON(), key = req.headers()['idempotency-key']
+      calls.push({ method: req.method(), resource: 'obligations' + rest, context: staff, body, key })
+      const item = obligations.find(candidate => rest.startsWith('/' + candidate.id + '/'))
+      if (rest.endsWith('/payments')) {
+        assert.match(key ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'A payment carries its operation key')
+        assert.match(body.amount, /^\d{1,8}(\.\d{1,2})?$/, 'An amount is sent with a decimal point')
+        // The same key returns the payment already recorded, as the server does.
+        if (item.payments.some(payment => payment.key === key)) return respond(obligationDetails(item))
+        if (obligationView(item).state !== 'UNSETTLED') return respond({ detail: 'Članarina je već plaćena. Osvježite pregled.' }, 409)
+        const author = staff === association ? { recordedBy: 'Test administrator', recordedByRole: 'ASSOCIATION_ADMIN' } : { recordedBy: 'Test operater', recordedByRole: 'OPERATOR' }
+        item.payments.push({ id: uuid(170 + item.payments.length), version: 0, key, method: body.method, amount: Number(body.amount).toFixed(2), collectedOn: body.collectedOn,
+          reference: body.reference, note: body.note, ...author, recordedAt: date, reversedAt: null, reversedBy: null, reversalReason: null })
+        // The payment is written, but the response is lost on the way back.
+        if (dropPaymentResponse) { dropPaymentResponse = false; return route.abort('failed') }
+        return respond(obligationDetails(item), 201)
+      }
+      assert.equal(staff, association, 'Only the administrator reverses a payment or decides on a fee')
+      assert.ok(body.reason, 'A reversal or a decision states its reason')
+      if (rest.endsWith('/reversal')) {
+        const payment = item.payments.find(candidate => rest.endsWith('/payments/' + candidate.id + '/reversal'))
+        assert.equal(body.version, payment.version)
+        Object.assign(payment, { version: payment.version + 1, reversedAt: date, reversedBy: 'Test administrator', reversalReason: body.reason })
+        return respond(obligationDetails(item))
+      }
+      assert.equal(body.version, item.version, 'A decision carries the version that was shown')
+      Object.assign(item, { version: item.version + 1, outcome: rest.endsWith('/exemption') ? 'EXEMPTED' : 'CLOSED', decidedAt: date, decidedBy: 'Test administrator', decisionReason: body.reason })
+      return respond(obligationDetails(item))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -473,6 +528,43 @@ try {
   await page.getByText(/Odobreno → Suspendovano · Test administrator \(Administrator udruženja\) · Razlog: Odluka uprave/).waitFor()
   await mkdir('../.cache', { recursive: true })
   await page.screenshot({ path: '../.cache/membership-admin.png', fullPage: true })
+  // Approving the request opened its fee. A payment whose response is lost is sent again with the same operation key and recorded once.
+  await checkText(page, 'Članarina: 120,00 KM · Neizmirena')
+  await page.getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await checkText(page, 'Članarina: Neizmirena')
+  await page.getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  assert.equal(await page.getByLabel('Iznos (KM)').inputValue(), '120,00', 'The form offers the amount of the fee')
+  assert.equal(await page.getByLabel('Datum naplate').inputValue(), businessToday)
+  await page.getByLabel('Broj blagajničke potvrde').fill('B-17/2026')
+  dropPaymentResponse = true
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await checkText(page, 'Veza sa serverom nije uspjela. Provjerite mrežu i pokušajte ponovo.')
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await checkText(page, 'Uplata je evidentirana.')
+  await checkText(page, 'Članarina: Izmirena')
+  const submissions = calls.filter(call => call.resource.endsWith('/payments'))
+  assert.equal(submissions.length, 2)
+  assert.equal(submissions[0].key, submissions[1].key, 'A repeated submission carries the same operation key')
+  assert.equal(obligations[0].payments.length, 1, 'A repeated submission is recorded once')
+  assert.deepEqual(submissions[1].body, { method: 'CASH', amount: '120.00', collectedOn: businessToday, reference: 'B-17/2026', note: null })
+  await page.getByText(/120,00 KM · Gotovina · naplaćeno .* · potvrda B-17\/2026/).waitFor()
+  // Only the administrator reverses a wrongly entered payment; it stays in the record, marked as reversed.
+  await page.getByRole('button', { name: 'Storniraj', exact: true }).click()
+  await page.getByLabel('Razlog', { exact: true }).fill('Pogrešan broj potvrde')
+  await page.getByRole('button', { name: 'Potvrdi storno', exact: true }).click()
+  await checkText(page, 'Članarina: Neizmirena')
+  await page.locator('.payment-entry.reversed').waitFor()
+  assert.equal(calls.at(-1).body.version, 0)
+  assert.equal(await page.getByRole('button', { name: 'Oslobodi plaćanja', exact: true }).count(), 0, 'Only a category marked in advance allows an exemption')
+  await page.screenshot({ path: '../.cache/fees-admin.png', fullPage: true })
+  // The administrator marks the category in advance, so that its members may be exempted from paying.
+  await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
+  await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
+  await page.getByRole('button', { name: 'Dopusti oslobađanje', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi promjenu', exact: true }).click()
+  await checkText(page, 'Dopušta oslobađanje od plaćanja')
+  assert.equal(calls.at(-1).method, 'PUT')
+  assert.equal(calls.at(-1).body.allowed, true)
   // An operator enters and decides on requests, reads the price list and does not change an approved membership.
   await page.getByLabel('Aktivna uloga').selectOption(operator)
   await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
@@ -509,7 +601,42 @@ try {
   await page.screenshot({ path: '../.cache/membership-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Membership page fits a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
+  // An operator records the payment of an unsettled fee, but neither reverses payments nor decides on fees.
+  await page.getByRole('button', { name: 'Članarine', exact: true }).click()
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'Oslobađanje od plaćanja, zatvaranje obaveze i storno uplate odobrava administrator udruženja.')
+  assert.equal(await page.getByRole('button', { name: 'Oslobodi plaćanja', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Zatvori obavezu', exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await page.getByLabel('Način plaćanja').selectOption('BANK_TRANSFER')
+  await page.getByLabel('Referenca transakcije s izvoda').fill('TX-2026-0042')
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await checkText(page, 'Članarina: Izmirena')
+  assert.equal(calls.at(-1).context, operator)
+  assert.equal(calls.at(-1).body.method, 'BANK_TRANSFER')
+  assert.notEqual(calls.at(-1).key, submissions[0].key, 'A new payment form has a new operation key')
+  assert.equal(await page.getByRole('button', { name: 'Storniraj', exact: true }).count(), 0, 'Only the administrator reverses a payment')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/fees-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Fees page fits a mobile viewport')
+  await page.setViewportSize({ width: 1440, height: 1100 })
   await page.getByLabel('Aktivna uloga').selectOption(association)
+  // The administrator reverses the operator's payment, entered by mistake, and exempts the member instead.
+  await page.getByRole('button', { name: 'Članarine', exact: true }).click()
+  await page.getByLabel('Stanje članarine').selectOption('SETTLED')
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Storniraj', exact: true }).click()
+  await page.getByLabel('Razlog', { exact: true }).fill('Počasni član ne plaća članarinu')
+  await page.getByRole('button', { name: 'Potvrdi storno', exact: true }).click()
+  await checkText(page, 'Članarina: Neizmirena')
+  await page.getByRole('button', { name: 'Oslobodi plaćanja', exact: true }).click()
+  await page.getByLabel('Razlog', { exact: true }).fill('Počasni član')
+  await page.getByRole('button', { name: 'Potvrdi oslobađanje', exact: true }).click()
+  await checkText(page, 'Članarina: Oslobođen plaćanja')
+  assert.equal(calls.at(-1).resource, 'obligations/' + obligations[0].id + '/exemption')
+  assert.equal(calls.at(-1).body.version, 0, 'A decision carries the version of the fee that was shown')
+  assert.equal(await page.getByRole('button', { name: 'Zatvori obavezu', exact: true }).count(), 0, 'A decided fee takes no further decision')
+  assert.equal(await page.locator('.payment-entry.reversed').count(), 2, 'Reversed payments stay in the record')
 
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
@@ -583,7 +710,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

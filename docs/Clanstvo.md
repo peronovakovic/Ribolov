@@ -1,6 +1,6 @@
 # Članstvo, kategorije i cjenovnik
 
-Implementirano 5.12.2026. Ovo je drugi dio cjeline „Osobe i članstvo”: kategorije članstva s cjenovnikom i članstvo osobe koju udruženje vodi u [evidenciji osoba](Osobe.md). Obaveza i uplata članarine, članski broj i članska kartica nisu obuhvaćeni; vidi [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 5.12.2026. Ovo je drugi dio cjeline „Osobe i članstvo”: kategorije članstva s cjenovnikom i članstvo osobe koju udruženje vodi u [evidenciji osoba](Osobe.md). Obaveza i uplata članarine opisane su u dokumentu [Evidencija članarine](Clanarina.md). Članski broj i članska kartica nisu obuhvaćeni; vidi [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Kategorije i cjenovnik
 
@@ -39,9 +39,8 @@ Svaka promjena stanja čuva prethodno i novo stanje, vrijeme, razlog i dodjelu u
 
 ## Odluke i pojednostavljenja
 
-Dvije odluke su donesene bez posebne potvrde i lako se mijenjaju prije nastavka:
+Odluka je donesena bez posebne potvrde i lako se mijenja prije nastavka:
 
-- **Članarina se ne evidentira.** Odobravanje ne kreira obavezu članarine, pa odobreno članstvo ne govori da je članarina plaćena. Zato se još ne može utvrditi „aktivno članstvo” iz poglavlja 2 specifikacije. Obaveza, uplata i oslobađanje (CLA-02) dolaze s naplatom. Web to navodi uz svako članstvo.
 - **Nema članskog broja.** Projektno pravilo ne dopušta poslovnu šifru bez izričitog zahtjeva, a specifikacija članski broj traži tek na kartici (CLA-04). Verzija cjenovnika također nema svoj broj: članstvo se na cijenu veže JPA relacijom.
 
 Pojednostavljenja u odnosu na specifikaciju:
@@ -49,7 +48,7 @@ Pojednostavljenja u odnosu na specifikaciju:
 - Suspenzija, ukidanje suspenzije i prekid važe od trenutka upisa. Suspenzija s kasnijim efektivnim trenutkom nije podržana; uslov iz CLA-01 da trenutak ne bude prije unosa time je ispunjen.
 - Zahtjev unosi i otkazuje službenik. Ribolovac još ne podnosi niti otkazuje zahtjev iz portala.
 - Članstvo se unosi samo za osobu koju je evidentiralo isto udruženje. Osoba koju vodi drugo udruženje prvo se evidentira i ovdje, što daje dva zapisa osobe dok ne postoji povezivanje iz OSO-06.
-- Kategorija se ne preimenuje i nema posebne oznake kategorije oslobođene plaćanja.
+- Kategorija se ne preimenuje. Oznaku da kategorija dopušta oslobađanje od plaćanja administrator zadaje pri unosu i može je promijeniti; vidi [Evidencija članarine](Clanarina.md).
 - Historija kategorija i cjenovnika se čuva, ali još nema svoj ekran. Cjenovnik sam prikazuje ko je i kada unio svaku cijenu.
 
 ## Model i granice modula
@@ -69,7 +68,7 @@ erDiagram
     ROLE_ASSIGNMENT ||--o{ MEMBERSHIP_EVENT : autor
 ```
 
-Sve pripada modulu `membership`, koji ima vlastite HTTP rute i historiju promjena. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `people :: model`. Izlaže `membership :: model` za buduće veze naplate i dozvola; to drugim modulima ne daje pravo upisa.
+Sve pripada modulu `membership`, koji ima vlastite HTTP rute i historiju promjena. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `people :: model`. Izlaže `membership :: model` za veze naplate i budućih dozvola; to drugim modulima ne daje pravo upisa. Pri odobravanju zahtjeva objavljuje događaj `MembershipApproved` iz `membership :: api`, na koji modul `billing` u istoj transakciji otvara obavezu članarine.
 
 Veze su JPA relacije sa stranim ključevima. Nema kolone `code` ni skalarnih referenci u entitetima. Stanje članstva je enum. Autor zahtjeva, cijene i svake promjene je dodjela uloge, pa historija nosi i korisnika i ulogu u kojoj je radio.
 
@@ -95,6 +94,7 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a. Pore
 
 - `GET /` za kategorije s cjenovnikom i `POST /` za novu kategoriju;
 - `POST /{id}/retire`;
+- `PUT /{id}/exemption` za oznaku da kategorija dopušta oslobađanje od plaćanja;
 - `POST /{id}/fees` za novu cijenu i `PUT /{id}/fees/{feeId}` za ispravku iznosa.
 
 `/api/v1/memberships` sadrži:
@@ -105,13 +105,12 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a. Pore
 
 Iznosi se razmjenjuju kao tekst s decimalnom tačkom, na primjer `120.50`, a datumi kao kalendarski datumi. Nedozvoljen prelaz, preklapanje, povučena kategorija i zastarjela verzija daju 409. Tuđe članstvo, kategorija ili osoba daju 404, isto kao nepostojeći zapis. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
 
-Web ima karticu „Članstvo” za administratora i operatera udruženja. Lista se pretražuje po imenu i stanju. Uz članstvo se vide period, cijena po cjenovniku, historija i radnje dostupne izabranoj ulozi. Pregled „Kategorije i cjenovnik” administrator uređuje, a operater samo čita. Novi zahtjev pamti period i kategoriju prethodnog, jer se članovi obično unose jedan za drugim. Iznos se može upisati s decimalnim zarezom.
+Web ima karticu „Članstvo” za administratora i operatera udruženja. Lista se pretražuje po imenu i stanju. Uz članstvo se vide period, cijena po cjenovniku, stanje članarine, historija i radnje dostupne izabranoj ulozi. Pregled „Kategorije i cjenovnik” administrator uređuje, a operater samo čita. Novi zahtjev pamti period i kategoriju prethodnog, jer se članovi obično unose jedan za drugim. Iznos se može upisati s decimalnim zarezom.
 
 <a id="sta-nije-obuhvaceno"></a>
 
 ## Šta nije obuhvaćeno
 
-- Obaveza članarine, uplata i oslobađanje od plaćanja (CLA-02), a time ni „aktivno članstvo”.
 - Članski broj i članska kartica (CLA-04).
 - Lista povezanih dozvola pri suspenziji ili prekidu (CLA-05), jer dozvole još ne postoje.
 - Zahtjev i otkazivanje iz portala ribolovca te prikaz vlastitih članstava ribolovcu.

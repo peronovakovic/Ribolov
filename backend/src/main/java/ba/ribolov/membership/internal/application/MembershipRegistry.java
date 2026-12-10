@@ -3,6 +3,7 @@ package ba.ribolov.membership.internal.application;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
+import ba.ribolov.membership.api.MembershipApproved;
 import ba.ribolov.membership.internal.domain.MembershipEvent;
 import ba.ribolov.membership.model.Membership;
 import ba.ribolov.membership.model.MembershipCategory;
@@ -20,14 +21,16 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Memberships of the people an association keeps. Staff enter a request and decide on it; only
- * the administrator suspends, restores or terminates an approved membership. The membership fee
- * is not recorded yet, so an approved membership says nothing about payment.
+ * the administrator suspends, restores or terminates an approved membership. Approving a request
+ * publishes {@link MembershipApproved} in the same transaction; the membership fee is kept by the
+ * billing module, so an approved membership by itself says nothing about payment.
  */
 @Service
 @Transactional
@@ -51,9 +54,10 @@ public class MembershipRegistry {
 
     private final EntityManager em;
     private final OperationalAccess access;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
-    public MembershipRegistry(EntityManager em, OperationalAccess access, Clock clock) {
-        this.em = em; this.access = access; this.clock = clock;
+    public MembershipRegistry(EntityManager em, OperationalAccess access, ApplicationEventPublisher events, Clock clock) {
+        this.em = em; this.access = access; this.events = events; this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -139,8 +143,11 @@ public class MembershipRegistry {
                 && other.occupies(membership.getStartDate(), membership.getEndDate()))) throw overlap();
         var previous = membership.change(target);
         em.flush();
-        em.persist(MembershipEvent.statusChanged(context, membership, previous, request.reason(), now()));
+        var event = MembershipEvent.statusChanged(context, membership, previous, request.reason(), now());
+        em.persist(event);
         em.flush();
+        // The fee obligation is written by its own module, in this transaction.
+        if (decision && target == MembershipStatus.APPROVED) events.publishEvent(new MembershipApproved(membership.getId(), event.getOccurredAt()));
         return details(membership);
     }
 

@@ -40,9 +40,14 @@ public class MembershipCatalog {
      */
     public record FeeView(UUID id, Long version, LocalDate validFrom, LocalDate validUntil, String amount, boolean used,
                           String createdBy, Instant createdAt) {}
-    public record CategoryView(UUID id, Long version, String name, Instant retiredAt, List<FeeView> fees) {}
-    public record CreateCategory(String name) {}
+    /** {@code exemptionAllowed} means that the administrator may exempt members of the category from paying the fee. */
+    public record CategoryView(UUID id, Long version, String name, Instant retiredAt, boolean exemptionAllowed, List<FeeView> fees) {}
+    /** A missing {@code exemptionAllowed} means no. */
+    public record CreateCategory(String name, Boolean exemptionAllowed) {
+        public CreateCategory(String name) { this(name, null); }
+    }
     public record Retire(Long version) {}
+    public record SetExemption(Long version, Boolean allowed) {}
     public record SetFee(LocalDate validFrom, String amount) {}
     /** {@code version} is the version of the price. */
     public record CorrectFee(Long version, String amount, String reason) {}
@@ -63,7 +68,7 @@ public class MembershipCatalog {
 
     public CategoryView create(OperationalAccess.Caller caller, UUID contextId, CreateCategory request) {
         var context = access.require(caller, contextId, ADMINISTRATOR);
-        var category = new MembershipCategory(context, request.name());
+        var category = new MembershipCategory(context, request.name(), Boolean.TRUE.equals(request.exemptionAllowed()));
         // Compared here, not in the database, so that letters with diacritics match regardless of its collation.
         boolean exists = em.createQuery("select c.name from MembershipCategory c where c.organization = :organization and c.retiredAt is null",
                 String.class).setParameter("organization", context.getOrganization()).getResultList().stream()
@@ -83,6 +88,19 @@ public class MembershipCatalog {
         category.retire(now());
         em.flush();
         em.persist(MembershipEvent.categoryRetired(context, category, now()));
+        em.flush();
+        return view(category);
+    }
+
+    /** Whether members of the category may be exempted from paying; an exemption already granted stays. */
+    public CategoryView setExemption(OperationalAccess.Caller caller, UUID contextId, UUID id, SetExemption request) {
+        var context = access.require(caller, contextId, ADMINISTRATOR);
+        var category = requireOwn(context, id);
+        version(request.version(), category.getVersion());
+        if (request.allowed() == null) throw new IllegalArgumentException("Navedite da li kategorija dopušta oslobađanje od plaćanja.");
+        category.allowExemption(request.allowed());
+        em.flush();
+        em.persist(MembershipEvent.exemptionChanged(context, category, now()));
         em.flush();
         return view(category);
     }
@@ -145,7 +163,8 @@ public class MembershipCatalog {
                 views.add(new FeeView(fee.getId(), fee.getVersion(), fee.getValidFrom(), i + 1 < own.size() ? own.get(i + 1).getValidFrom() : null,
                         money(fee.getAmount()), used.contains(fee.getId()), fee.getCreatedBy().getUser().getDisplayName(), fee.getCreatedAt()));
             }
-            result.add(new CategoryView(category.getId(), category.getVersion(), category.getName(), category.getRetiredAt(), views));
+            result.add(new CategoryView(category.getId(), category.getVersion(), category.getName(), category.getRetiredAt(),
+                    category.isExemptionAllowed(), views));
         }
         return result;
     }

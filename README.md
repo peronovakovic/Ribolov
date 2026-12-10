@@ -2,7 +2,7 @@
 
 Informacioni sistem za upravljanje sportskim ribolovom Republike Srpske.
 
-Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz provjeru svježe prijave, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate, a osobu jednokratnim pozivom pozivaju da poveže vlastiti korisnički nalog, što osoba potvrđuje kodom poslanim e-poštom. Administrator udruženja uređuje kategorije članstva i cjenovnik, a administrator i operateri vode članstva: zahtjev, odobravanje ili odbijanje, suspenziju i prekid, bez preklapanja perioda u istom udruženju. Evidencija članarine, izdavanje dozvola i terenske kontrole tek slijede.
+Postavljena je početna arhitektura projekta: modularni Java backend, Vue web aplikacija, Android aplikacija i lokalna infrastruktura. Implementirani su JPA model i administracija organizacija, korisnika i dodjela uloga, uz provjeru svježe prijave, audit i PostgreSQL RLS. Novi korisnici preuzimaju uloge kroz jednokratne pozive s potvrđenom adresom e-pošte. Administrator sistema evidentira ribolovna područja i nadležnost udruženja nad njima, a administrator udruženja dodjeljuje područja svojim ribočuvarima. Administrator i operateri udruženja vode evidenciju osoba, s ličnom provjerom identiteta i upozorenjem na moguće duplikate, a osobu jednokratnim pozivom pozivaju da poveže vlastiti korisnički nalog, što osoba potvrđuje kodom poslanim e-poštom. Administrator udruženja uređuje kategorije članstva i cjenovnik, a administrator i operateri vode članstva: zahtjev, odobravanje ili odbijanje, suspenziju i prekid, bez preklapanja perioda u istom udruženju. Odobravanje članstva otvara obavezu članarine; službenici evidentiraju punu uplatu gotovinom ili bankovnim prenosom, a administrator udruženja stornira pogrešnu uplatu, oslobađa plaćanja članove označene kategorije ili zatvara obavezu. Izdavanje dozvola i terenske kontrole tek slijede.
 
 ## Struktura
 
@@ -72,6 +72,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [Područja, nadležnost i teritorijalna ovlaštenja ribočuvara](docs/Teritorijalna_ovlastenja.md)
 - [Evidencija osoba i povezivanje naloga](docs/Osobe.md)
 - [Članstvo, kategorije i cjenovnik](docs/Clanstvo.md)
+- [Evidencija članarine](docs/Clanarina.md)
 - [OpenAPI ugovor](docs/api/openapi.yaml)
 
-Slijede evidencija članarine i katalog dozvola. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima, evidenciji osoba i članstvu.
+Slijedi katalog dozvola. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima, evidenciji osoba, članstvu i članarini.

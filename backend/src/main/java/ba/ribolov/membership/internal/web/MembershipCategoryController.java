@@ -32,6 +32,11 @@ class MembershipCategoryController {
             @RequestHeader("X-Access-Context") UUID context, @PathVariable UUID id, @RequestBody MembershipCatalog.Retire request) {
         return response(catalog.retire(OperationalAccess.Caller.from(user), context, id, request));
     }
+    @PutMapping("/{id}/exemption")
+    ResponseEntity<MembershipCatalog.CategoryView> setExemption(@AuthenticationPrincipal OidcUser user,
+            @RequestHeader("X-Access-Context") UUID context, @PathVariable UUID id, @RequestBody MembershipCatalog.SetExemption request) {
+        return response(catalog.setExemption(OperationalAccess.Caller.from(user), context, id, request));
+    }
     @PostMapping("/{id}/fees")
     ResponseEntity<MembershipCatalog.CategoryView> setFee(@AuthenticationPrincipal OidcUser user,
             @RequestHeader("X-Access-Context") UUID context, @PathVariable UUID id, @RequestBody MembershipCatalog.SetFee request) {

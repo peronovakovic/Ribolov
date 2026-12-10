@@ -18,18 +18,22 @@ export class ApiError extends Error {
 export function adminRequest<T>(context: string, path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   return apiRequest<T>('/api/v1/admin', context, path, method, body, signal)
 }
-/** Every request names the selected role; writes fetch a CSRF token first and are never retried automatically. */
-export async function apiRequest<T>(base: string, context: string, path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
-  const headers: Record<string, string> = { 'X-Access-Context': context, Accept: 'application/json' }
+/**
+ * Every request names the selected role; writes fetch a CSRF token first and are never retried automatically.
+ * `extra` adds headers such as the operation key of a payment.
+ */
+export async function apiRequest<T>(base: string, context: string, path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
+  extra: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { ...extra, 'X-Access-Context': context, Accept: 'application/json' }
   if (method !== 'GET') {
-    const csrfResponse = await fetch('/api/v1/csrf', { credentials: 'same-origin', cache: 'no-store', signal })
+    const csrfResponse = await send('/api/v1/csrf', { credentials: 'same-origin', cache: 'no-store', signal })
     if (!csrfResponse.ok) throw new ApiError('Sesija je istekla. Prijavite se ponovo.', csrfResponse.status, true)
     const csrf = await csrfResponse.json()
     if (typeof csrf.headerName !== 'string' || typeof csrf.token !== 'string') throw new Error('Zaštita zahtjeva nije dostupna. Osvježite stranicu.')
     headers[csrf.headerName] = csrf.token
     headers['Content-Type'] = 'application/json'
   }
-  const response = await fetch(base + path, { method, headers, credentials: 'same-origin', cache: 'no-store',
+  const response = await send(base + path, { method, headers, credentials: 'same-origin', cache: 'no-store',
     body: body === undefined ? undefined : JSON.stringify(body), signal })
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}))
@@ -39,6 +43,14 @@ export async function apiRequest<T>(base: string, context: string, path: string,
       : 'Zahtjev nije uspio. Provjerite podatke i pokušajte ponovo.', response.status, problem.reauthenticate === true || response.status === 401, problem)
   }
   return response.json() as Promise<T>
+}
+/** A request that never got a response says so in the user's language; a cancelled one stays cancelled. */
+async function send(input: string, init: RequestInit): Promise<Response> {
+  try { return await fetch(input, init) }
+  catch (cause) {
+    if (init.signal?.aborted) throw cause
+    throw new ApiError('Veza sa serverom nije uspjela. Provjerite mrežu i pokušajte ponovo.', 0)
+  }
 }
 export function dateLabel(value: string | null): string {
   return value ? new Date(value).toLocaleString('sr-Latn-BA', { dateStyle: 'medium', timeStyle: 'short' }) : 'Bez krajnjeg roka'

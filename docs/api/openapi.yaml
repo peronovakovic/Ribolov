@@ -2262,6 +2262,66 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo administratoru udruženja, za kategorije njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Povučena kategorija ne prima nove zahtjeve ni cijene; postojeća članstva ostaju. Povlačenje je konačno.
+  /api/v1/membership-categories/{id}/exemption:
+    put:
+      operationId: setMembershipCategoryExemption
+      summary: Dopuštanje ili ukidanje oslobađanja od plaćanja za kategoriju
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMembershipCategoryExemption'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipCategory'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Kategorija ili cijena ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, kategorija je povučena ili oznaka već ima traženu vrijednost
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za kategorije njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Važi za buduća oslobađanja; ranije odobrena oslobađanja ostaju. Promjena se bilježi u historiji kategorije.
   /api/v1/membership-categories/{id}/fees:
     post:
       operationId: setMembershipFee
@@ -2388,6 +2448,359 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo administratoru udruženja, za kategorije njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Iznos se može ispraviti samo dok se nijedno članstvo ne poziva na ovu cijenu; poslije toga se unosi nova cijena s kasnijim početkom.
+  /api/v1/obligations:
+    get:
+      operationId: listObligations
+      summary: Pretraga članarina izabranog udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/Search'
+      - name: state
+        in: query
+        schema:
+          $ref: '#/components/schemas/ObligationState'
+        description: Samo članarine u ovom stanju.
+      - name: membership
+        in: query
+        schema:
+          type: string
+          format: uuid
+        description: Samo članarina ovog članstva.
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Svaka riječ pretrage mora se nalaziti u imenu ili prezimenu osobe. Redoslijed je prezime, ime, pa noviji period članstva.
+  /api/v1/obligations/{id}:
+    get:
+      operationId: getObligation
+      summary: Članarina s uplatama i odlukom administratora
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članarina ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži.
+  /api/v1/obligations/{id}/payments:
+    post:
+      operationId: recordPayment
+      summary: Evidentiranje pune uplate članarine
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordPayment'
+      responses:
+        '200':
+          description: Ista uplata je već evidentirana s ovim ključem operacije; ništa novo nije upisano
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationDetails'
+        '201':
+          description: Uplata je evidentirana; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationDetails'
+        '400':
+          description: Neispravan zahtjev, nedostaje ključ operacije, iznos nije jednak članarini ili je datum naplate u budućnosti
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članarina ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Članarina je već plaćena, oslobođena ili zatvorena; broj potvrde ili referenca su već evidentirani; ključ operacije je upotrijebljen za drugu uplatu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, samo za evidenciju njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Evidentira se stvarno primljena gotovina ili bankovni prenos sa izvoda, samo u punom iznosu članarine. Obaveza ima najviše jednu važeću uplatu. Broj blagajničke potvrde je jedinstven u udruženju i godini naplate, a referenca bankovnog prenosa u udruženju; poređenje ne razlikuje velika i mala slova. Ponovljen zahtjev s istim ključem operacije i istim podacima vraća 200 s već evidentiranom uplatom.
+  /api/v1/obligations/{id}/payments/{paymentId}/reversal:
+    post:
+      operationId: reversePayment
+      summary: Storno pogrešno unesene uplate
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReversePayment'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; stornira samo administrator udruženja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članarina ili uplata ne postoje ili ne pripadaju izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili je uplata već stornirana
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za evidenciju njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Uplata se ne mijenja i ne briše; uz nju se bilježe vrijeme, autor i razlog storna. Članarina ponovo postaje neizmirena, a broj potvrde ili referenca se oslobađaju. Storno se ne može poništiti.
+  /api/v1/obligations/{id}/exemption:
+    post:
+      operationId: exemptFromFee
+      summary: Oslobađanje člana od plaćanja članarine
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ObligationDecision'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; oslobađa samo administrator udruženja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članarina ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, članarina je plaćena ili već odlučena, ili kategorija ne dopušta oslobađanje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za evidenciju njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Moguće samo za članstvo kategorije koja dopušta oslobađanje i dok nema važeće uplate. Oslobođen član se smatra aktivnim kao da je platio. Odluka se ne može poništiti.
+  /api/v1/obligations/{id}/closure:
+    post:
+      operationId: closeObligation
+      summary: Zatvaranje obaveze čija se uplata više ne očekuje
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ObligationDecision'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; zatvara samo administrator udruženja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Članarina ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili je članarina plaćena ili već odlučena
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za evidenciju njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Zatvorena obaveza se više ne naplaćuje i ne prikazuje kao dug, ali članstvo ne čini aktivnim. Moguće dok nema važeće uplate. Odluka se ne može poništiti.
   /api/v1/account-invitations/preview:
     post:
       operationId: previewAccountInvitation
@@ -4120,6 +4533,7 @@ components:
       - version
       - name
       - retiredAt
+      - exemptionAllowed
       - fees
       properties:
         id:
@@ -4137,6 +4551,9 @@ components:
           - 'null'
           format: date-time
           description: Vrijeme povlačenja; null dok kategorija prima zahtjeve.
+        exemptionAllowed:
+          type: boolean
+          description: Administrator smije osloboditi plaćanja članove ove kategorije, za svako članstvo posebno i uz razlog.
         fees:
           type: array
           description: Cjenovnik, po početku važenja.
@@ -4210,7 +4627,7 @@ components:
         fee:
           type: string
           pattern: '^\d{1,8}\.\d{2}$'
-          description: Iznos članarine u BAM po cijeni koja je važila na prvi dan perioda. Ne govori da je članarina plaćena.
+          description: Iznos članarine u BAM po cijeni koja je važila na prvi dan perioda. Ne govori da je članarina plaćena; stanje članarine daje GET /api/v1/obligations?membership={id}.
     MembershipPage:
       type: object
       required:
@@ -4347,6 +4764,10 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        exemptionAllowed:
+          type: boolean
+          default: false
+          description: Članovi kategorije mogu biti oslobođeni plaćanja članarine.
     RetireMembershipCategory:
       type: object
       required:
@@ -4389,6 +4810,282 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
+    SetMembershipCategoryExemption:
+      type: object
+      required:
+      - version
+      - allowed
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija kategorije iz posljednjeg pregleda.
+        allowed:
+          type: boolean
+          description: Da li administrator smije osloboditi plaćanja članove ove kategorije.
+    ObligationState:
+      type: string
+      enum:
+      - UNSETTLED
+      - SETTLED
+      - EXEMPTED
+      - CLOSED
+      description: Izvedeno iz uplata i odluke administratora; ne upisuje se ručno. SETTLED znači da postoji uplata koja nije stornirana.
+    PaymentMethod:
+      type: string
+      enum:
+      - CASH
+      - BANK_TRANSFER
+    Obligation:
+      type: object
+      required:
+      - id
+      - version
+      - person
+      - membership
+      - amount
+      - dueDate
+      - state
+      - overdue
+      - exemptionAllowed
+      - activeMembership
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        person:
+          type: object
+          required:
+          - id
+          - firstName
+          - lastName
+          - birthDate
+          properties:
+            id:
+              type: string
+              format: uuid
+            firstName:
+              type: string
+            lastName:
+              type: string
+            birthDate:
+              type: string
+              format: date
+        membership:
+          type: object
+          required:
+          - id
+          - category
+          - startDate
+          - endDate
+          - status
+          properties:
+            id:
+              type: string
+              format: uuid
+            category:
+              type: string
+              description: Naziv kategorije.
+            startDate:
+              type: string
+              format: date
+            endDate:
+              type: string
+              format: date
+              description: Prvi dan koji period više ne obuhvata; period je [startDate, endDate).
+            status:
+              $ref: '#/components/schemas/MembershipStatus'
+        amount:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+          description: Iznos u BAM po cijeni pod kojom je zahtjev unesen; ne mijenja se.
+        dueDate:
+          type: string
+          format: date
+          description: Kasniji od prvog dana perioda i dana odobravanja (Europe/Sarajevo).
+        state:
+          $ref: '#/components/schemas/ObligationState'
+        overdue:
+          type: boolean
+          description: Neizmirena poslije roka plaćanja.
+        exemptionAllowed:
+          type: boolean
+          description: Kategorija članstva dopušta oslobađanje od plaćanja.
+        activeMembership:
+          type: boolean
+          description: Danas je članstvo odobreno, period ga obuhvata, a članarina je plaćena ili je član oslobođen plaćanja.
+    ObligationPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Obligation'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    FeePayment:
+      type: object
+      required:
+      - id
+      - version
+      - method
+      - amount
+      - collectedOn
+      - reference
+      - note
+      - recordedBy
+      - recordedByRole
+      - recordedAt
+      - reversedAt
+      - reversedBy
+      - reversalReason
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        amount:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+        collectedOn:
+          type: string
+          format: date
+        reference:
+          type: string
+          maxLength: 100
+          description: Broj blagajničke potvrde ili referenca transakcije s izvoda.
+        note:
+          type:
+          - string
+          - 'null'
+        recordedBy:
+          type: string
+        recordedByRole:
+          $ref: '#/components/schemas/Role'
+        recordedAt:
+          type: string
+          format: date-time
+        reversedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Vrijeme storna; null za važeću uplatu.
+        reversedBy:
+          type:
+          - string
+          - 'null'
+        reversalReason:
+          type:
+          - string
+          - 'null'
+    ObligationDetails:
+      type: object
+      required:
+      - obligation
+      - createdAt
+      - decidedAt
+      - decidedBy
+      - decisionReason
+      - payments
+      properties:
+        obligation:
+          $ref: '#/components/schemas/Obligation'
+        createdAt:
+          type: string
+          format: date-time
+          description: Vrijeme odobravanja zahtjeva za članstvo.
+        decidedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Vrijeme oslobađanja ili zatvaranja; null bez odluke administratora.
+        decidedBy:
+          type:
+          - string
+          - 'null'
+        decisionReason:
+          type:
+          - string
+          - 'null'
+        payments:
+          type: array
+          maxItems: 200
+          description: Uplate sa stornima, od najstarije.
+          items:
+            $ref: '#/components/schemas/FeePayment'
+    RecordPayment:
+      type: object
+      required:
+      - method
+      - amount
+      - collectedOn
+      - reference
+      properties:
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        amount:
+          type: string
+          pattern: '^\d{1,8}(\.\d{1,2})?$'
+          description: Iznos u BAM s decimalnom tačkom; mora biti jednak iznosu članarine.
+        collectedOn:
+          type: string
+          format: date
+          description: Dan naplate; ne poslije današnjeg dana (Europe/Sarajevo).
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Broj blagajničke potvrde za gotovinu ili referenca transakcije s izvoda za bankovni prenos. Suvišni razmaci se uklanjaju.
+        note:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+    ReversePayment:
+      type: object
+      required:
+      - version
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija uplate iz posljednjeg pregleda.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    ObligationDecision:
+      type: object
+      required:
+      - version
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija članarine iz posljednjeg pregleda.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
   parameters:
     AdminContext:
       name: X-Access-Context
@@ -4406,6 +5103,14 @@ components:
         type: string
         format: uuid
       description: ID vlastite trenutno važeće dodjele administratora ili operatera udruženja; ne ID organizacije.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Ključ operacije koji klijent bira za jedno slanje obrasca i ponavlja ga pri ponovnom slanju istog obrasca. Jedinstven je unutar udruženja.
     CsrfToken:
       name: X-CSRF-TOKEN
       in: header
