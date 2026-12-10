@@ -37,6 +37,13 @@ export function businessDay(instant: Date | string): string {
 export function durationLabel(version: Pick<ProductVersion, 'duration' | 'maxDays'>): string {
   return version.duration === 'DATE_RANGE' ? 'Za raspon do ' + version.maxDays + ' dana' : durations[version.duration]
 }
+/** The periods in which the association manages an area; the last day is the one before a period ends, because periods end at the start of a day. */
+export function jurisdictionNote(area: Pick<CoverageArea, 'jurisdictions'>, today: string): string {
+  return 'Nadležnost udruženja ' + area.jurisdictions.map(item => {
+    const first = businessDay(item.validFrom), last = item.validUntil ? shiftDate(businessDay(item.validUntil), -1) : ''
+    return (first > today ? 'od ' + calendarDate(first) + ' ' : '') + (last ? 'do ' + calendarDate(last) : 'bez krajnjeg roka')
+  }).join('; ')
+}
 /** An offer reads as its first and last day; the API keeps the first day that is no longer offered. */
 export function offerLabel(firstDay: string, end: string | null): string {
   return 'od ' + calendarDate(firstDay) + (end ? ' do ' + calendarDate(shiftDate(end, -1)) : ', bez krajnjeg roka')

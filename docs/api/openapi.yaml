@@ -3239,6 +3239,194 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo administratoru udruženja, za katalog njegovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Povučen proizvod se više ne nudi i ne dobija nove verzije; verzije ostaju u historiji. Povlačenje je konačno.
+  /api/v1/fishing-bans:
+    get:
+      operationId: listFishingBans
+      summary: Zabrane ribolova izabranog udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 500
+                items:
+                  $ref: '#/components/schemas/FishingBan'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, za zabrane njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Prvo su zabrane na snazi, zatim zakazane, pa ostale; svaka grupa od posljednjeg početka. Vraća najviše 500 posljednjih zabrana.
+    post:
+      operationId: publishFishingBan
+      summary: Objava zabrane ribolova
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishFishingBan'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FishingBan'
+        '400':
+          description: Neispravan zahtjev, prvi dan u prošlosti, posljednji dan prije prvog ili nedostaje razlog
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; zabrane objavljuje samo administrator udruženja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Područje ne postoji ili udruženje njime ne upravlja ni sada ni kasnije
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Udruženje ne upravlja područjem na prvi dan zabrane
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za područja kojima njegovo udruženje upravlja na prvi dan zabrane. Svježa prijava unutar 5 minuta se ne traži. Bez prvog dana, ili s današnjim, zabrana počinje u trenutku objave; kasniji prvi dan počinje u ponoć (Europe/Sarajevo). Posljednji dan je uključen; bez njega zabrana važi do daljnjeg. Objavljena zabrana se ne mijenja i djeluje samo dok udruženje upravlja područjem.
+  /api/v1/fishing-bans/areas:
+    get:
+      operationId: listFishingBanAreas
+      summary: Područja za koja udruženje može objaviti zabranu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PermitCoverageArea'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga; područje zabrane bira samo administrator udruženja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja. Svježa prijava unutar 5 minuta se ne traži. Područja nad kojima udruženje ima nadležnost sada ili kasnije, s periodima te nadležnosti, po nazivu.
+  /api/v1/fishing-bans/{id}/lifting:
+    post:
+      operationId: liftFishingBan
+      summary: Ukidanje zabrane ili povlačenje zakazane zabrane
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiftFishingBan'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FishingBan'
+        '400':
+          description: Neispravan zahtjev ili nedostaje razlog
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF; zabrane ukida samo administrator udruženja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zabrana ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, ili je zabrana istekla ili već ukinuta
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja, za zabrane njegovog udruženja koje važe ili su zakazane. Svježa prijava unutar 5 minuta se ne traži. Ukidanje važi odmah i događa se jednom. Zakazana zabrana ukinuta prije početka je povučena (WITHDRAWN) i nikad ne važi.
   /api/v1/account-invitations/preview:
     post:
       operationId: previewAccountInvitation
@@ -5814,6 +6002,122 @@ components:
           type: integer
           format: int64
           description: Verzija nacrta za objavu, odnosno verzija proizvoda za povlačenje, iz posljednjeg pregleda.
+    FishingBanState:
+      type: string
+      enum:
+      - SCHEDULED
+      - ACTIVE
+      - ENDED
+      - LIFTED
+      - WITHDRAWN
+      description: Izvodi se u trenutku pregleda. ENDED znači da je prošao kraj ili nadležnost udruženja, ili da udruženje ne upravlja područjem kada bi zabrana počela. LIFTED je ukinuta dok je djelovala, a WITHDRAWN ukinuta prije početka.
+    FishingBan:
+      type: object
+      required:
+      - id
+      - version
+      - area
+      - state
+      - startsAt
+      - endsAt
+      - effectiveUntil
+      - endsWithJurisdiction
+      - reason
+      - createdBy
+      - createdAt
+      - liftedAt
+      - liftedBy
+      - liftReason
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        area:
+          $ref: '#/components/schemas/AreaSummary'
+        state:
+          $ref: '#/components/schemas/FishingBanState'
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Planirani kraj, isključen; null do daljnjeg.
+        effectiveUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Kada zabrana prestaje djelovati, što nastupi ranije od ukidanja, planiranog kraja i kraja nadležnosti udruženja nad područjem; null dok djeluje do daljnjeg.
+        endsWithJurisdiction:
+          type: boolean
+          description: Dejstvo prestaje s krajem nadležnosti udruženja, prije planiranog kraja.
+        reason:
+          type: string
+        createdBy:
+          type: string
+          description: Prikazano ime administratora koji je objavio zabranu.
+        createdAt:
+          type: string
+          format: date-time
+        liftedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        liftedBy:
+          type:
+          - string
+          - 'null'
+        liftReason:
+          type:
+          - string
+          - 'null'
+    PublishFishingBan:
+      type: object
+      required:
+      - areaId
+      - reason
+      properties:
+        areaId:
+          type: string
+          format: uuid
+          description: Područje kojim udruženje upravlja na prvi dan zabrane.
+        firstDay:
+          type:
+          - string
+          - 'null'
+          format: date
+          description: Prvi dan zabrane (Europe/Sarajevo), ne prije današnjeg. Null ili današnji dan znači od trenutka objave.
+        lastDay:
+          type:
+          - string
+          - 'null'
+          format: date
+          description: Posljednji dan zabrane, uključen i ne prije prvog dana; null do daljnjeg.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    LiftFishingBan:
+      type: object
+      required:
+      - version
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija zabrane iz posljednjeg pregleda.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
   parameters:
     AdminContext:
       name: X-Access-Context

@@ -87,7 +87,7 @@ Liveness je na `/actuator/health/liveness`, readiness na `/actuator/health/readi
 
 ## Prvi administrator
 
-Prvo pokreni backend da Flyway primijeni V001–V011. U Keycloaku kreiraj ili odaberi namjenski korisnički nalog unutar realma `ribolov`; provjeri identitet osobe i kopiraj njegov **ID** iz korisničkog pregleda (OIDC `sub`). Keycloak administratorski nalog ne dobija poslovna prava u aplikaciji.
+Prvo pokreni backend da Flyway primijeni V001–V012. U Keycloaku kreiraj ili odaberi namjenski korisnički nalog unutar realma `ribolov`; provjeri identitet osobe i kopiraj njegov **ID** iz korisničkog pregleda (OIDC `sub`). Keycloak administratorski nalog ne dobija poslovna prava u aplikaciji.
 
 Razvojni realm koristi ugrađeni Keycloak tok `browser`: prijava traži samo lozinku, bez OTP-a. Backend za administrativne upise i prihvatanje poziva za ulogu traži prijavu staru najviše pet minuta, pa portal u zahtjevu za prijavu šalje `max_age=300`. Po potrebi provjeri ID token preko kontrolisane razvojne dijagnostike, bez spremanja tokena u log: `auth_time` mora biti vrijeme prijave.
 
@@ -119,9 +119,9 @@ npm run test:ui
 Pop-Location
 ```
 
-Backend testovi provjeravaju svih 12 modula, zabranu nepredviđenih zavisnosti, sesijske/mobilne rute, CSRF i audience tokena. Za ove testove nije potreban Keycloak ili PostgreSQL; koriste testne identitete i H2 uz isključene migracije. H2 nije zamjena za provjeru PostgreSQL migracija.
+Backend testovi provjeravaju svih 13 modula, zabranu nepredviđenih zavisnosti, sesijske/mobilne rute, CSRF i audience tokena. Za ove testove nije potreban Keycloak ili PostgreSQL; koriste testne identitete i H2 uz isključene migracije. H2 nije zamjena za provjeru PostgreSQL migracija.
 
-Browser scenarij koristi kontrolisane API odgovore: provjerava izbor konteksta, kreiranje organizacije, područja i nadležnost, ovlaštenja ribočuvara, evidenciju osoba, povezivanje naloga kodom iz e-pošte, kategorije članstva s cjenovnikom, zahtjeve za članstvo i promjene stanja po ulozi, uplatu članarine ponovljenu s istim ključem operacije, storno i oslobađanje, katalog dozvola s nacrtom, objavom u granicama nadležnosti, novom verzijom i povlačenjem, dodjelu i opoziv, CSRF, konflikt verzije, obnovu zastarjele prijave i širinu mobilnog prikaza. Ne potvrđuje stvarnu OIDC integraciju. Po potrebi se putanja već instaliranog Chromium/Chrome preglednika zadaje kroz PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.
+Browser scenarij koristi kontrolisane API odgovore: provjerava izbor konteksta, kreiranje organizacije, područja i nadležnost, ovlaštenja ribočuvara, evidenciju osoba, povezivanje naloga kodom iz e-pošte, kategorije članstva s cjenovnikom, zahtjeve za članstvo i promjene stanja po ulozi, uplatu članarine ponovljenu s istim ključem operacije, storno i oslobađanje, katalog dozvola s nacrtom, objavom u granicama nadležnosti, novom verzijom i povlačenjem, zabrane ribolova s pregledom prije objave, provjerom nadležnosti, ukidanjem i povlačenjem, dodjelu i opoziv, CSRF, konflikt verzije, obnovu zastarjele prijave i širinu mobilnog prikaza. Ne potvrđuje stvarnu OIDC integraciju. Po potrebi se putanja već instaliranog Chromium/Chrome preglednika zadaje kroz PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH.
 
 Web build uključuje TypeScript provjeru. Web CI trenutno koristi Windows runner, kao i početna lokalna provjera. Prije uvođenja drugih build platformi treba provjeriti da lockfile obuhvata njihove opcionalne native pakete za Vite/Rolldown; početni lockfile pripremljen je iz dostupnih Windows zavisnosti.
 

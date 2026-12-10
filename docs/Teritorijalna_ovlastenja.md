@@ -1,6 +1,6 @@
 # Područja, nadležnost i teritorijalna ovlaštenja ribočuvara
 
-Implementirano 4.12.2026. Ovim je zatvoren dio cjeline „Organizacije i pristup” koji određuje u kojim područjima ribočuvar smije raditi. Registar voda, granice, reviri, pravila i zabrane još ne postoje; vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 4.12.2026. Ovim je zatvoren dio cjeline „Organizacije i pristup” koji određuje u kojim područjima ribočuvar smije raditi. Registar voda, granice, reviri i pravila još ne postoje, a zabrane ribolova opisuje [poseban dokument](Zabrane_ribolova.md); vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Poslovni tok
 
@@ -80,7 +80,7 @@ Web ima dvije nove kartice. „Područja” služi SYS-u za unos područja i nad
 
 ## Šta nije obuhvaćeno
 
-- Vode, geometrija granica, reviri, objava područja, pravila i zabrane (POD-01, POD-03 do POD-07).
+- Vode, geometrija granica, reviri, objava područja i pravila (POD-01, POD-03 do POD-05, POD-07). Potpune zabrane (POD-06) su u [Zabranama ribolova](Zabrane_ribolova.md).
 - Prekid nadležnosti bez novog upravljača kao zasebna radnja. Kraj se sada zadaje pri dodjeli ili nastaje dodjelom novom udruženju.
 - Primjena teritorijalnog opsega na provjeru dozvola, kontrole i offline paket (IAM-03, OFF-05). Slijedi s modulima dozvola i terenskog rada.
 - Registracija terenskih uređaja (OFF-04) i prijava u Android aplikaciji.

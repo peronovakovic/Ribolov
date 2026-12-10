@@ -5,7 +5,7 @@ import { roleNames } from '../../shared/api/access'
 import { ApiError, dateLabel } from '../../shared/api/admin'
 import { amountInput, amountLabel, shiftDate } from '../../shared/api/membership'
 import { calendarDate } from '../../shared/api/people'
-import { businessDay, durationLabel, durations, offerLabel, permitRequest, productStates, purposes, versionStates } from '../../shared/api/permits'
+import { businessDay, durationLabel, durations, jurisdictionNote, offerLabel, permitRequest, productStates, purposes, versionStates } from '../../shared/api/permits'
 import type { CoverageArea, Duration, PermitProduct, ProductVersion, Purpose } from '../../shared/api/permits'
 
 const props = defineProps<{ context: AccessContext }>()
@@ -33,7 +33,7 @@ const free = computed(() => /^0{1,8}([.,]0{1,2})?$/.test(fields.price.trim()))
 const areaChoices = computed(() => {
   const known = new Set(coverage.value.map(item => item.id))
   const missing = (form.value === 'draft' ? draft.value?.areas ?? [] : []).filter(item => !known.has(item.id))
-  return [...coverage.value.map(item => ({ id: item.id, name: item.name, note: jurisdictionNote(item) })),
+  return [...coverage.value.map(item => ({ id: item.id, name: item.name, note: jurisdictionNote(item, today) })),
     ...missing.map(item => ({ id: item.id, name: item.name, note: 'Udruženje više nema nadležnost nad ovim područjem; uklonite ga.' }))]
 })
 const submitLabel = computed(() => form.value === 'publish' ? 'Potvrdi objavu' : form.value === 'retire' ? 'Potvrdi povlačenje' : 'Sačuvaj nacrt')
@@ -71,13 +71,6 @@ async function open(id: string) {
   reset(); form.value = 'details'; product.value = undefined
   try { product.value = await permitRequest<PermitProduct>(props.context.id, '/' + id) }
   catch (cause) { failure(cause) }
-}
-/** The last day of jurisdiction is the day before it ends, because an offer ends at the start of a day. */
-function jurisdictionNote(area: CoverageArea): string {
-  return 'Nadležnost udruženja ' + area.jurisdictions.map(item => {
-    const first = businessDay(item.validFrom), last = item.validUntil ? shiftDate(businessDay(item.validUntil), -1) : ''
-    return (first > today ? 'od ' + calendarDate(first) + ' ' : '') + (last ? 'do ' + calendarDate(last) : 'bez krajnjeg roka')
-  }).join('; ')
 }
 function priceLabel(version: ProductVersion): string {
   return Number(version.price) === 0 ? 'Besplatna · osnov: ' + version.exemptionBasis : amountLabel(version.price)

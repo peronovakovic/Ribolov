@@ -43,6 +43,24 @@ const plivaEnd = shiftDay(businessToday, 120), plivaLast = shiftDay(plivaEnd, -1
 const permitAreas = [{ id: uuid(31), name: 'Vrbas – donji tok', jurisdictions: [{ validFrom: date, validUntil: null }] },
   { id: uuid(32), name: 'Pliva', jurisdictions: [{ validFrom: date, validUntil: plivaEnd + 'T10:00:00Z' }] }]
 let permitProducts = []
+// Bans keep instants; a day starts at midnight in Sarajevo. The association manages Pliva until plivaEnd, so a ban there has effect until then.
+const sarajevoMidnight = day => {
+  const utc = new Date(day + 'T00:00:00Z')
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Sarajevo', hour: '2-digit', hourCycle: 'h23' }).format(utc))
+  return new Date(utc.getTime() - hour * 3600000).toISOString()
+}
+let fishingBans = []
+const banView = item => {
+  const now = new Date().toISOString(), limit = item.area.id === uuid(32) ? sarajevoMidnight(plivaEnd) : null
+  const end = item.liftedAt ? (item.liftedAt > item.startsAt ? item.liftedAt : item.startsAt) : item.endsAt
+  const effectiveUntil = limit && (!end || limit < end) ? limit : end
+  const state = item.liftedAt && item.liftedAt <= item.startsAt ? 'WITHDRAWN' : now < item.startsAt ? 'SCHEDULED'
+    : !effectiveUntil || now < effectiveUntil ? 'ACTIVE' : item.liftedAt ? 'LIFTED' : 'ENDED'
+  return { ...item, state, effectiveUntil, endsWithJurisdiction: effectiveUntil !== null && effectiveUntil === limit && effectiveUntil !== end }
+}
+// Bans in effect first, then the scheduled ones, then the rest; each group from the latest start, as the server does.
+const banOrder = { ACTIVE: 0, SCHEDULED: 1 }
+const banList = () => fishingBans.map(banView).sort((a, b) => (banOrder[a.state] ?? 2) - (banOrder[b.state] ?? 2) || b.startsAt.localeCompare(a.startsAt))
 // Published versions with their state and the day the next one takes over, then the draft for the administrator, as the server does.
 const permitView = (item, staff) => {
   const published = item.versions.filter(version => version.publishedAt).sort((a, b) => a.validFrom.localeCompare(b.validFrom))
@@ -331,6 +349,40 @@ try {
       assert.equal(body.version, draft.version, 'Saving carries the version of the draft that was shown')
       Object.assign(draft, offer(), { version: draft.version + 1 })
       return respond(permitView(item, staff))
+    }
+    if (path === '/api/v1/fishing-bans' || path.startsWith('/api/v1/fishing-bans/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/fishing-bans'.length)
+      assert.ok([association, operator].includes(staff), 'Bans are read by association staff only')
+      if (req.method() === 'GET') {
+        if (rest === '') return respond(banList())
+        assert.equal(rest, '/areas')
+        assert.equal(staff, association, 'Only the administrator chooses the area of a ban')
+        return respond(permitAreas)
+      }
+      assert.equal(staff, association, 'Only the administrator publishes and lifts bans')
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON() ?? {}
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'fishing-bans' + rest, context: staff, body })
+      assert.ok(body.reason?.trim(), 'Publishing and lifting state a reason')
+      const now = new Date().toISOString()
+      if (rest === '') {
+        for (const day of [body.firstDay, body.lastDay]) assert.ok(day === null || /^\d{4}-\d{2}-\d{2}$/.test(day), 'A ban is published by calendar days')
+        assert.ok(body.firstDay === null || body.firstDay >= businessToday, 'A ban is never backdated')
+        assert.ok(body.lastDay === null || body.lastDay >= (body.firstDay ?? businessToday), 'The last day is not before the first one')
+        const area = permitAreas.find(item => item.id === body.areaId)
+        if (area.id === uuid(32) && body.firstDay >= plivaEnd) return respond({ detail: 'Udruženje ne upravlja područjem „Pliva” na prvi dan zabrane. Izaberite drugi početak.' }, 409)
+        const item = { id: uuid(250 + fishingBans.length), version: 0, area: { id: area.id, name: area.name },
+          startsAt: body.firstDay && body.firstDay > businessToday ? sarajevoMidnight(body.firstDay) : now,
+          endsAt: body.lastDay ? sarajevoMidnight(shiftDay(body.lastDay, 1)) : null, reason: body.reason.trim(), createdBy: 'Test administrator', createdAt: now,
+          liftedAt: null, liftedBy: null, liftReason: null }
+        fishingBans.push(item)
+        return respond(banView(item), 201)
+      }
+      const item = fishingBans.find(candidate => rest === '/' + candidate.id + '/lifting')
+      assert.equal(body.version, item.version, 'Lifting carries the version of the ban that was shown')
+      Object.assign(item, { version: item.version + 1, liftedAt: now, liftedBy: 'Test administrator', liftReason: body.reason.trim() })
+      return respond(banView(item))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -786,6 +838,72 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).count(), 0, 'A retired product gets no new versions')
   assert.equal(calls.filter(call => call.resource.startsWith('permit-products') && call.context !== association).length, 0)
 
+  // The administrator publishes bans on areas the association manages, reviewing each one first; a ban cannot start where the jurisdiction has ended.
+  await page.getByRole('button', { name: 'Zabrane ribolova', exact: true }).click()
+  await checkText(page, 'Udruženje nema objavljenih zabrana ribolova.')
+  await page.getByRole('button', { name: 'Nova zabrana', exact: true }).click()
+  await page.getByLabel('Područje').selectOption(uuid(32))
+  await checkText(page, 'Nadležnost udruženja do ' + dayLabel(plivaLast))
+  await page.getByLabel('Od izabranog dana').check()
+  await page.getByLabel('Prvi dan zabrane').fill(plivaEnd)
+  await page.getByLabel('Razlog zabrane').fill('Mrijest mladice')
+  await page.getByRole('button', { name: 'Pregledaj objavu', exact: true }).click()
+  await checkText(page, 'Objava zabrane · Pliva')
+  await checkText(page, 'Ribolov je zabranjen na cijelom području Pliva od ' + dayLabel(plivaEnd) + ' do daljnjeg. Razlog: Mrijest mladice')
+  await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
+  await checkText(page, 'Udruženje ne upravlja područjem „Pliva” na prvi dan zabrane. Izaberite drugi početak.')
+  await page.getByLabel('Prvi dan zabrane').fill(shiftDay(businessToday, 10))
+  await page.getByRole('button', { name: 'Pregledaj objavu', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
+  await checkText(page, 'Zabrana je objavljena i važi od ' + dayLabel(shiftDay(businessToday, 10)))
+  assert.deepEqual(calls.at(-1).body, { areaId: uuid(32), firstDay: shiftDay(businessToday, 10), lastDay: null, reason: 'Mrijest mladice' })
+  await checkText(page, 'Djeluje zaključno s ' + dayLabel(plivaLast) + ', dok udruženje upravlja područjem.')
+  await page.getByRole('button', { name: 'Nova zabrana', exact: true }).click()
+  await page.getByLabel('Područje').selectOption(uuid(31))
+  await page.getByLabel('Zaključno s izabranim danom').check()
+  await page.getByLabel('Posljednji dan zabrane').fill(shiftDay(businessToday, 12))
+  await page.getByLabel('Razlog zabrane').fill('Zagađenje nakon izlivanja')
+  await page.screenshot({ path: '../.cache/bans-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Pregledaj objavu', exact: true }).click()
+  await checkText(page, 'Ribolov je zabranjen na cijelom području Vrbas – donji tok od objave zaključno s ' + dayLabel(shiftDay(businessToday, 12))
+    + ' Razlog: Zagađenje nakon izlivanja')
+  await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
+  await checkText(page, 'Zabrana je objavljena i odmah važi.')
+  assert.deepEqual(calls.at(-1).body, { areaId: uuid(31), firstDay: null, lastDay: shiftDay(businessToday, 12), reason: 'Zagađenje nakon izlivanja' })
+  assert.equal(await page.locator('tr.ban-active').count(), 1, 'The ban in effect is marked')
+  assert.match(await page.locator('tbody tr').first().innerText(), /Vrbas – donji tok[\s\S]*Na snazi/, 'Bans in effect come first')
+  await page.screenshot({ path: '../.cache/bans-admin.png', fullPage: true })
+  // An operator reads the bans of the association and changes nothing.
+  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await page.getByRole('button', { name: 'Zabrane ribolova', exact: true }).click()
+  await checkText(page, 'Prikazane su zabrane ribolova udruženja. Objavljuje ih i ukida administrator udruženja.')
+  await page.locator('td', { hasText: 'Zagađenje nakon izlivanja' }).waitFor()
+  for (const name of ['Nova zabrana', 'Ukini', 'Povuci']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, 'Operators only read bans')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/bans-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Bans fit a mobile viewport')
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  // The administrator lifts the ban in effect and withdraws the scheduled one; both stay in the record.
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await page.getByRole('button', { name: 'Zabrane ribolova', exact: true }).click()
+  await page.getByRole('button', { name: 'Ukini', exact: true }).click()
+  await checkText(page, 'Ukidanje zabrane · Vrbas – donji tok')
+  await page.getByLabel('Razlog ukidanja').fill('Voda je sanirana')
+  await page.getByRole('button', { name: 'Potvrdi ukidanje', exact: true }).click()
+  await checkText(page, 'Zabrana je ukinuta i više ne važi.')
+  assert.equal(calls.at(-1).resource, 'fishing-bans/' + fishingBans[1].id + '/lifting')
+  assert.deepEqual(calls.at(-1).body, { version: 0, reason: 'Voda je sanirana' })
+  await page.getByRole('button', { name: 'Povuci', exact: true }).click()
+  await checkText(page, 'Povlačenje zakazane zabrane · Pliva')
+  await page.getByLabel('Razlog povlačenja').fill('Pogrešan datum')
+  await page.getByRole('button', { name: 'Potvrdi povlačenje', exact: true }).click()
+  await checkText(page, 'Zakazana zabrana je povučena i neće važiti.')
+  assert.equal(calls.at(-1).resource, 'fishing-bans/' + fishingBans[0].id + '/lifting')
+  await page.locator('td', { hasText: 'Povučena prije početka' }).waitFor()
+  await page.locator('td', { hasText: 'Ukinuta' }).waitFor()
+  for (const name of ['Ukini', 'Povuci']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, 'A lifted ban takes no further decision')
+  assert.equal(calls.filter(call => call.resource.startsWith('fishing-bans') && call.context !== association).length, 0)
+
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
@@ -858,7 +976,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

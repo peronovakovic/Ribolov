@@ -65,7 +65,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 - **Naziv nije jedinstven** i može se razlikovati između verzija istog proizvoda.
 - **Nema retroaktivne ponude.** Prvi dan objavljene verzije nije prije dana objave.
 - **Nadležnost se provjerava pri objavi.** Kasnije skraćenje nadležnosti ne mijenja objavljenu verziju. Zahtjev i izdavanje moraće ponovo provjeriti obuhvat.
-- **Zabrane ne sprečavaju objavu.** Potpuna zabrana u obuhvatu (ODL-07, POD-06) blokiraće prodaju kada zabrane budu postojale.
+- **Zabrane ne sprečavaju objavu.** Potpuna zabrana u obuhvatu (ODL-07, POD-06) blokiraće nove zahtjeve za dozvole, a ne ponudu; vidi [Zabrane ribolova](Zabrane_ribolova.md).
 - **Autor i vrijeme su na zapisima.** Ko je proizvod unio i povukao i ko je verziju pripremio i objavio vidi se u katalogu. Katalog ne upisuje događaje u administrativni audit.
 
 ## Model i granice modula
@@ -126,7 +126,7 @@ Web ima karticu „Katalog dozvola” za administratora i operatera udruženja. 
 ## Šta nije obuhvaćeno
 
 - Zahtjev za dozvolu, izračun iznosa, izdavanje, QR i provjera dozvole (DOZ-04 do DOZ-12).
-- Reviri, verzije pravila i uslova (POD-04) i zabrane koje blokiraju prodaju (POD-06).
+- Reviri i verzije pravila i uslova (POD-04). Zabrane (POD-06) postoje od V012, a prodaju će blokirati zahtjev za dozvolu.
 - Javni katalog, portal ribolovca i pregled kataloga za savez i ministarstvo.
 - Kategorije članstva kao uslov za kupovinu.
 - Događaji kataloga u administrativnom auditu.
