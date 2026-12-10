@@ -191,13 +191,10 @@ class PostgresMembershipIT {
 
         try (var connection = runtime.getConnection()) {
             connection.setAutoCommit(false);
-            // No identity, a warden, a session without the second factor, the administrative context and the system level see nothing.
+            // No identity, a warden, the administrative context and the system level see nothing.
             for (String table : TABLES) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
             connection.rollback();
-            operational(connection, wardenA, wardenARole, "2");
-            for (String table : TABLES) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
-            connection.rollback();
-            operational(connection, operatorA, operatorARole, "1");
+            operational(connection, wardenA, wardenARole);
             for (String table : TABLES) assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
             connection.rollback();
             administrative(connection, adminA, adminARole);
@@ -208,7 +205,7 @@ class PostgresMembershipIT {
             connection.rollback();
 
             // Staff see the records of their own association only; the history is part of the record for operators too.
-            operational(connection, operatorA, operatorARole, "2");
+            operational(connection, operatorA, operatorARole);
             assertThat(count(connection, "SELECT count(*) FROM membership.membership_category")).isEqualTo(2);
             assertThat(count(connection, "SELECT count(*) FROM membership.membership_fee")).isEqualTo(2);
             assertThat(count(connection, "SELECT count(*) FROM membership.membership")).isEqualTo(1);
@@ -230,17 +227,17 @@ class PostgresMembershipIT {
                     "DELETE FROM membership.membership_event", "UPDATE membership.membership SET start_date = '2020-01-01'",
                     "UPDATE membership.membership SET fee_id = '" + spareFee + "'", "UPDATE membership.membership_event SET reason = 'Izmijenjeno'",
                     "UPDATE membership.membership_category SET name = 'Izmijenjeno'", "UPDATE membership.membership_fee SET valid_from = '2020-01-01'")) {
-                operational(connection, operatorA, operatorARole, "2");
+                operational(connection, operatorA, operatorARole);
                 try (var q = connection.createStatement()) { assertSqlState("42501", () -> q.executeUpdate(forbidden)); }
                 connection.rollback();
             }
-            operational(connection, operatorA, operatorARole, "2");
+            operational(connection, operatorA, operatorARole);
             try (var q = connection.createStatement()) {
                 assertSqlState("23514", () -> q.executeUpdate(request.formatted(foreignPerson, "REQUESTED", operatorARole)));
             }
             connection.rollback();
             // What an operator may not change is simply not there to be changed.
-            operational(connection, operatorA, operatorARole, "2");
+            operational(connection, operatorA, operatorARole);
             try (var q = connection.createStatement()) {
                 assertThat(q.executeUpdate("UPDATE membership.membership_category SET retired_at = CURRENT_TIMESTAMP")).isZero();
                 assertThat(q.executeUpdate("UPDATE membership.membership_fee SET amount = 1")).isZero();
@@ -251,14 +248,14 @@ class PostgresMembershipIT {
                 assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership SET status = 'SUSPENDED' WHERE id = '" + membership + "'"));
             }
             connection.rollback();
-            operational(connection, operatorA, operatorARole, "2");
+            operational(connection, operatorA, operatorARole);
             try (var q = connection.createStatement()) {
                 assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership SET status = 'SUSPENDED' WHERE id = '" + membership + "'"));
             }
             connection.rollback();
 
             // The administrator follows the same order of statuses and cannot reopen what is closed or retired.
-            operational(connection, adminA, adminARole, "2");
+            operational(connection, adminA, adminARole);
             try (var q = connection.createStatement()) {
                 assertThat(q.executeUpdate("UPDATE membership.membership SET status = 'APPROVED' WHERE id = '" + membership + "'")).isEqualTo(1);
                 assertThat(q.executeUpdate("UPDATE membership.membership SET status = 'SUSPENDED' WHERE id = '" + membership + "'")).isEqualTo(1);
@@ -266,20 +263,20 @@ class PostgresMembershipIT {
                 assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership SET status = 'APPROVED' WHERE id = '" + membership + "'"));
             }
             connection.rollback();
-            operational(connection, adminA, adminARole, "2");
+            operational(connection, adminA, adminARole);
             try (var q = connection.createStatement()) {
                 assertThat(q.executeUpdate("UPDATE membership.membership_fee SET amount = 11 WHERE id = '" + spareFee + "'")).isEqualTo(1);
                 assertThat(q.executeUpdate("UPDATE membership.membership_category SET retired_at = CURRENT_TIMESTAMP WHERE id = '" + spare + "'")).isEqualTo(1);
                 assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.membership_category SET retired_at = NULL WHERE id = '" + spare + "'"));
             }
             connection.rollback();
-            operational(connection, adminA, adminARole, "2");
+            operational(connection, adminA, adminARole);
             try (var q = connection.createStatement()) {
                 // The amount a membership was requested under is final, even for the administrator.
                 assertSqlState("23514", () -> q.executeUpdate("UPDATE membership.membership_fee SET amount = 1 WHERE id = '" + fee + "'"));
             }
             connection.rollback();
-            operational(connection, adminA, adminARole, "2");
+            operational(connection, adminA, adminARole);
             try (var q = connection.createStatement()) {
                 assertThat(q.executeUpdate("UPDATE membership.membership_fee SET amount = 1 WHERE category_id = '" + categoryB + "'")).isZero();
                 assertSqlState("42501", () -> q.executeUpdate("INSERT INTO membership.membership_category(id,organization_id,name) VALUES ('" + UUID.randomUUID() + "','" + b + "','Tuđa')"));
@@ -356,16 +353,16 @@ class PostgresMembershipIT {
     private UUID person(UUID staff, UUID assignment, String firstName, String lastName) {
         return people.register(caller(staff), assignment, new PersonRegistry.Register(firstName, lastName, LocalDate.of(1990, 5, 17), "BA", null, null, false)).person().id();
     }
-    private OperationalAccess.Caller caller(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString(), "2", Instant.now()); }
-    private void operational(Connection c, UUID user, UUID assignment, String acr) throws SQLException {
+    private OperationalAccess.Caller caller(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString()); }
+    private void operational(Connection c, UUID user, UUID assignment) throws SQLException {
         try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
-                + " set_config('ribolov.operation_assignment_id', ?, true), set_config('ribolov.acr', ?, true)")) {
-            q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.setString(4, acr); q.execute();
+                + " set_config('ribolov.operation_assignment_id', ?, true)")) {
+            q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.execute();
         }
     }
     private void administrative(Connection c, UUID user, UUID assignment) throws SQLException {
         try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
-                + " set_config('ribolov.assignment_id', ?, true), set_config('ribolov.acr', '2', true), set_config('ribolov.auth_time', ?, true)")) {
+                + " set_config('ribolov.assignment_id', ?, true), set_config('ribolov.auth_time', ?, true)")) {
             q.setString(1, ISSUER); q.setString(2, user.toString()); q.setString(3, assignment.toString()); q.setString(4, Long.toString(Instant.now().getEpochSecond())); q.execute();
         }
     }

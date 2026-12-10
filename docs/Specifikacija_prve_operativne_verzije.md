@@ -12,6 +12,8 @@ Za poslovni pregled prvo pročitati poglavlja 1–4 i 20; za implementaciju proc
 
 Dopuna 23.11.2026: po zahtjevu korisnika poslovna kolona `code`/šifra se ne uvodi. Veze lokalnih entiteta implementiraju se stvarnim JPA relacijama i stranim ključevima, bez povezivanja preko kodova ili naziva. Tehnički identifikatori u API-ju i identitet vanjskog OIDC sistema nisu poslovne šifre.
 
+Dopuna 10.12.2026: po zahtjevu korisnika prijava ne koristi drugi faktor (OTP), ni za jednu ulogu. Svi korisnici se prijavljuju lozinkom. Osjetljive administrativne izmjene i prihvatanje poziva za ulogu traže prijavu ne stariju od pet minuta. Povezivanje naloga s osobom potvrđuje se jednokratnim kodom poslanim na adresu iz poziva. Izmijenjeni su IAM-06, OSO-07, OFF-04, NFR-07 i zajednički ekrani u 14.1.
+
 ## 1 Cilj i granice prve verzije
 
 ### 1.1 Poslovni rezultat
@@ -135,7 +137,7 @@ Konkretne cijene, kategorije dozvola, nadležnosti nad vodama, dozvoljene vrste 
 
 **IAM-05** Deaktiviranje naloga ili uloge blokira naredni online zahtjev i buduće sinhronizacije. Offline ograničenje opoziva obrađeno je u poglavlju 11. Brisanje naloga ne briše istorijske poslovne zapise.
 
-**IAM-06** Pozivi administratorima i operaterima su jednokratni, važe 48 sati i vezani su za potvrđenu adresu elektronske pošte. Operativne privilegovane uloge koriste drugi faktor prijave. Lozinke, tokeni i ključevi nikada se ne bilježe u audit zapisima.
+**IAM-06** Pozivi administratorima i operaterima su jednokratni, važe 48 sati i vezani su za potvrđenu adresu elektronske pošte. Prijava koristi lozinku, bez drugog faktora. Izmjene organizacija, korisnika, uloga, područja i teritorijalnih ovlaštenja te prihvatanje poziva zahtijevaju prijavu ne stariju od pet minuta. Lozinke, tokeni i ključevi nikada se ne bilježe u audit zapisima.
 
 ## 5 Organizacije i početno postavljanje
 
@@ -167,7 +169,7 @@ Datum rođenja ne smije biti u budućnosti. Predloženi pilot prag je 18 navrše
 
 **OSO-06** Operater pretražuje osobe vezane za svoje udruženje. Za osobu drugog udruženja koristi jednokratni kod povezivanja koji osoba daje iz vlastitog portala ili zahtjev za kontrolisano razrješenje identiteta. Ne postoji javna ni operaterska globalna pretraga ličnih podataka. Na nejasno podudaranje izdavanje čeka razrješenje.
 
-**OSO-07** Povezivanje postojećeg članstva s nalogom zahtijeva potvrđen nalog i jednokratni poziv operatera nakon provjere identiteta. Sam unos broja članske kartice ili poznavanje datuma rođenja nije dovoljan. Jedna osoba može imati najviše jedan aktivni nalog za portal.
+**OSO-07** Povezivanje postojećeg članstva s nalogom zahtijeva potvrđen nalog i jednokratni poziv operatera nakon provjere identiteta. Osoba povezivanje potvrđuje šestocifrenim kodom poslanim na adresu iz poziva; kod važi 10 minuta i dopušta pet pokušaja. Sam unos broja članske kartice ili poznavanje datuma rođenja nije dovoljan. Jedna osoba može imati najviše jedan aktivni nalog za portal.
 
 **OSO-08** Kontrolisano spajanje duplikata provodi SYS kroz odobreni pristup podrške i odobrenje pogođenih udruženja. Čuvaju se izvorni identifikatori, referenca na kanonsku osobu i audit. Istorijski sadržaj izdatih dozvola ostaje nepromijenjen; izvještaji jedinstvenih osoba koriste kanonski identitet.
 
@@ -313,7 +315,7 @@ Ista uplata ne može biti u cijelosti neutralisana i stornom i povratom. Ove ope
 
 ### 11.3 Registracija uređaja i paket za teren
 
-**OFF-04** ADM odobrava terenski uređaj aktivnom ribočuvaru. Uređaj ima stabilan identifikator, vlasnika, status, posljednju sinhronizaciju i istoriju opoziva. Prva prijava, promjena korisnika i obnova isteklog offline ovlaštenja zahtijevaju internet i drugi faktor prijave.
+**OFF-04** ADM odobrava terenski uređaj aktivnom ribočuvaru. Uređaj ima stabilan identifikator, vlasnika, status, posljednju sinhronizaciju i istoriju opoziva. Prva prijava, promjena korisnika i obnova isteklog offline ovlaštenja zahtijevaju internet i ponovnu prijavu lozinkom.
 
 **OFF-05** Paket sadrži samo ovlaštena područja, geometrije i pravila, poznate zabrane, potrebne javne ključeve i minimum podataka o relevantnim dozvolama. Uključuje dozvole čiji obuhvat siječe dodijeljeno područje, čiji kraj nije stariji od 24 sata i čiji početak nije dalje od sedam dana od vremena paketa. Aktivne godišnje dozvole ulaze po istom pravilu. Uključuju se poznati opozivi za obuhvaćene zapise. Kontakti i uplate se ne preuzimaju.
 
@@ -415,7 +417,7 @@ Model je logički i ne propisuje konkretan programski jezik ili bazu. Svi poslov
 
 | Interfejs | Ekrani i ključne radnje |
 | --- | --- |
-| Zajednički | Prijava, drugi faktor, oporavak pristupa, izbor aktivne uloge, obavještenja i odjava |
+| Zajednički | Prijava, oporavak pristupa, izbor aktivne uloge, obavještenja i odjava |
 | SYS | Organizacije, nadležnosti, početni administratori, podrška, tehnički audit i status sinhronizacije |
 | ADM i OPE | Početni pregled, članovi, osoba i članstva, zahtjevi, naplata, izdavanje, dozvole i štampa |
 | Samo ADM | Katalog, cijene, područja i pravila, osoblje, ribočuvari i uređaji, opozivi, korekcije, povrati i audit |
@@ -499,7 +501,7 @@ Brojčane vrijednosti su predloženi ciljevi za ODL-11. Testovi koriste sinteti�
 
 ### 16.3 Zaštita i odgovornost za podatke
 
-**NFR-07** Saobraćaj je šifrovan; servisne tajne i privatni ključevi nisu u izvornom kodu ili klijentskoj aplikaciji. Serverski pristup dokumentima i fotografijama uvijek provjerava ovlaštenje, uključujući privremene veze za preuzimanje. Administrativna i terenska prijava koriste drugi faktor; oporavak pristupa bilježi se i opoziva stare sesije.
+**NFR-07** Saobraćaj je šifrovan; servisne tajne i privatni ključevi nisu u izvornom kodu ili klijentskoj aplikaciji. Serverski pristup dokumentima i fotografijama uvijek provjerava ovlaštenje, uključujući privremene veze za preuzimanje. Prijava ne koristi drugi faktor; osjetljive radnje traže nedavnu prijavu prema IAM-06, a oporavak pristupa bilježi se i opoziva stare sesije.
 
 **NFR-08** Online sesija administracije zaključava se nakon 30 minuta neaktivnosti. Ponovna provjera autentifikacije traži se prije promjene privilegija i pristupa podrške. Ograničenje pokušaja prijave i pretrage sprečava pogađanje lozinki i masovno ispitivanje brojeva dozvola, uz postupak odblokiranja legitimnog korisnika.
 

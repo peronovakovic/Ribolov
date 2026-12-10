@@ -6,7 +6,8 @@ import { resolve } from 'node:path'
 export async function verifyLoginTheme(browser, loginUrl, screenshotDirectory) {
   if (screenshotDirectory) await mkdir(screenshotDirectory, { recursive: true })
   for (const width of [1280, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'bs' })
+    // An English browser must still open the login in Serbian by default.
+    const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'en-US' })
     const page = await context.newPage()
     const failures = []
     page.on('pageerror', error => failures.push(error.message))
@@ -15,7 +16,7 @@ export async function verifyLoginTheme(browser, loginUrl, screenshotDirectory) {
     })
     async function checkScreen(name) {
       await page.locator('body.ribolov-auth').waitFor()
-      assert.equal(await page.locator('html').getAttribute('lang'), 'bs')
+      assert.equal(await page.locator('html').getAttribute('lang'), 'sr')
       assert.equal(await page.locator('.ribolov-brand strong').innerText(), 'Ribolov')
       assert.equal(await page.locator('.ribolov-back').count(), 1)
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: mobile overflow`)
@@ -59,5 +60,5 @@ export async function verifyLoginTheme(browser, loginUrl, screenshotDirectory) {
       assert.deepEqual(failures, [])
     } finally { await context.close() }
   }
-  console.log('PASS: Ribolov login theme, localised errors, registration/reset screens, language switch, password visibility, desktop/mobile layout')
+  console.log('PASS: Ribolov login theme, Serbian by default in an English browser, localised errors, registration/reset screens, language switch, password visibility, desktop/mobile layout')
 }

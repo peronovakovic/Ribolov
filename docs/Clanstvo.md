@@ -79,7 +79,7 @@ Promjena i njen zapis u historiji nastaju u istoj transakciji. Odobravanje prije
 
 Migracija V008 dodaje `membership.membership_category`, `membership.membership_fee`, `membership.membership` i `membership.membership_event`.
 
-- Službenik čita kategorije, cijene, članstva i historiju samo svog udruženja. Bez provjerenog identiteta, drugog faktora i operativnog konteksta nije vidljiv nijedan red. Administrator sistema, ribočuvar i administrativni kontekst ne vide ništa.
+- Službenik čita kategorije, cijene, članstva i historiju samo svog udruženja. Bez provjerenog identiteta i operativnog konteksta nije vidljiv nijedan red. Administrator sistema, ribočuvar i administrativni kontekst ne vide ništa.
 - Kategorije i cijene upisuje i mijenja samo administrator udruženja. Runtime račun može promijeniti samo povlačenje kategorije, iznos cijene i stanje članstva.
 - Okidač odbija promjenu iznosa cijene na koju se poziva neko članstvo, čak i administratoru. Upis članstva zaključava red cijene, pa se ispravka i novi zahtjev ne mogu mimoići.
 - Okidač pri upisu članstva provjerava da kategorija, cijena, autor i evidencija osobe pripadaju istom udruženju i da je cijena upravo ona koja važi na prvi dan perioda. Runtime račun upisuje samo zahtjev, u svoje ime.
@@ -130,7 +130,7 @@ Lokalno, 5.12.2026.:
 | Browser scenarij | Prošlo, s kontrolisanim API odgovorima |
 | OpenAPI ugovor | Sve reference se razrješavaju; 44 putanje, 52 operacije |
 
-Testovi bez PostgreSQL-a pokrivaju kategorije i cjenovnik, cijenu prvog dana perioda i njenu nepromjenjivost poslije zahtjeva, prelaze stanja po ulozi, obavezan razlog, zabranu preklapanja, neispravne periode i iznose te HTTP sloj s CSRF-om i drugim faktorom.
+Testovi bez PostgreSQL-a pokrivaju kategorije i cjenovnik, cijenu prvog dana perioda i njenu nepromjenjivost poslije zahtjeva, prelaze stanja po ulozi, obavezan razlog, zabranu preklapanja, neispravne periode i iznose te HTTP sloj s CSRF-om.
 
 PostgreSQL testovi rade runtime računom. Pokrivaju tok kroz servise, izolaciju dva udruženja, RLS za sve četiri tabele, zabranjene upise i brisanja, okidače i ograničenja u bazi te dva istovremena odobravanja zahtjeva koji se preklapaju, od kojih uspijeva jedno.
 

@@ -16,7 +16,7 @@ onMounted(()=>{if(props.signedIn)void preview()})
 <template>
 <section class="workspace" aria-labelledby="invitation-heading">
 <h2 id="invitation-heading">Poziv za poslovnu ulogu</h2>
-<p v-if="!signedIn">Prijavite se ili napravite nalog s adresom na koju je poslan poziv. Potrebni su potvrđena adresa e-pošte i drugi faktor prijave.</p>
+<p v-if="!signedIn">Prijavite se ili napravite nalog s adresom na koju je poslan poziv. Potrebna je potvrđena adresa e-pošte.</p>
 <a v-if="!signedIn" class="primary compact" href="/oauth2/authorization/keycloak">Prijavi se za prihvatanje</a>
 <div v-if="error" class="admin-notice error" role="alert"><p>{{error}}</p><a v-if="reauth" href="/oauth2/authorization/keycloak">Obnovi prijavu</a><button v-else class="text-button" :disabled="busy" @click="preview">Provjeri ponovo</button></div>
 <p v-if="busy" role="status">Provjera poziva…</p>

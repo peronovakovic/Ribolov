@@ -15,6 +15,8 @@ export interface PersonDetails { person: Person; registeredAt: string; registere
 /** `actor` is null when the person acted with their own account. */
 export interface PersonEvent { id: string; occurredAt: string; action: string; actor: string | null; actorRole: Role; reason: string | null; previousFirstName: string | null; previousLastName: string | null; previousBirthDate: string | null }
 export interface AccountLinkPreview { organization: string; firstName: string; lastName: string; expiresAt: string }
+/** The code sent to the invited address; a new one may be requested from `resendAfter`. */
+export interface AccountLinkCode { expiresAt: string; resendAfter: string }
 
 export const identityStatuses: Record<IdentityStatus, string> = { UNVERIFIED: 'Nije potvrđen', VERIFIED: 'Potvrđen' }
 export const verificationMethods: Record<VerificationMethod, string> = { ID_CARD: 'Lična karta', PASSPORT: 'Pasoš', DRIVING_LICENCE: 'Vozačka dozvola', OTHER: 'Drugi način' }
@@ -32,13 +34,13 @@ export function calendarDate(value: string | null): string {
 }
 
 /** For the invited person: the link is sent in the request body together with a CSRF token. */
-export async function accountLinkRequest<T>(action: 'preview' | 'accept', token: string): Promise<T> {
+export async function accountLinkRequest<T>(action: 'preview' | 'code' | 'accept', token: string, code?: string): Promise<T> {
   const csrfResponse = await fetch('/api/v1/csrf', { credentials: 'same-origin', cache: 'no-store' })
   if (!csrfResponse.ok) throw new ApiError('Obnovite prijavu.', csrfResponse.status, true)
   const csrf = await csrfResponse.json()
   if (typeof csrf.headerName !== 'string' || typeof csrf.token !== 'string') throw new Error('Zaštita zahtjeva nije dostupna.')
   const response = await fetch('/api/v1/account-invitations/' + action, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', [csrf.headerName]: csrf.token }, body: JSON.stringify({ token }) })
+    headers: { 'Content-Type': 'application/json', [csrf.headerName]: csrf.token }, body: JSON.stringify(code === undefined ? { token } : { token, code }) })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(typeof data.detail === 'string' ? data.detail
     : 'Poziv nije dostupan. Provjerite prijavljeni nalog i važenje poziva.', response.status, data.reauthenticate === true || response.status === 401)

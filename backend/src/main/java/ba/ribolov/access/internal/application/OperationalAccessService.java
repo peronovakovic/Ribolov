@@ -1,7 +1,6 @@
 package ba.ribolov.access.internal.application;
 
 import ba.ribolov.access.api.OperationalAccess;
-import ba.ribolov.access.api.ReauthenticationRequired;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
 import jakarta.persistence.EntityManager;
@@ -29,12 +28,10 @@ class OperationalAccessService implements OperationalAccess {
         var context = contexts.require(caller.issuer(), caller.subject(), contextId);
         if (context.organization() == null || !allowedRoles.contains(context.role()))
             throw new AccessDeniedException("Izabrana uloga nema pristup ovoj evidenciji.");
-        if (!"2".equals(caller.acr())) throw new ReauthenticationRequired();
         if (databaseContext) {
             // A separate setting keeps operational work from gaining administrative row policies.
             em.createNativeQuery("""
-                    select set_config('ribolov.operation_assignment_id', :id, true), set_config('ribolov.acr', '2', true),
-                           set_config('ribolov.assignment_id', '', true)
+                    select set_config('ribolov.operation_assignment_id', :id, true), set_config('ribolov.assignment_id', '', true)
                     """).setParameter("id", contextId.toString()).getSingleResult();
         }
         return em.find(RoleAssignment.class, contextId);

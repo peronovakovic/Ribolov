@@ -91,12 +91,12 @@ public class InvitationService {
         } else {user=matches.getFirst();if(!user.isActive())throw new AccessDeniedException("Nalog nije aktivan.");}
         var assignment=new RoleAssignment(user,i.getRole(),i.getOrganization(),now(),i.getValidUntil());
         em.persist(assignment);em.flush();i.accept(assignment,now());em.flush();
-        audit(user,i,assignment,AdministrationEvent.Action.INVITATION_ACCEPTED,"Prihvatanje jednokratnog poziva uz potvrđenu adresu i MFA");
+        audit(user,i,assignment,AdministrationEvent.Action.INVITATION_ACCEPTED,"Prihvatanje jednokratnog poziva uz potvrđenu adresu i svježu prijavu");
         return new Accepted(assignment.getId(),assignment.getRole(),i.getOrganization().getName());
     }
     private String recipientContext(InvitationCaller caller,String token) {
         var identity=caller.identity();var now=now();
-        if(!"2".equals(identity.acr()) || identity.authenticatedAt()==null
+        if(identity.authenticatedAt()==null
             ||identity.authenticatedAt().isBefore(now.minusSeconds(300))||identity.authenticatedAt().isAfter(now.plusSeconds(30)))
             throw new ReauthenticationRequired();
         if(!caller.emailVerified())throw new AccessDeniedException("Prvo potvrdite adresu e-pošte u sistemu za prijavu.");
@@ -106,7 +106,7 @@ public class InvitationService {
         if(databaseContext) em.createNativeQuery("""
             select set_config('ribolov.issuer',:issuer,true),set_config('ribolov.subject',:subject,true),
                    set_config('ribolov.invitation_hash',:hash,true),set_config('ribolov.verified_email',:email,true),
-                   set_config('ribolov.acr','2',true),set_config('ribolov.auth_time',:time,true),
+                   set_config('ribolov.auth_time',:time,true),
                    set_config('ribolov.assignment_id','',true),set_config('ribolov.invitation_worker','',true)
             """).setParameter("issuer",identity.issuer()).setParameter("subject",identity.subject()).setParameter("hash",hash)
             .setParameter("email",email).setParameter("time",Long.toString(identity.authenticatedAt().getEpochSecond())).getSingleResult();

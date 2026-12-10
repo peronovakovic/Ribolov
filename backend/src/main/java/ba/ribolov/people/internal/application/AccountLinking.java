@@ -4,7 +4,9 @@ import ba.ribolov.access.api.OneTimeLinks;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.PortalAccounts;
 import ba.ribolov.access.api.Role;
+import ba.ribolov.notifications.api.EmailDelivery;
 import ba.ribolov.people.internal.domain.AccountInvitation;
+import ba.ribolov.people.internal.domain.AccountLinkCode;
 import ba.ribolov.people.internal.domain.PersonEvent;
 import ba.ribolov.people.model.Person;
 import ba.ribolov.people.model.PersonAccount;
@@ -12,6 +14,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.OptimisticLockException;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,14 +24,23 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Connects a person to their own portal account. Staff invite a person whose identity they have
- * checked in person; the person accepts with a verified e-mail address and a fresh second-factor
- * login. Knowing a membership number or a birth date is never enough.
+ * checked in person; the person accepts with a verified e-mail address and a one-time code sent to
+ * that address. Knowing a membership number or a birth date is never enough.
  */
 @Service
 @Transactional
 public class AccountLinking {
     /** Part of the signed link text, so these links are useless anywhere else. */
     static final String LINK_PURPOSE = "account-link";
+    private static final SecureRandom CODES = new SecureRandom();
+
+    /** A wrong code is counted, so the attempt is kept even though the request fails. */
+    public static class WrongCode extends IllegalArgumentException {
+        WrongCode(int remaining) {
+            super(remaining > 0 ? "Kod nije ispravan. Preostalo pokušaja: " + remaining + "."
+                    : "Kod nije ispravan. Zatražite novi kod.");
+        }
+    }
 
     /** {@code version} is the version of the person, so an identity change made meanwhile is noticed. */
     public record Invite(Long version, String email) {}
@@ -38,17 +50,19 @@ public class AccountLinking {
     public record Unlink(Long version, String reason) {}
     public record Preview(String organization, String firstName, String lastName, Instant expiresAt) {}
     public record Linked(String organization, String firstName, String lastName) {}
+    public record CodeSent(Instant expiresAt, Instant resendAfter) {}
 
     private final EntityManager em;
     private final OperationalAccess access;
     private final PortalAccounts accounts;
     private final OneTimeLinks links;
     private final PersonRegistry registry;
+    private final EmailDelivery mail;
     private final boolean databaseContext;
     public AccountLinking(EntityManager em, OperationalAccess access, PortalAccounts accounts, OneTimeLinks links,
-            PersonRegistry registry, @Value("${ribolov.database.identity-context:true}") boolean databaseContext) {
+            PersonRegistry registry, EmailDelivery mail, @Value("${ribolov.database.identity-context:true}") boolean databaseContext) {
         this.em = em; this.access = access; this.accounts = accounts; this.links = links; this.registry = registry;
-        this.databaseContext = databaseContext;
+        this.mail = mail; this.databaseContext = databaseContext;
     }
 
     public PersonRegistry.Details invite(OperationalAccess.Caller caller, UUID contextId, UUID personId, Invite request) {
@@ -121,11 +135,44 @@ public class AccountLinking {
         return new Preview(invitation.getOrganization().getName(), person.getFirstName(), person.getLastName(), invitation.getExpiresAt());
     }
 
-    public Linked accept(PortalAccounts.Caller caller, String token) {
+    /**
+     * Sends a new code to the invited address. The code is written first, so row policies are checked
+     * before anything is sent; a failed delivery rolls it back. A message that arrives although saving
+     * failed afterwards carries a code that is never valid.
+     */
+    public CodeSent sendCode(PortalAccounts.Caller caller, String token) {
         String email = recipient(caller, token);
         var invitation = find(token, true);
         requirePending(invitation, email);
         var now = registry.now();
+        var latest = latestCode(invitation, caller);
+        if (latest != null && now.isBefore(latest.getCreatedAt().plus(AccountLinkCode.RESEND_AFTER)))
+            throw new IllegalStateException("Kod je upravo poslan. Novi kod možete zatražiti za minut.");
+        String code = "%06d".formatted(CODES.nextInt(1_000_000));
+        var sent = new AccountLinkCode(UUID.randomUUID(), invitation, caller.issuer(), caller.subject(), code, now);
+        em.persist(sent);
+        em.flush();
+        try {
+            // The message names the association only, like the invitation itself.
+            mail.send(invitation.getEmail(), "Kod za povezivanje naloga",
+                    "Kod za povezivanje vašeg naloga u portalu Ribolov s evidencijom ribolovca udruženja "
+                    + invitation.getOrganization().getName() + " je:\n\n" + code + "\n\n"
+                    + "Kod važi 10 minuta. Unesite ga na stranici poziva u portalu.\n\n"
+                    + "Ako niste vi zatražili kod, ne prosljeđujte ga nikome i javite se udruženju.");
+        } catch (RuntimeException failure) {
+            // The reason is not shown or logged: it could contain the address.
+            throw new IllegalStateException("Slanje koda nije uspjelo. Pokušajte ponovo za nekoliko minuta.");
+        }
+        return new CodeSent(sent.getExpiresAt(), sent.getCreatedAt().plus(AccountLinkCode.RESEND_AFTER));
+    }
+
+    @Transactional(noRollbackFor = WrongCode.class)
+    public Linked accept(PortalAccounts.Caller caller, String token, String code) {
+        String email = recipient(caller, token);
+        var invitation = find(token, true);
+        requirePending(invitation, email);
+        var now = registry.now();
+        confirm(invitation, caller, code == null ? null : code.strip(), now);
         var angler = accounts.ensureAngler(caller, now);
         var person = invitation.getPerson();
         if (!em.createQuery("select a from PersonAccount a where a.endedAt is null and (a.person = :person or a.user = :user)", PersonAccount.class)
@@ -149,6 +196,28 @@ public class AccountLinking {
                 select set_config('ribolov.account_invitation_hash', :hash, true), set_config('ribolov.account_invitation_worker', '', true)
                 """).setParameter("hash", digest).getSingleResult();
         return email;
+    }
+    /** The invitation row is locked by the caller, which serializes attempts on its codes. */
+    private void confirm(AccountInvitation invitation, PortalAccounts.Caller caller, String code, Instant now) {
+        var latest = latestCode(invitation, caller);
+        if (latest == null || !latest.usableAt(now))
+            throw new IllegalStateException("Kod je istekao, iskorišten ili nije zatražen. Zatražite novi kod.");
+        if (!latest.matches(code)) {
+            latest.failed();
+            em.flush();
+            throw new WrongCode(latest.remainingAttempts());
+        }
+        // The database independently compares this digest of the entered code with the stored one.
+        if (databaseContext) em.createNativeQuery("select set_config('ribolov.account_link_code_hash', :hash, true)")
+                .setParameter("hash", AccountLinkCode.hash(latest.getId(), code)).getSingleResult();
+        latest.use(now);
+        em.flush();
+    }
+    private AccountLinkCode latestCode(AccountInvitation invitation, PortalAccounts.Caller caller) {
+        return em.createQuery("select c from AccountLinkCode c where c.invitation = :invitation and c.issuer = :issuer"
+                        + " and c.subject = :subject order by c.createdAt desc, c.id", AccountLinkCode.class)
+                .setParameter("invitation", invitation).setParameter("issuer", caller.issuer()).setParameter("subject", caller.subject())
+                .setMaxResults(1).getResultStream().findFirst().orElse(null);
     }
     private AccountInvitation find(String token, boolean lock) {
         var query = em.createQuery("select i from AccountInvitation i join fetch i.person join fetch i.organization where i.tokenHash = :hash",

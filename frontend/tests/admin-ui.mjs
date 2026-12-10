@@ -63,6 +63,8 @@ try {
       assert.equal(req.postDataJSON().token, accountLink, 'The link travels in the body')
       calls.push({ resource: path, body: req.postDataJSON() })
       const person = people.find(item => item.invitation?.id === accountInvitationId)
+      if (path.endsWith('/code')) return respond({ expiresAt: date, resendAfter: date })
+      if (path.endsWith('/accept') && req.postDataJSON().code !== '482913') return respond({ detail: 'Kod nije ispravan. Preostalo pokušaja: 4.' }, 400)
       if (path.endsWith('/accept')) {
         person.account = { id: uuid(61), version: 0, linkedAt: date }
         person.invitation = { ...person.invitation, status: 'ACCEPTED' }
@@ -206,7 +208,7 @@ try {
       assert.ok(body.reason)
       assert.ok(!Object.hasOwn(body, 'code'))
       calls.push({ method: req.method(), resource, context, body })
-      if (responseMode === 'mfa') return respond({ detail: 'Obnovite prijavu za ovu promjenu.', reauthenticate: true }, 403)
+      if (responseMode === 'stale-login') return respond({ detail: 'Obnovite prijavu za ovu promjenu.', reauthenticate: true }, 403)
       if (responseMode === 'conflict') return respond({ detail: 'Podaci su promijenjeni. Osvježite pregled.' }, 409)
       if (resource === 'organizations') {
         const item = { ...org, ...body, id: uuid(5), version: 0, parent: null }
@@ -519,7 +521,7 @@ try {
   assert.equal(await page.getByLabel('Razlog promjene').count(), 0)
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
-  responseMode = 'mfa'
+  responseMode = 'stale-login'
   const before = calls.length
   await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
   await page.getByRole('link', { name: 'Obnovi prijavu' }).waitFor()
@@ -547,17 +549,23 @@ try {
   await page.getByLabel('Aktivna uloga').waitFor()
   assert.equal(calls.filter(c=>c.resource==='/api/v1/invitations/accept').length,1)
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('ribolov.pending-invitation')),null)
-  // The invited person opens the link, sees whose records it connects and confirms explicitly.
+  // The invited person opens the link, sees whose records it connects and confirms with a code sent by e-mail.
   await page.goto('http://127.0.0.1:4173/#account=' + accountLink)
-  await page.getByRole('button', { name: 'Poveži moj nalog', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Pošalji kod na e-mail', exact: true }).waitFor()
   await checkText(page, 'Marko Šarić-Ilić')
   assert.equal(new URL(page.url()).hash, '', 'The account link is removed from the address')
   assert.equal(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').length, 0, 'Opening a link does not connect the account')
+  await page.getByRole('button', { name: 'Pošalji kod na e-mail', exact: true }).click()
+  await page.getByLabel('Kod iz e-poruke').fill('000000')
   await page.screenshot({ path: '../.cache/account-link.png', fullPage: true })
+  await page.getByRole('button', { name: 'Poveži moj nalog', exact: true }).click()
+  await checkText(page, 'Kod nije ispravan. Preostalo pokušaja: 4.')
+  await page.getByLabel('Kod iz e-poruke').fill('482913')
   await page.getByRole('button', { name: 'Poveži moj nalog', exact: true }).click()
   await page.getByRole('button', { name: 'Nastavi', exact: true }).click()
   await page.getByLabel('Aktivna uloga').waitFor()
-  assert.equal(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').length, 1)
+  assert.equal(calls.filter(c => c.resource === '/api/v1/account-invitations/code').length, 1)
+  assert.deepEqual(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').map(c => c.body.code), ['000000', '482913'])
   assert.equal(await page.evaluate(() => sessionStorage.getItem('ribolov.pending-account-link')), null)
   await page.getByLabel('Aktivna uloga').selectOption(association)
   await page.getByRole('button', { name: 'Osobe', exact: true }).click()
@@ -575,7 +583,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation, membership categories with a price list, membership requests and status changes by role, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, MFA expiry, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

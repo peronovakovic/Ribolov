@@ -88,11 +88,11 @@ class AdministrationTests {
     }
 
     @Test
-    void missingMfaStaleAuthenticationAndForeignContextAreDenied() {
+    void staleAuthenticationForChangesAndForeignContextAreDenied() {
         var context = context(Role.SYSTEM_ADMIN, null, "system");
-        assertThatThrownBy(() -> service.users(new AdminCaller(ISSUER, "system", "1", Instant.now()), context.getId(), "", 0))
-                .isInstanceOf(ReauthenticationRequired.class);
-        assertThatThrownBy(() -> service.createUser(new AdminCaller(ISSUER, "system", "2", Instant.now().minusSeconds(301)), context.getId(),
+        // Reading needs no recent login; changes need a password entered within the last five minutes.
+        assertThat(service.users(new AdminCaller(ISSUER, "system", Instant.now().minusSeconds(3600)), context.getId(), "", 0).items()).isNotEmpty();
+        assertThatThrownBy(() -> service.createUser(new AdminCaller(ISSUER, "system", Instant.now().minusSeconds(301)), context.getId(),
                 new AdminViews.CreateUser("new", "Novi korisnik", "Test"))).isInstanceOf(ReauthenticationRequired.class);
         assertThatThrownBy(() -> service.users(caller("stranger"), context.getId(), "", 0)).isInstanceOf(AccessDeniedException.class);
     }
@@ -107,19 +107,19 @@ class AdministrationTests {
     }
 
     @Test
-    void httpWritesRequireCsrfAndFreshMfa() throws Exception {
+    void httpWritesRequireCsrfAndFreshLogin() throws Exception {
         var invitationOrg = organization("Pozvano udruzenje", OrganizationType.ASSOCIATION);
         var context = context(Role.SYSTEM_ADMIN, null, "system");
         mvc.perform(post("/api/v1/admin/invitations").header("X-Access-Context", context.getId())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().getEpochSecond())))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().getEpochSecond())))
                         .contentType("application/json").content("{\"email\":\"new@example.test\",\"role\":\"ASSOCIATION_ADMIN\",\"organizationId\":\""+invitationOrg.getId()+"\",\"reason\":\"Test\"}"))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/admin/invitations").header("X-Access-Context", context.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "1")))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().minusSeconds(301).getEpochSecond())))
                         .contentType("application/json").content("{\"email\":\"new@example.test\",\"role\":\"ASSOCIATION_ADMIN\",\"organizationId\":\""+invitationOrg.getId()+"\",\"reason\":\"Test\"}"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.reauthenticate").value(true));
         mvc.perform(post("/api/v1/admin/invitations").header("X-Access-Context", context.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("acr", "2").claim("auth_time", Instant.now().getEpochSecond())))
+                        .with(oidcLogin().idToken(t -> t.subject("system").claim("iss", ISSUER).claim("auth_time", Instant.now().getEpochSecond())))
                         .contentType("application/json").content("{\"email\":\"new@example.test\",\"role\":\"ASSOCIATION_ADMIN\",\"organizationId\":\""+invitationOrg.getId()+"\",\"reason\":\"Test\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value("new@example.test"));
     }
@@ -135,7 +135,7 @@ class AdministrationTests {
                 new AdminViews.UpdateUser(context.getUser().getVersion(), "Admin", false, "Test"))).isInstanceOf(IllegalArgumentException.class);
     }
 
-    private AdminCaller caller(String subject) { return new AdminCaller(ISSUER, subject, "2", Instant.now()); }
+    private AdminCaller caller(String subject) { return new AdminCaller(ISSUER, subject,  Instant.now()); }
     private ApplicationUser user(String subject) { var u = new ApplicationUser(ISSUER, subject); u.updateProfile(subject, true); em.persist(u); return u; }
     private Organization organization(String name, OrganizationType type) { var o = new Organization(name, type, null, null); em.persist(o); return o; }
     private RoleAssignment context(Role role, Organization org, String subject) {

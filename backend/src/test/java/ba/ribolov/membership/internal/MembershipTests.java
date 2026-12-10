@@ -1,7 +1,6 @@
 package ba.ribolov.membership.internal;
 
 import ba.ribolov.access.api.OperationalAccess;
-import ba.ribolov.access.api.ReauthenticationRequired;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.ApplicationUser;
 import ba.ribolov.access.model.RoleAssignment;
@@ -232,7 +231,7 @@ class MembershipTests {
         assertThat(registry.changeStatus(caller("operator-a"), operator.getId(), past.membership().id(),
                 new ChangeStatus(past.membership().version(), CANCELLED, null)).membership().status()).isEqualTo(CANCELLED);
 
-        // Another association, the system level, wardens and a session without the second factor have no access.
+        // Another association, the system level and wardens have no access.
         assertThat(registry.list(caller("admin-b"), adminB.getId(), "", null, null, 0).items()).isEmpty();
         assertThatThrownBy(() -> registry.get(caller("admin-b"), adminB.getId(), id)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> registry.changeStatus(caller("admin-b"), adminB.getId(), upcoming.membership().id(),
@@ -241,8 +240,6 @@ class MembershipTests {
         assertThatThrownBy(() -> registry.list(caller("warden-a"), warden.getId(), "", null, null, 0)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> catalog.list(caller("warden-a"), warden.getId())).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> registry.list(caller("admin-b"), admin.getId(), "", null, null, 0)).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> registry.list(new OperationalAccess.Caller(ISSUER, "operator-a", "1", Instant.now()), operator.getId(), "", null, null, 0))
-                .isInstanceOf(ReauthenticationRequired.class);
     }
 
     @Test
@@ -368,33 +365,31 @@ class MembershipTests {
         var operator = context(Role.OPERATOR, a, "operator-a");
         var person = person(operator, "Marko", "Šarić");
         String name = "{\"name\":\"Redovni\"}";
-        mvc.perform(post("/api/v1/membership-categories").header("X-Access-Context", admin.getId()).with(login("admin-a", "2"))
+        mvc.perform(post("/api/v1/membership-categories").header("X-Access-Context", admin.getId()).with(login("admin-a"))
                 .contentType("application/json").content(name)).andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/membership-categories").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a", "1"))
-                .contentType("application/json").content(name)).andExpect(status().isForbidden()).andExpect(jsonPath("$.reauthenticate").value(true));
-        mvc.perform(post("/api/v1/membership-categories").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a", "2"))
+        mvc.perform(post("/api/v1/membership-categories").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a"))
                 .contentType("application/json").content(name)).andExpect(status().isForbidden()).andExpect(jsonPath("$.reauthenticate").doesNotExist());
-        String category = read(mvc.perform(post("/api/v1/membership-categories").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a", "2"))
+        String category = read(mvc.perform(post("/api/v1/membership-categories").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a"))
                         .contentType("application/json").content(name))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("Redovni"))
                 .andExpect(header().string("Cache-Control", "no-store")).andReturn(), "$.id");
-        mvc.perform(post("/api/v1/membership-categories/" + category + "/fees").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a", "2"))
+        mvc.perform(post("/api/v1/membership-categories/" + category + "/fees").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a"))
                         .contentType("application/json").content("{\"validFrom\":\"2020-01-01\",\"amount\":\"12,5\"}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post("/api/v1/membership-categories/" + category + "/fees").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a", "2"))
+        mvc.perform(post("/api/v1/membership-categories/" + category + "/fees").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a"))
                         .contentType("application/json").content("{\"validFrom\":\"2020-01-01\",\"amount\":\"100\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.fees[0].amount").value("100.00"))
                 .andExpect(jsonPath("$.fees[0].validFrom").value("2020-01-01")).andExpect(jsonPath("$.fees[0].used").value(false));
-        mvc.perform(get("/api/v1/membership-categories").header("X-Access-Context", operator.getId()).with(login("operator-a", "2")))
+        mvc.perform(get("/api/v1/membership-categories").header("X-Access-Context", operator.getId()).with(login("operator-a")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(category));
 
         String request = "{\"personId\":\"" + person.getId() + "\",\"categoryId\":\"" + category + "\",\"startDate\":\"2027-01-01\",\"endDate\":\"2028-01-01\"}";
-        mvc.perform(post("/api/v1/memberships").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a", "2"))
+        mvc.perform(post("/api/v1/memberships").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a"))
                         .contentType("application/json").content(request.replace("2028-01-01", "01.01.2028.")))
                 .andExpect(status().isBadRequest());
-        // Everyday records need the second factor, but not a login repeated within the last five minutes.
+        // Everyday records do not need a login repeated within the last five minutes.
         var created = mvc.perform(post("/api/v1/memberships").header("X-Access-Context", operator.getId()).with(csrf())
-                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER).claim("acr", "2")
+                        .with(oidcLogin().idToken(t -> t.subject("operator-a").claim("iss", ISSUER)
                                 .claim("auth_time", Instant.now().minusSeconds(1200).getEpochSecond())))
                         .contentType("application/json").content(request))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.membership.status").value("REQUESTED"))
@@ -403,22 +398,22 @@ class MembershipTests {
                 .andExpect(header().string("Cache-Control", "no-store")).andReturn();
         String id = read(created, "$.membership.id");
         mvc.perform(get("/api/v1/memberships").param("status", "REQUESTED").param("search", "saric").header("X-Access-Context", operator.getId())
-                        .with(login("operator-a", "2")))
+                        .with(login("operator-a")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(id)).andExpect(jsonPath("$.hasNext").value(false));
-        mvc.perform(get("/api/v1/memberships").param("status", "UNKNOWN").header("X-Access-Context", operator.getId()).with(login("operator-a", "2")))
+        mvc.perform(get("/api/v1/memberships").param("status", "UNKNOWN").header("X-Access-Context", operator.getId()).with(login("operator-a")))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post("/api/v1/memberships/" + id + "/status").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a", "2"))
+        mvc.perform(post("/api/v1/memberships/" + id + "/status").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a"))
                         .contentType("application/json").content("{\"version\":0,\"status\":\"APPROVED\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.membership.status").value("APPROVED")).andExpect(jsonPath("$.history.length()").value(2));
-        mvc.perform(post("/api/v1/memberships/" + id + "/status").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a", "2"))
+        mvc.perform(post("/api/v1/memberships/" + id + "/status").header("X-Access-Context", operator.getId()).with(csrf()).with(login("operator-a"))
                         .contentType("application/json").content("{\"version\":1,\"status\":\"SUSPENDED\",\"reason\":\"Odluka uprave\"}"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/memberships/" + id + "/status").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a", "2"))
+        mvc.perform(post("/api/v1/memberships/" + id + "/status").header("X-Access-Context", admin.getId()).with(csrf()).with(login("admin-a"))
                         .contentType("application/json").content("{\"version\":0,\"status\":\"SUSPENDED\",\"reason\":\"Odluka uprave\"}"))
                 .andExpect(status().isConflict());
-        mvc.perform(get("/api/v1/memberships/" + id).header("X-Access-Context", admin.getId()).with(login("admin-a", "2")))
+        mvc.perform(get("/api/v1/memberships/" + id).header("X-Access-Context", admin.getId()).with(login("admin-a")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.requestedBy").value("operator-a"));
-        mvc.perform(get("/api/v1/memberships/" + UUID.randomUUID()).header("X-Access-Context", admin.getId()).with(login("admin-a", "2")))
+        mvc.perform(get("/api/v1/memberships/" + UUID.randomUUID()).header("X-Access-Context", admin.getId()).with(login("admin-a")))
                 .andExpect(status().isNotFound());
     }
 
@@ -437,10 +432,10 @@ class MembershipTests {
     private String read(MvcResult result, String path) throws Exception {
         return com.jayway.jsonpath.JsonPath.read(result.getResponse().getContentAsString(StandardCharsets.UTF_8), path);
     }
-    private RequestPostProcessor login(String subject, String acr) {
-        return oidcLogin().idToken(t -> t.subject(subject).claim("iss", ISSUER).claim("acr", acr));
+    private RequestPostProcessor login(String subject) {
+        return oidcLogin().idToken(t -> t.subject(subject).claim("iss", ISSUER));
     }
-    private OperationalAccess.Caller caller(String subject) { return new OperationalAccess.Caller(ISSUER, subject, "2", Instant.now()); }
+    private OperationalAccess.Caller caller(String subject) { return new OperationalAccess.Caller(ISSUER, subject); }
     private Organization organization(String name) { var o = new Organization(name, OrganizationType.ASSOCIATION, null, null); em.persist(o); return o; }
     private RoleAssignment context(Role role, Organization organization, String subject) {
         var user = new ApplicationUser(ISSUER, subject);

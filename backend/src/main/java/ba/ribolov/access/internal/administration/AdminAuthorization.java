@@ -29,15 +29,15 @@ public class AdminAuthorization {
         var context = contexts.require(caller.issuer(), caller.subject(), contextId);
         if (context.role() != Role.SYSTEM_ADMIN && context.role() != Role.ASSOCIATION_ADMIN)
             throw new AccessDeniedException("Izabrana uloga nema administrativni pristup.");
-        if (!"2".equals(caller.acr())) throw new ReauthenticationRequired();
         var now = clock.instant();
+        // Changes require a password entered within the last five minutes.
         if (mutation && (caller.authenticatedAt() == null
                 || caller.authenticatedAt().isBefore(now.minusSeconds(300))
                 || caller.authenticatedAt().isAfter(now.plusSeconds(30)))) throw new ReauthenticationRequired();
         var assignment = em.find(RoleAssignment.class, contextId);
         if (databaseContext) {
             em.createNativeQuery("""
-                    select set_config('ribolov.assignment_id', :id, true), set_config('ribolov.acr', '2', true),
+                    select set_config('ribolov.assignment_id', :id, true),
                            set_config('ribolov.auth_time', :time, true), set_config('ribolov.target_user_id', '', true),
                            set_config('ribolov.operation_assignment_id', '', true)
                     """).setParameter("id", contextId.toString())

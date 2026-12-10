@@ -36,14 +36,43 @@ try {
     $client = $clients[0]
     # This URL is rendered by the theme as the return-to-portal link.
     $client | Add-Member -MemberType NoteProperty -Name baseUrl -Value $settings['WEB_URL'] -Force
+    # Login no longer requires a second factor: an empty value removes the client's authentication level requirement.
+    foreach ($name in 'default.acr.values', 'minimum.acr.value') {
+        $client.attributes | Add-Member -MemberType NoteProperty -Name $name -Value '' -Force
+    }
     Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov/clients/$($client.id)" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($client | ConvertTo-Json -Depth 30))) | Out-Null
-    # Partial realm update: preserve users, authentication flows, roles and credentials.
-    $theme = @{
+    foreach ($mapper in @($client.protocolMappers | Where-Object { $_.protocolMapper -eq 'oidc-acr-mapper' })) {
+        Invoke-RestMethod -Method Delete -Uri "$idpUrl/admin/realms/ribolov/clients/$($client.id)/protocol-mappers/models/$($mapper.id)" -Headers $headers | Out-Null
+    }
+    # Partial realm update: preserve users, roles and passwords. The built-in browser flow asks for the password only.
+    $realm = @{
         loginTheme = $desired.loginTheme
         internationalizationEnabled = $desired.internationalizationEnabled
         supportedLocales = $desired.supportedLocales
         defaultLocale = $desired.defaultLocale
+        browserFlow = $desired.browserFlow
     } | ConvertTo-Json -Depth 5
-    Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($theme)) | Out-Null
-    Write-Host 'Ribolov login theme configured.'
+    Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($realm)) | Out-Null
+    $totp = Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/authentication/required-actions/CONFIGURE_TOTP" -Headers $headers
+    $totp.enabled = $false
+    $totp.defaultAction = $false
+    Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov/authentication/required-actions/CONFIGURE_TOTP" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($totp | ConvertTo-Json -Depth 10))) | Out-Null
+    # The built-in flow still asks for an OTP from anyone who has one configured, so existing OTP setups are removed.
+    $removed = 0
+    for ($first = 0; ; $first += 100) {
+        $users = @(Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/users?briefRepresentation=false&first=$first&max=100" -Headers $headers)
+        foreach ($user in $users) {
+            $actions = @($user.requiredActions | Where-Object { $_ -ne 'CONFIGURE_TOTP' })
+            if (@($user.requiredActions).Count -ne $actions.Count) {
+                $update = @{ requiredActions = $actions } | ConvertTo-Json -Depth 5
+                Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov/users/$($user.id)" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($update)) | Out-Null
+            }
+            foreach ($credential in @(Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/users/$($user.id)/credentials" -Headers $headers | Where-Object { $_.type -eq 'otp' })) {
+                Invoke-RestMethod -Method Delete -Uri "$idpUrl/admin/realms/ribolov/users/$($user.id)/credentials/$($credential.id)" -Headers $headers | Out-Null
+                $removed++
+            }
+        }
+        if ($users.Count -lt 100) { break }
+    }
+    Write-Host "Ribolov login configured: theme, Serbian by default, password without OTP (OTP setups removed: $removed)."
 } finally { $admin = $null; $headers = $null; $settings.Clear() }

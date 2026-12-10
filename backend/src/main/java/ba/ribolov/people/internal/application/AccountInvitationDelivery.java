@@ -47,7 +47,7 @@ public class AccountInvitationDelivery {
             // The message names the association only; personal data is shown after sign-in.
             mail.send(invitation.getEmail(), "Povezivanje naloga s evidencijom ribolovca",
                     invitation.getOrganization().getName() + " vas poziva da svoj korisnički nalog u portalu Ribolov povežete sa svojom evidencijom ribolovca.\n\n"
-                    + "Otvorite vezu, prijavite se ili napravite nalog s ovom adresom e-pošte, potvrdite adresu i uključite drugi faktor prijave.\n"
+                    + "Otvorite vezu, prijavite se ili napravite nalog s ovom adresom e-pošte i potvrdite adresu. Na kraju ćemo na ovu adresu poslati jednokratni kod za potvrdu povezivanja.\n"
                     + "Prije potvrde prikazat ćemo s čijom evidencijom se nalog povezuje. Poziv važi do " + invitation.getExpiresAt() + " (UTC).\n\n"
                     + webUrl + "#account=" + token + "\n\nAko niste očekivali ovaj poziv, zanemarite poruku.");
             invitation.delivered(now);

@@ -30,11 +30,12 @@ Osoba svoj nalog povezuje jednokratnim pozivom službenika (OSO-07). Poznavanje 
 
 1. Službenik šalje poziv na adresu e-pošte osobe čiji je identitet potvrđen. Osoba ne smije već imati povezan nalog ni poziv koji još važi.
 2. Poziv važi 48 sati. Poruka se šalje u pozadini i navodi samo naziv udruženja; lični podaci se u njoj ne nalaze.
-3. Osoba otvara vezu, prijavljuje se ili pravi nalog s tom adresom, potvrđuje adresu i uključuje drugi faktor prijave.
+3. Osoba otvara vezu, prijavljuje se ili pravi nalog s tom adresom i potvrđuje adresu.
 4. Portal prikazuje udruženje i osobu s čijom evidencijom se nalog povezuje. Otvaranje veze ništa ne mijenja.
-5. Tek dugme „Poveži moj nalog” u jednoj transakciji kreira lokalni nalog ako ne postoji, dodjeljuje ulogu ribolovca, povezuje nalog s osobom, označava poziv iskorištenim i upisuje audit.
+5. Na zahtjev osobe portal šalje šestocifreni kod na adresu iz poziva. Kod važi 10 minuta i dopušta pet pokušaja. Novi kod može se zatražiti nakon jedne minute i poništava prethodni.
+6. Tek unos koda i dugme „Poveži moj nalog” u jednoj transakciji kreira lokalni nalog ako ne postoji, dodjeljuje ulogu ribolovca, povezuje nalog s osobom, označava poziv iskorištenim i upisuje audit.
 
-Povezivanje se odbija kada adresa prijavljenog naloga nije potvrđena ili ne odgovara pozivu, kada prijava s drugim faktorom nije obavljena u posljednjih pet minuta, kada je poziv istekao, opozvan ili iskorišten i kada je lokalni nalog deaktiviran. Poziv prestaje važiti i ako službenik koji ga je poslao više nema ulogu u udruženju ili ako su poslije poziva promijenjeni ime, prezime ili datum rođenja osobe.
+Povezivanje se odbija kada adresa prijavljenog naloga nije potvrđena ili ne odgovara pozivu, kada kod nije ispravan, istekao je, iskorišten je ili je potrošeno pet pokušaja, kada je poziv istekao, opozvan ili iskorišten i kada je lokalni nalog deaktiviran. Poziv prestaje važiti i ako službenik koji ga je poslao više nema ulogu u udruženju ili ako su poslije poziva promijenjeni ime, prezime ili datum rođenja osobe.
 
 Jedna osoba ima najviše jedan povezan nalog, a jedan nalog predstavlja najviše jednu osobu (PODACI-01). Zaposleni u drugom udruženju koji je i sam ribolovac zadržava jedan nalog za obje uloge.
 
@@ -46,12 +47,12 @@ Neuspjelo slanje poruke se ponavlja najviše pet puta s rastućim razmakom. Ako 
 
 Ovo je prvi modul u kojem radi operater, pa su uvedena dva pravila koja koristi i članstvo, a koristit će ih dozvole i uplate.
 
-- Modul `access` izlaže `OperationalAccess`. On pri svakom zahtjevu traži vlastitu aktivnu dodjelu administratora ili operatera udruženja i sesiju s drugim faktorom (`acr=2`).
-- Za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. To pravilo ostaje za administraciju organizacija, uloga, područja i ovlaštenja te za prihvatanje poziva.
+- Modul `access` izlaže `OperationalAccess`. On pri svakom zahtjevu traži vlastitu aktivnu dodjelu administratora ili operatera udruženja.
+- Za svakodnevni rad se ne traži prijava ponovljena u posljednjih pet minuta. To pravilo ostaje za administraciju organizacija, uloga, područja i ovlaštenja te za prihvatanje poziva za poslovnu ulogu.
 
 Operativni rad ima zaseban transakcijski kontekst u bazi. Zato administrator udruženja u evidenciji osoba ne dobija administrativne RLS politike, a administrativni kontekst ne otvara lične podatke.
 
-Za pozvanu osobu, koja još nema izabranu ulogu, `access` izlaže `PortalAccounts`. On provjerava svježu prijavu i potvrđenu adresu, a lokalni nalog i ulogu ribolovca kreira samo na zahtjev slučaja upotrebe koji je provjerio poziv. Jednokratne veze izvode se iz serverskog ključa kroz `OneTimeLinks`; namjena veze je dio potpisanog teksta, pa veza za poslovnu ulogu ne može otvoriti poziv za povezivanje naloga i obrnuto.
+Za pozvanu osobu, koja još nema izabranu ulogu, `access` izlaže `PortalAccounts`. On provjerava potvrđenu adresu, a lokalni nalog i ulogu ribolovca kreira samo na zahtjev slučaja upotrebe koji je provjerio poziv i kod poslan na tu adresu. Jednokratne veze izvode se iz serverskog ključa kroz `OneTimeLinks`; namjena veze je dio potpisanog teksta, pa veza za poslovnu ulogu ne može otvoriti poziv za povezivanje naloga i obrnuto.
 
 ## Model i granice modula
 
@@ -81,7 +82,7 @@ Mutacija i njen audit zapis nastaju u istoj transakciji. Ako zahtjev nije isprav
 
 Migracija V006 dodaje `people.person`, `people.person_registration`, `people.identity_verification` i `people.person_event`.
 
-- Službenik čita i mijenja samo osobe koje je evidentiralo njegovo udruženje. Bez provjerenog identiteta, drugog faktora i operativnog konteksta nije vidljiv nijedan red.
+- Službenik čita i mijenja samo osobe koje je evidentiralo njegovo udruženje. Bez provjerenog identiteta i operativnog konteksta nije vidljiv nijedan red.
 - Veza s udruženjem može se upisati samo za osobu koja još nema nijednu vezu. Poznavanje identifikatora tuđe osobe zato nije dovoljno da se ona prisvoji.
 - Kao autor provjere ili audit zapisa može se navesti samo vlastita dodjela.
 - Runtime račun ne može brisati ove zapise niti mijenjati historiju provjera i audit.
@@ -91,11 +92,18 @@ Migracija V006 dodaje `people.person`, `people.person_registration`, `people.ide
 Migracija V007 dodaje `people.account_invitation` i `people.person_account`.
 
 - U bazi je samo SHA-256 sažetak veze. Administrativni odgovori i audit nikada ne vraćaju samu vezu.
-- Primalac vidi isključivo svoj poziv, pozvanu osobu i udruženje, i to samo uz potvrđenu adresu iz poziva i svježu prijavu s drugim faktorom.
+- Primalac vidi isključivo svoj poziv, pozvanu osobu i udruženje, i to samo uz potvrđenu adresu iz poziva.
 - Vlastiti nalog i ulogu ribolovca primalac može kreirati samo dok ima važeći poziv. Ne može dodijeliti drugu ulogu, tuđi nalog ni drugu osobu.
 - Službenik ne može povezati nalog umjesto osobe niti označiti poziv prihvaćenim. Vezu prekida samo administrator udruženja, a prekinuta veza se ne može vratiti.
 - Pozadinsko slanje čita red poziva, ali ne može prihvatiti ni opozvati poziv, a osobu vidi samo za poziv koji upravo šalje.
 - Jedinstveni indeksi sprečavaju dva otvorena poziva za istu osobu, dva trenutna naloga iste osobe i dvije osobe na istom nalogu.
+
+Migracija V009 uklanja zahtjev za drugim faktorom iz politika i dodaje `people.account_link_code`.
+
+- U bazi je samo SHA-256 sažetak koda, vezan za poziv i identitet primaoca.
+- Kod upisuje samo primalac, za vlastiti identitet, najviše jedan u minuti i samo dok poziv važi.
+- Runtime račun mijenja samo broj pokušaja, i to za jedan, i trenutak iskorištenja, i to samo uz sažetak upravo unesenog koda. Kod se ne briše.
+- Vlastiti nalog, uloga ribolovca, veza s osobom i prihvatanje poziva traže iskorišten kod koji još nije istekao.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
@@ -110,7 +118,7 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 - `POST /{id}/account-invitations` i `POST /{id}/account-invitations/{invitationId}/revoke`;
 - `POST /{id}/account/unlink`.
 
-Pozvana osoba koristi `POST /api/v1/account-invitations/preview` i `POST /api/v1/account-invitations/accept`. Veza se šalje u tijelu zahtjeva uz CSRF.
+Pozvana osoba koristi `POST /api/v1/account-invitations/preview`, `POST /api/v1/account-invitations/code` i `POST /api/v1/account-invitations/accept`. Veza i kod se šalju u tijelu zahtjeva uz CSRF. Pogrešan kod daje 400 s brojem preostalih pokušaja.
 
 Mogući duplikat daje 409 s listom `candidates`; osoba se čuva tek uz `confirmedDistinct=true`. Tuđa osoba i poziv otvoren drugom adresom daju 404, isto kao nepostojeći zapis. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
 
