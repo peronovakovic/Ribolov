@@ -46,6 +46,12 @@ class PermitController {
             @PathVariable UUID id, @RequestBody IssuedPermits.Revoke request) {
         return response(HttpStatus.OK, permits.revoke(OperationalAccess.Caller.from(user), context, id, request));
     }
+    /** Revokes the permit and issues its replacement under the corrected name; returns the new permit. */
+    @PostMapping("/{id}/replacement")
+    ResponseEntity<IssuedPermits.Details> replace(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
+            @PathVariable UUID id, @RequestBody IssuedPermits.Replace request) {
+        return response(HttpStatus.OK, permits.replace(OperationalAccess.Caller.from(user), context, id, request));
+    }
     private <T> ResponseEntity<T> response(HttpStatus status, T body) {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(body);
     }

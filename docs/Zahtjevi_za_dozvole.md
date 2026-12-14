@@ -1,6 +1,6 @@
 # Zahtjevi za dozvole i izdavanje
 
-Implementirano 11.12.2026. Ovo je drugi dio cjeline „Dozvole” (korak 3 plana). Službenik udruženja unosi zahtjev za osobu iz evidencije, odobrava ga uz provjeru uslova i evidentira uplatu. Zatim izdaje dozvolu s jedinstvenim brojem (DOZ-04 do DOZ-09). Obaveza i uplata dozvole koriste isti registar kao članarina (UPL-01 do UPL-04). Opoziv i provjera izdate dozvole opisani su u [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md); zamjena dozvole tek slijedi. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 11.12.2026. Ovo je drugi dio cjeline „Dozvole” (korak 3 plana). Službenik udruženja unosi zahtjev za osobu iz evidencije, odobrava ga uz provjeru uslova i evidentira uplatu. Zatim izdaje dozvolu s jedinstvenim brojem (DOZ-04 do DOZ-09). Obaveza i uplata dozvole koriste isti registar kao članarina (UPL-01 do UPL-04). Opoziv i provjera izdate dozvole opisani su u [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md), a zamjena dozvole, povrat i zatvaranje bez izdavanja u [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md). Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Zahtjev
 
@@ -40,10 +40,11 @@ Server provjerava uslove pri unosu, odobravanju i izdavanju (DOZ-06, DOZ-07):
 | Stanje | Značenje | Mogući prelazi |
 | --- | --- | --- |
 | Podnesen | Čeka odluku | Odobren, Odbijen, Otkazan |
-| Odobren | Ima obavezu plaćanja | Dozvola izdata; Otkazan dok nema uplate |
+| Odobren | Ima obavezu plaćanja | Dozvola izdata; Otkazan dok nema uplate; Zatvoren bez izdavanja poslije izvršenog povrata |
 | Dozvola izdata | Dozvola je izdata | — |
 | Odbijen | Odbijen uz razlog | — |
 | Otkazan | Otkazan uz razlog | — |
+| Zatvoren bez izdavanja | Uplata je vraćena prije izdavanja (od V015) | — |
 
 - Odluka nosi verziju zahtjeva iz posljednjeg pregleda, pa zastarjeli pregled ne mijenja zahtjev.
 - Odobravanje, odbijanje, otkazivanje, uplata i izdavanje zaključavaju zahtjev. Istovremene radnje nad istim zahtjevom odlučuju se jedna za drugom.
@@ -57,17 +58,17 @@ Server provjerava uslove pri unosu, odobravanju i izdavanju (DOZ-06, DOZ-07):
 4. Uplatu evidentira administrator ili operater: gotovinu uz broj blagajničke potvrde ili bankovni prenos uz referencu s izvoda (UPL-02). Prima se samo puna uplata na iznos dozvole (UPL-03).
 5. Pravila jedinstvenosti su ista kao kod članarine (UPL-04). Ponovljeno slanje istog obrasca s istim ključem operacije vraća već evidentiranu uplatu. Isti broj potvrde u istoj godini ili ista referenca prenosa se odbijaju.
 6. Zahtjev s evidentiranom uplatom ne može se otkazati. Otkazivanje odobrenog zahtjeva bez uplate zatvara njegovu obavezu, s istim razlogom.
-7. Uplata za dozvolu se zasad ne stornira, ni u aplikaciji ni u bazi. Storno i povrat dolaze s opozivom dozvole (UPL-06 do UPL-08).
+7. Uplata za dozvolu se ne stornira, ni u aplikaciji ni u bazi. Novac se vraća punim povratom koji vodi administrator; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md#povrat). Storno uplate za dozvolu (UPL-06, UPL-08) tek slijedi.
 8. Obaveze dozvola se ne prikazuju u kartici „Članarine”. Stanje plaćanja i uplate vide se uz zahtjev.
 
 ## Izdavanje
 
 1. Izdaje se odobren zahtjev koji je plaćen ili oslobođen plaćanja. Server prije izdavanja ponovo provjerava uslove (DOZ-07).
-2. Ako uslov više nije ispunjen, na primjer zbog nove zabrane, dozvola se ne izdaje. Uplata ostaje, a zahtjev ostaje odobren i plaćen, s navedenim razlogom (KP-15). Razrješenje povratom ili preraspodjelom tek slijedi.
+2. Ako uslov više nije ispunjen, na primjer zbog nove zabrane, dozvola se ne izdaje. Uplata ostaje, a zahtjev ostaje odobren i plaćen, s navedenim razlogom (KP-15). Administrator ga razrješava punim povratom, poslije kojeg je zahtjev zatvoren bez izdavanja; preraspodjela tek slijedi.
 3. Dozvola od danas počinje u trenutku izdavanja. Kasnija dozvola počinje u ponoć prvog dana. Ako je taj dan prošao, dozvola se ne izdaje s izmijenjenim periodom; potreban je novi zahtjev.
 4. Broj je oblika `GGGG-NNNNNN`: godina izdavanja po vremenu Europe/Sarajevo i redni broj u toj godini. Brojevi se dodjeljuju bez praznina, a brojač godine se pri izdavanju zaključava. Zato istovremena izdavanja dobijaju različite brojeve.
 5. Izdavanje je idempotentno (DOZ-08). Ponovljen poziv za izdat zahtjev vraća istu dozvolu, a dva istovremena izdavanja istog zahtjeva daju jednu dozvolu.
-6. Dozvola čuva broj, izdavaoca, osobu, ime i prezime nosioca u trenutku izdavanja, proizvod i njegovu verziju, početak, kraj, iznos, autora i vrijeme izdavanja. Sadržaj izdate dozvole se ne mijenja; od V014 jedina izmjena je [opoziv](Opoziv_i_provjera_dozvola.md#opoziv), poslije kojeg zahtjev ostaje „Dozvola izdata”.
+6. Dozvola čuva broj, izdavaoca, osobu, ime i prezime nosioca u trenutku izdavanja, proizvod i njegovu verziju, početak, kraj, iznos, autora i vrijeme izdavanja. Sadržaj izdate dozvole se ne mijenja; od V014 jedina izmjena je [opoziv](Opoziv_i_provjera_dozvola.md#opoziv), poslije kojeg zahtjev ostaje „Dozvola izdata”. Od V015 zahtjev može dobiti i [zamjensku dozvolu](Zamjena_dozvole_i_povrat.md#zamjena-dozvole), uz najviše jednu neopozvanu dozvolu.
 
 Ko šta smije:
 
@@ -87,7 +88,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 
 - **Nema nacrta zahtjeva.** Izračun prije unosa zamjenjuje nacrt iz DOZ-05, a unesen zahtjev je odmah podnesen.
 - **Zahtjev ne ističe sam.** Rok plaćanja je informativan, a stanje „istekao” (DOZ-05, KP-41) zasad ne postoji. Neplaćen zahtjev službenik otkazuje.
-- **Uplaćeno bez izdavanja nema posebno stanje.** Takav zahtjev ostaje odobren i plaćen, a detalji navode razlog. Stanje „zatvoren bez izdavanja”, povrat i preraspodjela slijede.
+- **Uplaćeno bez izdavanja nema posebno stanje.** Takav zahtjev ostaje odobren i plaćen, a detalji navode razlog. Od V015 administrator ga punim povratom zatvara bez izdavanja; preraspodjela slijedi.
 - **Zahtjev ne čuva način plaćanja ni kanal nastanka** (DOZ-04). Sve zahtjeve zasad unosi službenik, a način plaćanja je zapisan na uplati.
 - **Jedan otvoren zahtjev po proizvodu i periodu.** Tako ista dozvola ne dobija dvije obaveze plaćanja.
 - **Dozvola ne traje poslije ponude.** Ovo odgovara na pitanje otvoreno u [katalogu](Katalog_dozvola.md#odluke). Period dozvole mora stati u ponudu verzije pod kojom je kupljena, a nadležnost se provjerava za cijeli period dozvole.
@@ -142,7 +143,7 @@ Migracija V013 proširuje `billing.obligation` i `billing.payment` i dodaje `per
   - izdavaoca u vlastitom kontekstu;
   - plaćenu ili oslobođenu obavezu;
   - nadležnost nad obuhvatom, zabrane i članstvo kada se traži.
-- **Jedinstvenost.** Broj i zahtjev dozvole su jedinstveni. Ograničenje isključenja ne dopušta dvije dozvole istog proizvoda iste osobe s preklopljenim periodom.
+- **Jedinstvenost.** Broj i zahtjev dozvole su jedinstveni. Od V015 zahtjev ima najviše jednu neopozvanu dozvolu. Ograničenje isključenja ne dopušta dvije dozvole istog proizvoda iste osobe s preklopljenim periodom.
 - **Brojač.** Počinje od nule i raste samo za jedan.
 - **RLS.**
   - Službenik udruženja čita zahtjeve i dozvole svog udruženja i upisuje samo za njega.
@@ -188,9 +189,9 @@ Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udružen
 
 - Portal ribolovca: samostalan zahtjev, prikaz troškova i pravila ribolovcu prije podnošenja i kanal nastanka (DOZ-04).
 - Automatski istek neplaćenog zahtjeva (DOZ-05, KP-41).
-- Razrješenje plaćenog zahtjeva bez dozvole: zatvaranje, puni povrat, preraspodjela i lista takvih zahtjeva (DOZ-05, DOZ-07, UPL-03, UPL-05, UPL-07, KP-44).
+- Preraspodjela uplate plaćenog zahtjeva bez dozvole i lista takvih zahtjeva (UPL-05, KP-44). Puni povrat i zatvaranje bez izdavanja uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
 - Manja ili veća neraspoređena uplata (UPL-03, KP-13).
-- Storno uplate za dozvolu, povrat i zamjena dozvole (UPL-06 do UPL-08, DOZ-12, KP-17, KP-18). Opoziv i prikaz dozvole kao buduće, važeće, istekle ili opozvane uvedeni su naknadno; vidi [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md).
+- Storno uplate za dozvolu (UPL-06, UPL-08). Opoziv i prikaz dozvole kao buduće, važeće, istekle ili opozvane uvedeni su naknadno; vidi [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md). Zamjena dozvole i povrat također; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
 - Sadržaj dokumenta dozvole: QR, PDF, kopije, fotografija, verzija uslova i slanje e-poštom (DOZ-13, KP-34).
 - Provjera dozvole na terenu i terenski paket. Provjeru koju rade službenici udruženja opisuje [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md#provjera-dozvole).
 - Dopunski reviri uz postojeću dozvolu (DOZ-09) i lista dozvola pri suspenziji članstva (CLA-05).

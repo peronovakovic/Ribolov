@@ -3,6 +3,8 @@ package ba.ribolov.permits.internal.application;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
+import ba.ribolov.billing.api.PermitCharges;
+import ba.ribolov.billing.model.Obligation;
 import ba.ribolov.people.model.IdentityStatus;
 import ba.ribolov.people.model.Person;
 import ba.ribolov.permits.internal.domain.Permit;
@@ -33,8 +35,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Permits issued by an association: their register, the check of a permit for a place and a moment (PRO-01, API-02)
- * and revocation (DOZ-10, DOZ-11). Staff of the issuer read and check its permits; only its administrator revokes one.
+ * Permits issued by an association: their register, the check of a permit for a place and a moment (PRO-01, API-02),
+ * revocation (DOZ-10, DOZ-11) and administrative replacement (DOZ-12). Staff of the issuer read and check its permits;
+ * only its administrator revokes or replaces one.
  */
 @Service
 @Transactional
@@ -61,7 +64,11 @@ public class IssuedPermits {
     /** {@code state} is the state now (DOZ-10); {@code holder} is the name at issue; the period is [startsAt, endsAt). */
     public record PermitView(UUID id, String number, State state, String holder, PersonView person, ProductView product,
                              Instant startsAt, Instant endsAt, String amount, Instant issuedAt, Instant revokedAt) {}
-    public record Details(PermitView permit, UUID requestId, String issuedBy, String revokedBy, String revocationReason, String terms) {}
+    /** A permit of the same chain of replacements. */
+    public record PermitLink(UUID id, String number) {}
+    /** {@code replaces} is the permit this one replaced, {@code replacedBy} the one that replaced it (DOZ-12). */
+    public record Details(PermitView permit, UUID requestId, String issuedBy, String revokedBy, String revocationReason, String terms,
+                          PermitLink replaces, PermitLink replacedBy) {}
     /** A full fishing ban in effect at the moment of the check; {@code until} is null while it lasts until further notice. */
     public record BanView(AreaView area, Instant from, Instant until, String reason) {}
     /**
@@ -72,14 +79,17 @@ public class IssuedPermits {
     public record Check(PermitView permit, String revokedBy, String revocationReason, Instant at, AreaView area, Verdict verdict,
                         String message, Coverage coverage, List<BanView> bans, Instant checkedAt) {}
     public record Revoke(String reason) {}
+    public record Replace(String reason) {}
     public record Page<T>(List<T> items, int page, boolean hasNext) {}
 
     private final EntityManager em;
     private final OperationalAccess access;
     private final FishingBans bans;
+    private final PermitCharges charges;
+    private final PermitNumbers numbers;
     private final Clock clock;
-    public IssuedPermits(EntityManager em, OperationalAccess access, FishingBans bans, Clock clock) {
-        this.em = em; this.access = access; this.bans = bans; this.clock = clock;
+    public IssuedPermits(EntityManager em, OperationalAccess access, FishingBans bans, PermitCharges charges, PermitNumbers numbers, Clock clock) {
+        this.em = em; this.access = access; this.bans = bans; this.charges = charges; this.numbers = numbers; this.clock = clock;
     }
 
     /** Permits of the association, the latest issued first, by number or the holder's name, and by the state now. */
@@ -174,6 +184,9 @@ public class IssuedPermits {
         if (verdict != Verdict.REVOKED && permit.getRevokedAt() != null)
             message += " Dozvola je kasnije opozvana, " + MOMENT.format(permit.getRevokedAt()) + ".";
         var details = details(permit, checkedAt);
+        // The holder of a replaced permit has another document, which the check names (DOZ-12).
+        if (details.replacedBy() != null)
+            message += (message.endsWith(".") ? "" : ".") + " Zamijenjena je dozvolom " + details.replacedBy().number() + ".";
         return new Check(details.permit(), details.revokedBy(), details.revocationReason(), moment, area == null ? null : area(area), verdict,
                 message, coverage, inEffect, checkedAt);
     }
@@ -188,6 +201,45 @@ public class IssuedPermits {
         permit.revoke(context, request.reason(), now());
         em.flush();
         return details(permit, now());
+    }
+
+    /**
+     * DOZ-12 and KP-17: the administrator of the issuer replaces a permit that has not ended, after the holder's name was
+     * corrected and the identity checked again in the register. In one step the permit is revoked and a new one is issued
+     * on the same request and payment, under the corrected name and with a new number; nothing new is owed.
+     */
+    public Details replace(OperationalAccess.Caller caller, UUID contextId, UUID id, Replace request) {
+        var context = access.require(caller, contextId, STAFF);
+        if (context.getRole() != Role.ASSOCIATION_ADMIN) throw new AccessDeniedException("Dozvolu zamjenjuje administrator udruženja.");
+        if (request == null) throw new IllegalArgumentException("Unesite razlog zamjene.");
+        if (id == null) throw new IllegalArgumentException("Dozvola je obavezna.");
+        // Locked in the order of the other steps on a request: the request, then the permit, then the obligation.
+        UUID requestId = em.createQuery("select p.request.id from Permit p where p.id = :id and p.organization = :organization", UUID.class)
+                .setParameter("id", id).setParameter("organization", context.getOrganization()).getResultStream().findFirst()
+                .orElseThrow(() -> new EntityNotFoundException("Dozvola nije dostupna."));
+        var owner = em.find(PermitRequest.class, requestId, LockModeType.PESSIMISTIC_WRITE);
+        var permit = own(context, id, true);
+        var now = now();
+        if (permit.getRevokedAt() != null) throw new IllegalStateException("Dozvola je već opozvana. Zamjenjuje se dozvola koja važi ili tek počinje.");
+        if (!now.isBefore(permit.getEndsAt())) throw new IllegalStateException("Dozvola je istekla, pa se više ne zamjenjuje.");
+        var state = charges.lock(owner.getObligation());
+        if (state != Obligation.State.SETTLED && state != Obligation.State.EXEMPTED)
+            throw new IllegalStateException("Obaveza ove dozvole više nije plaćena ni oslobođena, pa se dozvola ne zamjenjuje.");
+        if (charges.refunding(owner.getObligation()))
+            throw new IllegalStateException("Za uplatu ove dozvole je zatražen ili izvršen povrat, pa se dozvola ne zamjenjuje.");
+        var person = permit.getPerson();
+        if (person.getIdentityStatus() != IdentityStatus.VERIFIED) throw new IllegalStateException("Identitet osobe nije provjeren. "
+                + "Poslije ispravke imena identitet se ponovo provjerava u kartici „Osobe”, pa se dozvola zamjenjuje.");
+        if (person.getFirstName().equals(permit.getHolderFirstName()) && person.getLastName().equals(permit.getHolderLastName()))
+            throw new IllegalStateException("Ime i prezime u evidenciji su isti kao na dozvoli. Zamjena prenosi ispravljeno ime; "
+                    + "prvo ispravite podatke osobe u kartici „Osobe”.");
+        permit.revoke(context, request.reason(), now);
+        // Written before the replacement, which may not overlap a permit in force.
+        em.flush();
+        var replacement = new Permit(permit, numbers.next(now), context, now);
+        em.persist(replacement);
+        em.flush();
+        return details(replacement, now);
     }
 
     /** A permit of another association is reported exactly like a missing one. */
@@ -207,9 +259,13 @@ public class IssuedPermits {
         return permits.stream().map(permit -> view(permit, now)).toList();
     }
     private Details details(Permit permit, Instant now) {
+        var replacedBy = em.createQuery("select p from Permit p where p.replaces = :permit", Permit.class).setParameter("permit", permit)
+                .getResultStream().findFirst().map(IssuedPermits::link).orElse(null);
         return new Details(view(permit, now), permit.getRequest().getId(), name(permit.getIssuedBy()), name(permit.getRevokedBy()),
-                permit.getRevocationReason(), permit.getProductVersion().getTerms());
+                permit.getRevocationReason(), permit.getProductVersion().getTerms(),
+                permit.getReplaces() == null ? null : link(permit.getReplaces()), replacedBy);
     }
+    private static PermitLink link(Permit permit) { return new PermitLink(permit.getId(), permit.getNumber()); }
     private static PermitView view(Permit permit, Instant now) {
         var person = permit.getPerson();
         var version = permit.getProductVersion();

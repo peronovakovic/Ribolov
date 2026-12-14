@@ -13,7 +13,8 @@ import java.util.UUID;
 /**
  * An issued permit (DOZ-08). Its content never changes: the holder's name as it was when the permit was issued, the
  * product version with its coverage and terms, the period [startsAt, endsAt) and the agreed amount. Its only change is
- * revocation (DOZ-10), once and for good.
+ * revocation (DOZ-10), once and for good. A request keeps every permit of its chain of administrative replacements, of
+ * which at most one is not revoked (DOZ-12, PODACI-02).
  */
 @Entity
 @org.hibernate.annotations.DynamicUpdate
@@ -31,9 +32,13 @@ public class Permit {
     /** The number shown on the permit, unique across all issuers; it is not the identifier. */
     @Column(nullable = false, unique = true, length = 20, updatable = false)
     private String number;
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "request_id", nullable = false, unique = true, updatable = false, foreignKey = @ForeignKey(name = "fk_permit_request"))
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "request_id", nullable = false, updatable = false, foreignKey = @ForeignKey(name = "fk_permit_request"))
     private PermitRequest request;
+    /** The permit that this one replaces, revoked at the moment this one was issued; null for the first permit of a request. */
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "replaces_id", unique = true, updatable = false, foreignKey = @ForeignKey(name = "fk_permit_replaces"))
+    private Permit replaces;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "organization_id", nullable = false, updatable = false, foreignKey = @ForeignKey(name = "fk_permit_organization"))
     private Organization organization;
@@ -99,6 +104,34 @@ public class Permit {
     }
 
     /**
+     * DOZ-12 and KP-17: the administrative replacement of a permit that the administrator has just revoked, on the same
+     * request and payment, under the holder's name as corrected in the register. It keeps the product version, the end and
+     * the amount, and starts when the replaced permit did or now, if that has passed, so that two documents are never
+     * valid at once. The caller has checked that the identity is verified and that the obligation still pays for it.
+     */
+    public Permit(Permit replaced, String number, RoleAssignment administrator, Instant now) {
+        this.replaces = Objects.requireNonNull(replaced);
+        if (replaced.revokedAt == null || !replaced.revokedAt.equals(now) || replaced.revokedBy != administrator)
+            throw new IllegalStateException("Zamjenjuje se dozvola koju administrator opoziva u istom koraku.");
+        this.request = replaced.request;
+        this.organization = replaced.organization;
+        this.person = replaced.person;
+        this.product = replaced.product;
+        this.productVersion = replaced.productVersion;
+        this.holderFirstName = person.getFirstName();
+        this.holderLastName = person.getLastName();
+        if (holderFirstName.equals(replaced.holderFirstName) && holderLastName.equals(replaced.holderLastName))
+            throw new IllegalStateException("Ime i prezime u evidenciji su isti kao na dozvoli, pa zamjena nema šta da ispravi.");
+        this.startsAt = replaced.startsAt.isAfter(now) ? replaced.startsAt : now;
+        this.endsAt = replaced.endsAt;
+        this.amount = replaced.amount;
+        this.issuedBy = administrator;
+        this.issuedAt = now;
+        this.number = Objects.requireNonNull(number);
+        this.id = UUID.randomUUID();
+    }
+
+    /**
      * DOZ-10 and DOZ-11: the administrator of the issuer revokes the permit from now on, with a reason. A permit that has
      * ended is not revoked, and a revocation is never undone.
      */
@@ -125,6 +158,7 @@ public class Permit {
     public UUID getId() { return id; }
     public String getNumber() { return number; }
     public PermitRequest getRequest() { return request; }
+    public Permit getReplaces() { return replaces; }
     public Organization getOrganization() { return organization; }
     public Person getPerson() { return person; }
     public PermitProduct getProduct() { return product; }

@@ -22,8 +22,11 @@ import java.util.UUID;
 @org.hibernate.annotations.DynamicUpdate
 @Table(name = "permit_request", schema = "permits")
 public class PermitRequest {
-    /** SUBMITTED to APPROVED to ISSUED; SUBMITTED may be REJECTED; SUBMITTED, and APPROVED while unpaid, may be CANCELLED. */
-    public enum Status { SUBMITTED, APPROVED, ISSUED, REJECTED, CANCELLED }
+    /**
+     * SUBMITTED to APPROVED to ISSUED; SUBMITTED may be REJECTED; SUBMITTED, and APPROVED while unpaid, may be CANCELLED.
+     * A paid APPROVED request is CLOSED_WITHOUT_ISSUE once the full refund of its payment is executed (DOZ-05).
+     */
+    public enum Status { SUBMITTED, APPROVED, ISSUED, REJECTED, CANCELLED, CLOSED_WITHOUT_ISSUE }
     /** ON_DATE starts at midnight of the first day; AT_ISSUE starts when the permit is issued, on the first day. */
     public enum StartMode { ON_DATE, AT_ISSUE }
     public static final ZoneId BUSINESS_ZONE = ZoneId.of("Europe/Sarajevo");
@@ -68,7 +71,7 @@ public class PermitRequest {
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "obligation_id", unique = true, foreignKey = @ForeignKey(name = "fk_request_obligation"))
     private Obligation obligation;
-    /** Who rejected or cancelled the request, when and why. */
+    /** Who rejected, cancelled or closed the request, when and why. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "closed_by_id", foreignKey = @ForeignKey(name = "fk_request_closer"))
     private RoleAssignment closedBy;
@@ -118,6 +121,17 @@ public class PermitRequest {
         if (status != Status.SUBMITTED && status != Status.APPROVED)
             throw new IllegalStateException("Otkazuje se samo podnesen ili odobren zahtjev. Osvježite pregled.");
         close(staff, reason, now, Status.CANCELLED);
+    }
+
+    /**
+     * DOZ-05 and KP-44: the administrator closes a paid request without a permit once the full refund of its payment is
+     * executed. The caller has closed the obligation with the refund.
+     */
+    public void closeWithoutIssue(RoleAssignment administrator, String reason, Instant now) {
+        if (status != Status.APPROVED) throw new IllegalStateException("Bez izdavanja se zatvara samo odobren zahtjev. Osvježite pregled.");
+        if (staff(administrator, organization).getRole() != Role.ASSOCIATION_ADMIN)
+            throw new IllegalArgumentException("Zahtjev poslije povrata zatvara administrator udruženja.");
+        close(administrator, reason, now, Status.CLOSED_WITHOUT_ISSUE);
     }
 
     /** Marks the request fulfilled by the permit that was issued for it. */

@@ -12,7 +12,7 @@ import type { PermitArea, PermitBan, PermitCheck, PermitDetails, PermitState, Pe
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'check' | 'details' | 'revoke'
+type Form = '' | 'check' | 'details' | 'revoke' | 'replace'
 const rows = ref<PermitView[]>([])
 const search = ref('')
 const stateFilter = ref<PermitState | ''>('')
@@ -33,6 +33,11 @@ const isAdministrator = computed(() => props.context.role === 'ASSOCIATION_ADMIN
 const current = computed(() => details.value?.permit)
 // A permit that has not ended may be revoked; an ended one stays as it was.
 const revocable = computed(() => current.value?.state === 'UPCOMING' || current.value?.state === 'VALID')
+// DOZ-12: a replacement carries the name corrected in the register onto a new permit.
+const keptName = computed(() => current.value ? current.value.person.firstName + ' ' + current.value.person.lastName : '')
+const renamed = computed(() => !!current.value && current.value.holder !== keptName.value)
+// The replacement starts when the replaced permit does, or at once if that has passed.
+const replacementStart = computed(() => current.value && Date.parse(current.value.startsAt) > Date.now() ? dateLabel(current.value.startsAt) : 'trenutka zamjene')
 // Valid for the chosen area is positive; active without a chosen area confirms nothing about the location.
 const tone = computed(() => result.value?.verdict === 'VALID' ? 'positive' : result.value?.verdict === 'VALID_AREA_NOT_CHOSEN' ? 'neutral' : 'negative')
 
@@ -85,13 +90,19 @@ async function refresh() {
   if (id) await open(id); else if (form.value !== 'check') form.value = ''
 }
 function revokeForm() { reset(); fields.reason = ''; form.value = 'revoke' }
+function replaceForm() { reset(); fields.reason = ''; form.value = 'replace' }
 async function revoke() {
   const item = current.value
   if (busy.value || !item) return
   busy.value = true; emit('busy', true); reset()
   try {
-    details.value = await issuedPermitsRequest<PermitDetails>(props.context.id, '/' + item.id + '/revocation', 'POST', { reason: fields.reason })
-    success.value = 'Dozvola ' + item.number + ' je opozvana i više ne važi.'
+    if (form.value === 'replace') {
+      details.value = await issuedPermitsRequest<PermitDetails>(props.context.id, '/' + item.id + '/replacement', 'POST', { reason: fields.reason })
+      success.value = 'Dozvola ' + item.number + ' je opozvana i zamijenjena dozvolom ' + details.value.permit.number + ' na ime ' + details.value.permit.holder + '.'
+    } else {
+      details.value = await issuedPermitsRequest<PermitDetails>(props.context.id, '/' + item.id + '/revocation', 'POST', { reason: fields.reason })
+      success.value = 'Dozvola ' + item.number + ' je opozvana i više ne važi.'
+    }
     form.value = 'details'
     await load()
   } catch (cause) { failure(cause) }
@@ -169,24 +180,48 @@ onBeforeUnmount(() => controller?.abort())
             <li><strong>Izdata</strong><span>{{ dateLabel(current.issuedAt) }} · {{ details.issuedBy }}</span></li>
             <li v-if="current.revokedAt" class="revocation"><strong>Opozvana</strong><span>{{ dateLabel(current.revokedAt) }} · {{ details.revokedBy }}</span>
               <span>Razlog: {{ details.revocationReason }}</span></li>
+            <li v-if="details.replaces || details.replacedBy"><strong>Zamjena</strong>
+              <span v-if="details.replaces">Zamjena za dozvolu <button type="button" class="text-button" :disabled="busy" @click="open(details.replaces.id)">{{ details.replaces.number }}</button></span>
+              <span v-if="details.replacedBy">Zamijenjena dozvolom <button type="button" class="text-button" :disabled="busy" @click="open(details.replacedBy.id)">{{ details.replacedBy.number }}</button></span></li>
             <li v-if="details.terms"><strong>Uslovi</strong><span>{{ details.terms }}</span></li>
           </ul>
           <div class="editor-actions">
             <button class="primary compact" :disabled="busy" @click="checkForm(current.number)">Provjeri</button>
+            <button v-if="isAdministrator && revocable && renamed" class="secondary compact" :disabled="busy || current.person.identityStatus !== 'VERIFIED'"
+              @click="replaceForm">Zamijeni dozvolu</button>
             <button v-if="isAdministrator && revocable" class="secondary compact" :disabled="busy" @click="revokeForm">Opozovi dozvolu</button>
             <button class="secondary compact" @click="form = ''; details = undefined">Zatvori</button>
           </div>
-          <small v-if="!isAdministrator && revocable">Dozvolu opoziva administrator udruženja.</small>
+          <small v-if="!isAdministrator && revocable">Dozvolu opoziva i zamjenjuje administrator udruženja.</small>
+          <small v-else-if="revocable && renamed && current.person.identityStatus !== 'VERIFIED'">Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u kartici „Osobe”.</small>
+          <small v-else-if="revocable && !renamed">Zamjena dozvole prenosi ispravljeno ime na novu dozvolu; ime se prvo ispravlja u kartici „Osobe”.</small>
         </template>
         <p v-else-if="!error" role="status">Učitavanje dozvole…</p>
       </template>
+
+      <form v-else-if="current && form === 'replace'" @submit.prevent="revoke">
+        <fieldset :disabled="busy">
+          <h3>Zamjena dozvole broj {{ current.number }}</h3>
+          <p>{{ current.product.name }} · {{ period(current) }} · {{ amountLabel(current.amount) }}</p>
+          <ul class="history-list">
+            <li><strong>Na dozvoli</strong><span>{{ current.holder }}</span></li>
+            <li><strong>Na novoj dozvoli</strong><span>{{ keptName }} · identitet: {{ identityStatuses[current.person.identityStatus].toLowerCase() }}</span></li>
+          </ul>
+          <div class="admin-notice error"><p>Dozvola {{ current.number }} se odmah opoziva, a izdaje se nova dozvola s novim brojem: ista dozvola i područja, isti kraj važenja i ista uplata, bez nove naplate.
+            Nova dozvola važi od {{ replacementStart }}. Zamjena se ne može poništiti.</p></div>
+          <label>Razlog zamjene<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea><small>Razlog se upisuje kao razlog opoziva stare dozvole i vidljiv je u njenoj provjeri.</small></label>
+          <div class="editor-actions"><button class="primary compact">{{ busy ? 'Zamjena…' : 'Potvrdi zamjenu' }}</button>
+            <button type="button" class="secondary compact" @click="reset(); form = 'details'">Odustani</button></div>
+        </fieldset>
+      </form>
 
       <form v-else-if="current" @submit.prevent="revoke">
         <fieldset :disabled="busy">
           <h3>Opoziv dozvole broj {{ current.number }} · {{ current.holder }}</h3>
           <p>{{ current.product.name }} · {{ period(current) }} · {{ amountLabel(current.amount) }}</p>
           <div class="admin-notice error"><p>Dozvola prestaje da važi odmah, na svim područjima, i provjera će je prikazivati kao opozvanu. Opoziv se ne može poništiti.
-            Plaćeni iznos se ovim ne vraća, a ribolovac se zasad ne obavještava automatski. Ako treba, osobi se može izdati nova dozvola kroz novi zahtjev.</p></div>
+            Plaćeni iznos se ovim ne vraća: povrat se vodi na zahtjevu za dozvolu i sam opoziva dozvolu kada se odobri. Ribolovac se zasad ne obavještava automatski.
+            Za ispravljeno ime koristite zamjenu dozvole.</p></div>
           <label>Razlog opoziva<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea><small>Razlog je vidljiv u provjeri dozvole.</small></label>
           <div class="editor-actions"><button class="primary compact">{{ busy ? 'Opoziv…' : 'Potvrdi opoziv' }}</button>
             <button type="button" class="secondary compact" @click="reset(); form = 'details'">Odustani</button></div>

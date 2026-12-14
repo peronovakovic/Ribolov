@@ -6,10 +6,10 @@ import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.billing.api.MembershipStanding;
 import ba.ribolov.billing.api.PermitCharges;
 import ba.ribolov.billing.model.Obligation;
+import ba.ribolov.billing.model.Refund;
 import ba.ribolov.people.model.IdentityStatus;
 import ba.ribolov.people.model.Person;
 import ba.ribolov.permits.internal.domain.Permit;
-import ba.ribolov.permits.internal.domain.PermitNumbering;
 import ba.ribolov.permits.internal.domain.PermitProduct;
 import ba.ribolov.permits.internal.domain.PermitRequest;
 import ba.ribolov.permits.internal.domain.PermitRequest.StartMode;
@@ -62,6 +62,7 @@ public class PermitRequests {
     /** DOZ-06: a payment for a later start is due within 48 hours of approval, and before the permit starts. */
     private static final java.time.Duration PAYMENT_WINDOW = java.time.Duration.ofHours(48);
     private static final int PAGE = 50;
+    private static final String REFUNDING = "Za uplatu je zatražen ili izvršen povrat, pa se dozvola ne izdaje.";
 
     public record PersonView(UUID id, String firstName, String lastName, LocalDate birthDate) {}
     public record AreaView(UUID id, String name) {}
@@ -73,18 +74,20 @@ public class PermitRequests {
     /**
      * {@code lastDay} is included. {@code payment} is the state of the obligation, null before approval. {@code endsAt} is
      * midnight after the last day; the start of an AT_ISSUE request is set when its permit is issued.
-     * {@code permitRevoked} tells that the permit issued for the request was revoked.
+     * {@code permitNumber} is the latest permit issued for the request and {@code permitRevoked} tells that it was revoked.
+     * {@code refund} is the status of the latest refund of its payment, null without one.
      */
     public record RequestView(UUID id, Long version, PersonView person, ProductView product, Status status, StartMode startMode,
                               LocalDate firstDay, LocalDate lastDay, Instant endsAt, String amount, Obligation.State payment,
-                              Instant paymentDueAt, String permitNumber, boolean permitRevoked, Instant submittedAt) {}
+                              Instant paymentDueAt, String permitNumber, boolean permitRevoked, Refund.Status refund, Instant submittedAt) {}
     /**
      * {@code blockers} say why a submitted request cannot be approved, or an approved one issued, right now; they are
-     * checked again on the action itself.
+     * checked again on the action itself. {@code permit} is the latest permit of the request; {@code earlierPermits} are
+     * those it replaced, the latest first (DOZ-12).
      */
     public record Details(RequestView request, String submittedBy, String approvedBy, Instant approvedAt, String closedBy, Instant closedAt,
                           String closeReason, String exemptionBasis, String terms, PermitCharges.Settlement settlement, PermitView permit,
-                          List<String> blockers) {}
+                          List<PermitView> earlierPermits, List<String> blockers) {}
     /** What a request would be, as computed from the product and the chosen days, before it is entered. */
     public record Quote(PersonView person, ProductView product, StartMode startMode, LocalDate firstDay, LocalDate lastDay, Instant endsAt,
                         String amount, String exemptionBasis, String terms) {}
@@ -104,10 +107,12 @@ public class PermitRequests {
     private final PermitCharges charges;
     private final MembershipStanding standing;
     private final FishingBans bans;
+    private final PermitNumbers numbers;
     private final Clock clock;
     public PermitRequests(EntityManager em, OperationalAccess access, PermitCharges charges, MembershipStanding standing, FishingBans bans,
-            Clock clock) {
-        this.em = em; this.access = access; this.charges = charges; this.standing = standing; this.bans = bans; this.clock = clock;
+            PermitNumbers numbers, Clock clock) {
+        this.em = em; this.access = access; this.charges = charges; this.standing = standing; this.bans = bans; this.numbers = numbers;
+        this.clock = clock;
     }
 
     /** Requests of the association, the latest first, by the holder's name and status. */
@@ -227,17 +232,10 @@ public class PermitRequests {
         var state = charges.lock(request.getObligation());
         if (state != Obligation.State.SETTLED && state != Obligation.State.EXEMPTED)
             throw new IllegalStateException("Dozvola se izdaje kada je uplata evidentirana.");
+        if (charges.refunding(request.getObligation())) throw new IllegalStateException(REFUNDING);
         refuse(blockers(request, Phase.ISSUE));
         var now = now();
-        int year = LocalDate.ofInstant(now, BUSINESS_ZONE).getYear();
-        var numbering = em.find(PermitNumbering.class, year, LockModeType.PESSIMISTIC_WRITE);
-        if (numbering == null) {
-            // Written at zero before the first number is taken, as the counter only ever grows by one.
-            numbering = new PermitNumbering(year);
-            em.persist(numbering);
-            em.flush();
-        }
-        em.persist(new Permit(request, numbering.next(), context, now));
+        em.persist(new Permit(request, numbers.next(now), context, now));
         em.flush();
     }
 
@@ -350,7 +348,7 @@ public class PermitRequests {
     }
 
     /** A request of another association is reported exactly like a missing one. */
-    private PermitRequest own(RoleAssignment context, UUID id, boolean lock) {
+    PermitRequest own(RoleAssignment context, UUID id, boolean lock) {
         if (id == null) throw new IllegalArgumentException("Zahtjev je obavezan.");
         var query = em.createQuery("select r from PermitRequest r where r.id = :id and r.organization = :organization", PermitRequest.class)
                 .setParameter("id", id).setParameter("organization", context.getOrganization());
@@ -362,39 +360,48 @@ public class PermitRequests {
         if (requests.isEmpty()) return List.of();
         var obligations = requests.stream().map(PermitRequest::getObligation).filter(java.util.Objects::nonNull).toList();
         var states = charges.states(obligations);
+        var refunds = charges.refunds(obligations);
+        // The latest permit of each request: a replacement is issued after the permit it replaces.
         Map<UUID, Permit> permits = em.createQuery("select p from Permit p where p.request in :requests", Permit.class)
                 .setParameter("requests", requests).getResultList().stream()
-                .collect(Collectors.toMap(permit -> permit.getRequest().getId(), permit -> permit));
+                .collect(Collectors.toMap(permit -> permit.getRequest().getId(), permit -> permit,
+                        (one, other) -> one.getIssuedAt().isAfter(other.getIssuedAt()) ? one : other));
         var versions = requests.stream().map(PermitRequest::getProductVersion).distinct().toList();
         // Loads the coverage of all shown versions in one query.
         em.createQuery("select distinct v from ProductVersion v left join fetch v.areas where v in :versions", ProductVersion.class)
                 .setParameter("versions", versions).getResultList();
         return requests.stream().map(request -> view(request, request.getObligation() == null ? null : states.get(request.getObligation().getId()),
-                permits.get(request.getId()))).toList();
+                permits.get(request.getId()), request.getObligation() == null ? null : refunds.get(request.getObligation().getId()))).toList();
     }
-    private RequestView view(PermitRequest request, Obligation.State payment, Permit permit) {
+    private RequestView view(PermitRequest request, Obligation.State payment, Permit permit, Refund.Status refund) {
         return new RequestView(request.getId(), request.getVersion(), person(request.getPerson()), product(request.getProductVersion()),
                 request.getStatus(), request.getStartMode(), request.getFirstDay(), request.endDay().minusDays(1), request.getEndsAt(),
                 money(request.getAmount()), payment, request.getPaymentDueAt(), permit == null ? null : permit.getNumber(),
-                permit != null && permit.getRevokedAt() != null, request.getSubmittedAt());
+                permit != null && permit.getRevokedAt() != null, refund, request.getSubmittedAt());
     }
-    private Details details(PermitRequest request) {
+    Details details(PermitRequest request) {
         var settlement = request.getObligation() == null ? null : charges.settlement(request.getObligation());
-        var permit = em.createQuery("select p from Permit p join fetch p.issuedBy i join fetch i.user left join fetch p.revokedBy r"
-                        + " left join fetch r.user where p.request = :request", Permit.class)
-                .setParameter("request", request).getResultStream().findFirst();
-        var blockers = switch (request.getStatus()) {
-            case SUBMITTED -> blockers(request, Phase.APPROVAL);
-            case APPROVED -> blockers(request, Phase.ISSUE);
-            default -> List.<String>of();
-        };
+        // Every permit of the request, the latest first: the one issued last and those it replaced.
+        var permits = em.createQuery("select p from Permit p join fetch p.issuedBy i join fetch i.user left join fetch p.revokedBy r"
+                        + " left join fetch r.user where p.request = :request order by p.issuedAt desc, p.id", Permit.class)
+                .setParameter("request", request).getResultList();
+        var blockers = new ArrayList<String>();
+        if (request.getStatus() == Status.SUBMITTED) blockers.addAll(blockers(request, Phase.APPROVAL));
+        if (request.getStatus() == Status.APPROVED) {
+            if (settlement != null && settlement.refunds().stream().anyMatch(refund -> refund.status() != Refund.Status.REJECTED)) blockers.add(REFUNDING);
+            blockers.addAll(blockers(request, Phase.ISSUE));
+        }
         var version = request.getProductVersion();
-        var view = view(request, settlement == null ? null : settlement.state(), permit.orElse(null));
+        var refund = settlement == null || settlement.refunds().isEmpty() ? null : settlement.refunds().get(settlement.refunds().size() - 1).status();
+        var view = view(request, settlement == null ? null : settlement.state(), permits.isEmpty() ? null : permits.get(0), refund);
+        var shown = permits.stream().map(PermitRequests::permit).toList();
         return new Details(view, name(request.getSubmittedBy()), name(request.getApprovedBy()), request.getApprovedAt(), name(request.getClosedBy()),
                 request.getClosedAt(), request.getCloseReason(), version.getExemptionBasis(), version.getTerms(), settlement,
-                permit.map(p -> new PermitView(p.getId(), p.getNumber(), p.getHolderFirstName() + " " + p.getHolderLastName(), p.getStartsAt(),
-                        p.getEndsAt(), p.getIssuedAt(), name(p.getIssuedBy()), p.getRevokedAt(), name(p.getRevokedBy()), p.getRevocationReason()))
-                        .orElse(null), blockers);
+                shown.isEmpty() ? null : shown.get(0), shown.isEmpty() ? List.of() : shown.subList(1, shown.size()), List.copyOf(blockers));
+    }
+    private static PermitView permit(Permit p) {
+        return new PermitView(p.getId(), p.getNumber(), p.getHolderFirstName() + " " + p.getHolderLastName(), p.getStartsAt(), p.getEndsAt(),
+                p.getIssuedAt(), name(p.getIssuedBy()), p.getRevokedAt(), name(p.getRevokedBy()), p.getRevocationReason());
     }
     private static PersonView person(Person person) {
         return new PersonView(person.getId(), person.getFirstName(), person.getLastName(), person.getBirthDate());
@@ -406,7 +413,7 @@ public class PermitRequests {
     }
     private static String name(RoleAssignment assignment) { return assignment == null ? null : assignment.getUser().getDisplayName(); }
     private static String money(BigDecimal amount) { return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString(); }
-    private void version(Long expected, Long actual) {
+    void version(Long expected, Long actual) {
         if (expected == null || !expected.equals(actual)) throw new OptimisticLockException("Podaci su promijenjeni. Osvježite pregled.");
     }
     private LocalDate today() { return LocalDate.ofInstant(clock.instant(), BUSINESS_ZONE); }

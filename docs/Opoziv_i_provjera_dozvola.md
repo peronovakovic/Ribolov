@@ -1,6 +1,6 @@
 # Opoziv i provjera dozvola
 
-Implementirano 14.12.2026. Ovo je treći dio cjeline „Dozvole” (korak 3 plana). Administrator udruženja koje je izdalo dozvolu opoziva je uz razlog (DOZ-10, DOZ-11, KP-16). Administrator i operater tog udruženja provjeravaju dozvolu po broju, za izabrano područje i trenutak (PRO-01, API-02). Provjera na terenu, zamjena dozvole i povrat novca tek slijede. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 14.12.2026. Ovo je treći dio cjeline „Dozvole” (korak 3 plana). Administrator udruženja koje je izdalo dozvolu opoziva je uz razlog (DOZ-10, DOZ-11, KP-16). Administrator i operater tog udruženja provjeravaju dozvolu po broju, za izabrano područje i trenutak (PRO-01, API-02). Zamjena dozvole i povrat novca, uvedeni naknadno, opisani su u [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md); provjera na terenu tek slijedi. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Stanja dozvole
 
@@ -24,7 +24,7 @@ Period je poluotvoren: dozvola važi od početka, a kraj više ne pripada period
 5. Sadržaj dozvole se ne mijenja: broj, nosilac, proizvod, period, iznos, izdavalac i vrijeme izdavanja ostaju. Uz njih se upisuju autor, trenutak i razlog opoziva.
 6. Zahtjev ostaje u stanju „Dozvola izdata”, a obaveza i uplata ostaju kakve jesu. Lista zahtjeva uz broj dozvole navodi da je opozvana.
 7. Opozvana dozvola ne sprečava novu dozvolu istog proizvoda za istu osobu (DOZ-09). Nova dozvola se izdaje kroz novi zahtjev, s novim brojem i novom obavezom plaćanja.
-8. Prije opoziva web traži potvrdu (UI-03). Potvrda navodi broj, nosioca, proizvod, period i iznos. Navodi i posljedice: dozvola odmah prestaje da važi na svim područjima, opoziv se ne poništava, novac se ne vraća, a ribolovac se zasad ne obavještava.
+8. Prije opoziva web traži potvrdu (UI-03). Potvrda navodi broj, nosioca, proizvod, period i iznos. Navodi i posljedice: dozvola odmah prestaje da važi na svim područjima, opoziv se ne poništava, novac se samim opozivom ne vraća, a ribolovac se zasad ne obavještava. Za ispravljeno ime upućuje na zamjenu, a za vraćanje novca na povrat.
 9. Opoziv ne traži prijavu ponovljenu u posljednjih pet minuta, kao ni ostali svakodnevni rad udruženja (IAM-06).
 10. Opoziv zaključava dozvolu. Od dva istovremena opoziva jedan uspije, a drugi dobija 409.
 
@@ -54,6 +54,7 @@ Period je poluotvoren: dozvola važi od početka, a kraj više ne pripada period
 | Aktivna, lokacija nije potvrđena | Dozvola važi, a područje nije izabrano | „Dozvola je aktivna; važenje na lokaciji nije potvrđeno.” |
 
 - Provjera trenutka prije kasnijeg opoziva daje presudu za taj trenutak i dodaje „Dozvola je kasnije opozvana, ….”
+- Za zamijenjenu dozvolu poruka dodaje „Zamijenjena je dozvolom ….” s brojem nove dozvole.
 - Bez izabranog područja presuda ne potvrđuje lokaciju, ali navodi zabrane na područjima dozvole.
 - Provjera ništa ne upisuje i ne ostavlja trag.
 
@@ -75,7 +76,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 - **Opoziv je dio zapisa dozvole.** Autor, trenutak i razlog su kolone dozvole, kao kod ukidanja zabrane. Zasebna tabela ili događaj opoziva ne postoji.
 - **Istekla dozvola se ne opoziva.** Opoziv poslije kraja ne bi ništa promijenio u važenju, a mijenjao bi historiju.
 - **Buduća dozvola se može opozvati.** Tako se ispravlja i dozvola koja još nije počela.
-- **Bez povrata i zamjene.** Zahtjev ostaje izdat, a uplata ostaje. Povrat (UPL-07, KP-18), storno uplate za dozvolu (UPL-06, UPL-08) i zamjena s prenosom osnova naplate (DOZ-12, KP-17) tek slijede. Do tada se ispravka radi opozivom i novim zahtjevom, koji traži novu uplatu ili odluku izvan aplikacije.
+- **Opoziv ne vraća novac.** Zahtjev ostaje izdat, a uplata ostaje. Zamjena s prenosom osnova naplate (DOZ-12, KP-17) i puni povrat (UPL-07, KP-18) dodani su kao zasebni koraci; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md). Storno uplate za dozvolu (UPL-06, UPL-08) i dalje ne postoji.
 - **Ribolovac se ne obavještava.** Obavještenje u portalu i e-poštom iz DOZ-11 dolazi s portalom ribolovca.
 - **Provjeravaju samo službenici udruženja.** Ribočuvar u dodijeljenim područjima i ribolovac za vlastite dozvole dolaze s terenskom aplikacijom i portalom. Isto važi za QR, offline paket i ograničenje ručnog unosa broja (API-02). Službenik i inače vidi sve dozvole svog udruženja, pa za njega ograničenje nije uvedeno.
 - **Bez fotografije.** Fotografija nosioca još ne postoji. Web traži da službenik uporedi ime i datum rođenja s ličnim dokumentom.
@@ -152,8 +153,7 @@ Web ima karticu „Izdate dozvole” za administratora i operatera udruženja.
 
 ## Šta nije obuhvaćeno
 
-- Zamjena dozvole s vezom stare i nove dozvole i prenosom osnova naplate (DOZ-12, KP-17).
-- Povrat i storno uplate za dozvolu (UPL-06 do UPL-08, KP-18).
+- Storno uplate za dozvolu (UPL-06, UPL-08). Zamjena dozvole i puni povrat uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
 - Obavještenje ribolovcu o opozivu u portalu i e-poštom (DOZ-11).
 - Provjera koju radi ribočuvar u dodijeljenim područjima ili ribolovac za vlastite dozvole, QR, offline paket i sinhronizacija opoziva (DOZ-11, DOZ-13, SIN-04).
 - Ograničenje ručnog unosa broja protiv masovnog pretraživanja (API-02).

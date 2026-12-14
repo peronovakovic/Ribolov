@@ -11,12 +11,12 @@ import { calendarDate, peopleRequest } from '../../shared/api/people'
 import type { Person } from '../../shared/api/people'
 import { durationLabel, durations, permitRequest as catalogRequest } from '../../shared/api/permits'
 import type { PermitProduct, ProductVersion } from '../../shared/api/permits'
-import { paymentStates, permitRequestsRequest, requestPeriod, requestStatuses } from '../../shared/api/permitRequests'
-import type { PermitPayment, PermitRequestDetails, PermitRequestView, Quote, RequestStatus } from '../../shared/api/permitRequests'
+import { paymentStates, permitRequestsRequest, refundStatuses, requestPeriod, requestStatuses } from '../../shared/api/permitRequests'
+import type { PermitPayment, PermitRequestDetails, PermitRequestView, Quote, Refund, RequestStatus } from '../../shared/api/permitRequests'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'request' | 'details' | 'approve' | 'reject' | 'cancel' | 'payment'
+type Form = '' | 'request' | 'details' | 'approve' | 'reject' | 'cancel' | 'payment' | 'refund' | 'refundApproval' | 'refundRejection' | 'payout'
 const rows = ref<PermitRequestView[]>([])
 const search = ref('')
 const statusFilter = ref<RequestStatus | ''>('')
@@ -36,7 +36,7 @@ const peopleLoading = ref(false)
 const products = ref<PermitProduct[]>([])
 const catalogLoading = ref(false)
 const fields = reactive({ personSearch: '', personId: '', productId: '', firstDay: '', lastDay: '', nextYear: false,
-  method: 'CASH' as PaymentMethod, amount: '', collectedOn: '', reference: '', note: '', reason: '' })
+  method: 'CASH' as PaymentMethod, amount: '', collectedOn: '', paidOn: '', reference: '', note: '', reason: '' })
 // One key per payment form: a repeated submission of the same form returns the payment already recorded.
 let operationKey = ''
 let controller: AbortController | undefined
@@ -51,7 +51,23 @@ const version = computed<ProductVersion | undefined>(() => {
   return published.filter(item => item.validFrom <= day).sort((x, y) => y.validFrom.localeCompare(x.validFrom))[0] ?? published[0]
 })
 const submitLabel = computed(() => ({ approve: 'Potvrdi odobravanje', reject: 'Potvrdi odbijanje', cancel: 'Potvrdi otkazivanje',
-  payment: 'Evidentiraj uplatu' } as Record<string, string>)[form.value] ?? 'Sačuvaj')
+  payment: 'Evidentiraj uplatu', refund: 'Zatraži povrat', refundApproval: activePermit.value ? 'Odobri povrat i opozovi dozvolu' : 'Odobri povrat',
+  refundRejection: 'Odbij povrat', payout: 'Evidentiraj isplatu' } as Record<string, string>)[form.value] ?? 'Sačuvaj')
+const formTitle = computed(() => ({ payment: 'Uplata za dozvolu', approve: 'Odobravanje zahtjeva', reject: 'Odbijanje zahtjeva',
+  cancel: 'Otkazivanje zahtjeva', refund: 'Zahtjev za povrat', refundApproval: 'Odobravanje povrata', refundRejection: 'Odbijanje povrata',
+  payout: 'Isplata povrata' } as Record<string, string>)[form.value] ?? '')
+// UPL-07 and ODL-14: the administrator alone requests, decides and records a refund; staff see it.
+const administrator = computed(() => props.context.role === 'ASSOCIATION_ADMIN')
+// The refund that holds the payment: requested, approved or executed. A rejected one no longer does.
+const openRefund = computed<Refund | undefined>(() => details.value?.settlement?.refunds.find(item => item.status !== 'REJECTED'))
+const refundedPayment = computed(() => details.value?.settlement?.payments.find(item => item.id === openRefund.value?.paymentId))
+// The permit in force is revoked by the approval of a refund; one that has ended is not, so its money is not returned.
+const activePermit = computed(() => details.value?.permit && !details.value.permit.revokedAt ? details.value.permit : undefined)
+const refundable = computed(() => {
+  const item = current.value
+  return administrator.value && !!item && (item.status === 'APPROVED' || item.status === 'ISSUED') && item.payment === 'SETTLED'
+    && !openRefund.value && !(activePermit.value && Date.parse(activePermit.value.endsAt) <= Date.now())
+})
 // Any change of the request makes the computed price and period stale.
 watch(() => [fields.personId, fields.productId, fields.firstDay, fields.lastDay, fields.nextYear], () => { quote.value = undefined })
 
@@ -117,13 +133,27 @@ function paymentForm() {
   operationKey = newOperationKey(); form.value = 'payment'
 }
 function decisionForm(value: 'approve' | 'reject' | 'cancel') { reset(); fields.reason = ''; form.value = value }
+function refundForm(value: 'refund' | 'refundApproval' | 'refundRejection' | 'payout') {
+  reset()
+  Object.assign(fields, { reason: '', method: 'CASH', paidOn: today, reference: '' })
+  form.value = value
+}
 function cancelForm() { form.value = details.value ? 'details' : ''; error.value = ''; reauthenticate.value = false }
 function paymentLine(item: PermitPayment): string {
   return amountLabel(item.amount) + ' · ' + paymentMethods[item.method] + ' · naplaćeno ' + calendarDate(item.collectedOn)
     + ' · ' + (item.method === 'CASH' ? 'potvrda ' : 'referenca ') + item.reference
 }
+function refundLine(item: Refund): string {
+  return refundStatuses[item.status] + ' · ' + amountLabel(item.amount) + ' · Razlog: ' + item.reason
+}
+function payoutLine(item: Refund): string {
+  return 'Isplaćeno ' + calendarDate(item.paidOn ?? '') + ' · ' + (item.method ? paymentMethods[item.method] : '') + ' · '
+    + (item.method === 'CASH' ? 'isplatnica ' : 'referenca ') + item.reference
+}
 function stateNote(item: PermitRequestView): string {
-  if (item.permitNumber) return 'Broj ' + item.permitNumber + (item.permitRevoked ? ' · opozvana' : '')
+  const refund = item.refund && item.refund !== 'REJECTED' ? refundStatuses[item.refund] : ''
+  if (item.permitNumber) return 'Broj ' + item.permitNumber + (item.permitRevoked ? ' · opozvana' : '') + (refund ? ' · ' + refund : '')
+  if (refund) return refund
   if (item.status === 'APPROVED' && item.payment) return paymentStates[item.payment]
   return ''
 }
@@ -158,6 +188,28 @@ async function save() {
       details.value = await permitRequestsRequest<PermitRequestDetails>(props.context.id, base + (form.value === 'reject' ? '/rejection' : '/cancellation'),
         'POST', { version: item.version, reason: fields.reason })
       success.value = form.value === 'reject' ? 'Zahtjev je odbijen.' : 'Zahtjev je otkazan.'
+    } else if (form.value === 'refund') {
+      const inForce = activePermit.value?.number
+      details.value = await permitRequestsRequest<PermitRequestDetails>(props.context.id, base + '/refunds', 'POST',
+        { version: item.version, reason: fields.reason })
+      success.value = 'Povrat je zatražen.' + (inForce ? ' Dozvola ' + inForce + ' važi dok se povrat ne odobri.' : '')
+    } else if (openRefund.value) {
+      const refund = openRefund.value
+      const path = base + '/refunds/' + refund.id
+      if (form.value === 'refundApproval') {
+        const revoked = activePermit.value?.number
+        details.value = await permitRequestsRequest<PermitRequestDetails>(props.context.id, path + '/approval', 'POST', { version: refund.version })
+        success.value = 'Povrat je odobren' + (revoked ? ' i dozvola ' + revoked + ' je opozvana.' : '.') + ' Isplata se evidentira kada je novac vraćen.'
+      } else if (form.value === 'refundRejection') {
+        details.value = await permitRequestsRequest<PermitRequestDetails>(props.context.id, path + '/rejection', 'POST',
+          { version: refund.version, reason: fields.reason })
+        success.value = 'Povrat je odbijen.'
+      } else if (form.value === 'payout') {
+        details.value = await permitRequestsRequest<PermitRequestDetails>(props.context.id, path + '/execution', 'POST',
+          { version: refund.version, method: fields.method, paidOn: fields.paidOn, reference: fields.reference })
+        success.value = 'Isplata je evidentirana i obaveza je zatvorena.'
+          + (details.value.request.status === 'CLOSED_WITHOUT_ISSUE' ? ' Zahtjev je zatvoren bez izdavanja.' : '')
+      }
     }
     form.value = 'details'
     await load()
@@ -257,18 +309,29 @@ onBeforeUnmount(() => controller?.abort())
             <li><strong>Iznos: {{ amountLabel(current.amount) }}</strong><span v-if="details.exemptionBasis">Besplatna dozvola: {{ details.exemptionBasis }}</span></li>
             <li><strong>Zahtjev unesen</strong><span>{{ dateLabel(current.submittedAt) }} · {{ details.submittedBy }}</span></li>
             <li v-if="details.approvedAt"><strong>Odobren</strong><span>{{ dateLabel(details.approvedAt) }} · {{ details.approvedBy }}</span></li>
-            <li v-if="details.closedAt"><strong>{{ current.status === 'REJECTED' ? 'Odbijen' : 'Otkazan' }}</strong>
+            <li v-if="details.closedAt"><strong>{{ requestStatuses[current.status] }}</strong>
               <span>{{ dateLabel(details.closedAt) }} · {{ details.closedBy }} · Razlog: {{ details.closeReason }}</span></li>
             <li v-if="details.permit"><strong>Dozvola broj {{ details.permit.number }}</strong><span>Nosilac {{ details.permit.holder }}</span>
               <span>Važi od {{ dateLabel(details.permit.startsAt) }} do {{ dateLabel(details.permit.endsAt) }}</span>
               <span>Izdao/la {{ details.permit.issuedBy }}, {{ dateLabel(details.permit.issuedAt) }}</span>
               <span v-if="details.permit.revokedAt">Opozvana {{ dateLabel(details.permit.revokedAt) }} · {{ details.permit.revokedBy }} · Razlog: {{ details.permit.revocationReason }}</span>
-              <small>Provjera i opoziv su u kartici „Izdate dozvole”.</small></li>
+              <small>Provjera, opoziv i zamjena su u kartici „Izdate dozvole”.</small></li>
+            <li v-if="details.earlierPermits.length"><strong>Ranije dozvole</strong>
+              <span v-for="item in details.earlierPermits" :key="item.id" class="payment-entry reversed">
+                <span>Broj {{ item.number }} · nosilac {{ item.holder }}</span>
+                <small>Opozvana {{ item.revokedAt ? dateLabel(item.revokedAt) : '' }} · {{ item.revokedBy }} · Razlog: {{ item.revocationReason }}</small></span></li>
             <li v-if="details.settlement && !details.exemptionBasis"><strong>Uplate</strong>
               <span v-if="!details.settlement.payments.length">Nema evidentiranih uplata.</span>
               <span v-for="item in details.settlement.payments" :key="item.id" class="payment-entry" :class="{ reversed: item.reversedAt }">
                 <span>{{ paymentLine(item) }}</span>
                 <small>Unio/la {{ item.recordedBy }}, {{ dateLabel(item.recordedAt) }}{{ item.note ? ' · ' + item.note : '' }}</small></span></li>
+            <li v-if="details.settlement?.refunds.length"><strong>Povrati</strong>
+              <span v-for="item in details.settlement.refunds" :key="item.id" class="payment-entry" :class="{ reversed: item.status === 'REJECTED' }">
+                <span>{{ refundLine(item) }}</span>
+                <small>Zatražio/la {{ item.requestedBy }}, {{ dateLabel(item.requestedAt) }}</small>
+                <small v-if="item.decidedAt">{{ item.status === 'REJECTED' ? 'Odbio/la' : 'Odobrio/la' }} {{ item.decidedBy }}, {{ dateLabel(item.decidedAt) }}{{ item.rejectionReason ? ' · Razlog: ' + item.rejectionReason : '' }}</small>
+                <small v-if="item.executedAt">{{ payoutLine(item) }} · evidentirao/la {{ item.executedBy }}, {{ dateLabel(item.executedAt) }}</small></span>
+              <small v-if="!administrator && openRefund && openRefund.status !== 'EXECUTED'">Povrat vodi administrator udruženja.</small></li>
             <li v-if="details.terms"><strong>Uslovi</strong><span>{{ details.terms }}</span></li>
           </ul>
           <div class="editor-actions">
@@ -282,6 +345,12 @@ onBeforeUnmount(() => controller?.abort())
               <button v-else class="primary compact" :disabled="busy || details.blockers.length > 0" @click="issue">{{ busy ? 'Izdavanje…' : 'Izdaj dozvolu' }}</button>
               <button v-if="current.payment === 'UNSETTLED'" class="secondary compact" :disabled="busy" @click="decisionForm('cancel')">Otkaži</button>
             </template>
+            <button v-if="refundable" class="secondary compact" :disabled="busy" @click="refundForm('refund')">Zatraži povrat</button>
+            <template v-if="administrator && openRefund?.status === 'REQUESTED'">
+              <button class="primary compact" :disabled="busy" @click="refundForm('refundApproval')">Odobri povrat</button>
+              <button class="secondary compact" :disabled="busy" @click="refundForm('refundRejection')">Odbij povrat</button>
+            </template>
+            <button v-if="administrator && openRefund?.status === 'APPROVED'" class="primary compact" :disabled="busy" @click="refundForm('payout')">Evidentiraj isplatu</button>
             <button class="secondary compact" @click="form = ''; details = undefined">Zatvori</button>
           </div>
         </template>
@@ -290,8 +359,7 @@ onBeforeUnmount(() => controller?.abort())
 
       <form v-else-if="current" @submit.prevent="save">
         <fieldset :disabled="busy">
-          <h3>{{ form === 'payment' ? 'Uplata za dozvolu' : form === 'approve' ? 'Odobravanje zahtjeva' : form === 'reject' ? 'Odbijanje zahtjeva' : 'Otkazivanje zahtjeva' }}
-            · {{ current.person.firstName }} {{ current.person.lastName }}</h3>
+          <h3>{{ formTitle }} · {{ current.person.firstName }} {{ current.person.lastName }}</h3>
           <p>{{ current.product.name }} · {{ requestPeriod(current) }} · {{ amountLabel(current.amount) }}</p>
           <template v-if="form === 'payment'">
             <p>Evidentira se stvarno primljen novac: gotovina uz blagajničku potvrdu ili bankovni prenos koji se vidi na izvodu. Uplata se prima samo u punom iznosu dozvole.</p>
@@ -305,13 +373,38 @@ onBeforeUnmount(() => controller?.abort())
                 <small>{{ fields.method === 'CASH' ? 'Jedan broj potvrde koristi se jednom u godini.' : 'Ista referenca ne može se evidentirati dva puta.' }}</small></label>
             </div>
             <label>Napomena<textarea v-model="fields.note" maxlength="1000" rows="2"></textarea><small>Opciono.</small></label>
-            <small>Ako veza pukne prije potvrde, ponovite slanje ovog obrasca: ista uplata se neće evidentirati dva puta. Uplata za dozvolu se zasad ne stornira.</small>
+            <small>Ako veza pukne prije potvrde, ponovite slanje ovog obrasca: ista uplata se neće evidentirati dva puta. Uplata za dozvolu se ne stornira; novac se vraća povratom, koji vodi administrator udruženja.</small>
+          </template>
+          <template v-else-if="form === 'refund'">
+            <p>Povrat se vodi za cijelu uplatu od {{ amountLabel(current.amount) }}. Sistem ne prebacuje novac: ovdje se evidentira zahtjev, a poslije odobravanja i stvarna isplata.</p>
+            <p v-if="activePermit">Dozvola {{ activePermit.number }} ostaje važeća dok se povrat ne odobri. Odobravanjem povrata dozvola se trajno opoziva.</p>
+            <p v-else-if="current.status === 'APPROVED'">Dozvola nije izdata. Dok traje povrat, dozvola se ne izdaje; po isplati se zahtjev zatvara bez izdavanja.</p>
+            <label>Razlog povrata<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea></label>
+          </template>
+          <template v-else-if="form === 'refundApproval' && openRefund">
+            <p>{{ refundLine(openRefund) }}</p>
+            <p v-if="activePermit" class="admin-notice error">Odobravanjem se dozvola {{ activePermit.number }} ({{ activePermit.holder }}) odmah i trajno opoziva, s razlogom povrata. Opoziv se ne može poništiti.</p>
+            <p v-else>Zahtjev nema dozvolu koja važi, pa se odobravanjem ništa ne opoziva.</p>
+          </template>
+          <template v-else-if="form === 'refundRejection' && openRefund">
+            <p>{{ refundLine(openRefund) }}</p>
+            <p>Odbijanjem uplata ostaje kako je evidentirana{{ current.status === 'APPROVED' ? ', a dozvola se može izdati' : '' }}. Za istu uplatu može se kasnije zatražiti novi povrat.</p>
+            <label>Razlog odbijanja<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea></label>
+          </template>
+          <template v-else-if="form === 'payout' && openRefund">
+            <p>Evidentira se novac koji je stvarno vraćen: {{ amountLabel(openRefund.amount) }}. Isplatom se obaveza zatvara{{ current.status === 'APPROVED' ? ', a zahtjev se zatvara bez izdavanja' : '' }}.</p>
+            <div class="form-columns">
+              <label>Način isplate<select v-model="fields.method" required><option v-for="(label, method) in paymentMethods" :key="method" :value="method">{{ label }}</option></select></label>
+              <label>Datum isplate<input v-model="fields.paidOn" type="date" required :max="today" :min="refundedPayment?.collectedOn"></label>
+            </div>
+            <label>{{ fields.method === 'CASH' ? 'Broj isplatnice' : 'Referenca transakcije s izvoda' }}<input v-model="fields.reference" required maxlength="100" autocomplete="off">
+              <small>{{ fields.method === 'CASH' ? 'Jedan broj isplatnice koristi se jednom u godini.' : 'Ista referenca ne može se evidentirati dva puta.' }}</small></label>
           </template>
           <template v-else-if="form === 'approve'">
             <p v-if="details?.exemptionBasis">Dozvola je besplatna ({{ details.exemptionBasis }}) i izdaje se odmah po odobravanju.</p>
             <p v-else>Odobravanjem nastaje obaveza plaćanja {{ amountLabel(current.amount) }}. Uplata se očekuje u roku od 48 sati, a najkasnije prije početka dozvole. Dozvola se izdaje kada je uplata evidentirana.</p>
           </template>
-          <template v-else>
+          <template v-else-if="form === 'reject' || form === 'cancel'">
             <p v-if="form === 'reject'">Odbijen zahtjev se ne može ponovo otvoriti. Za istu dozvolu može se unijeti novi zahtjev.</p>
             <p v-else>Otkazuje se zahtjev za koji nije evidentirana uplata{{ current.status === 'APPROVED' ? '; obaveza plaćanja se zatvara' : '' }}. Otkazivanje se ne može poništiti.</p>
             <label>Razlog<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea></label>

@@ -16,6 +16,7 @@ import ba.ribolov.permits.internal.application.IssuedPermits;
 import ba.ribolov.permits.internal.application.PermitCatalog;
 import ba.ribolov.permits.internal.application.PermitCatalog.Confirm;
 import ba.ribolov.permits.internal.application.PermitCatalog.Draft;
+import ba.ribolov.permits.internal.application.PermitRefunds;
 import ba.ribolov.permits.internal.application.PermitRequests;
 import ba.ribolov.permits.internal.application.PermitRequests.Close;
 import ba.ribolov.permits.internal.application.PermitRequests.Submit;
@@ -63,6 +64,7 @@ class PostgresPermitRequestIT {
     @Autowired PermitCatalog catalog;
     @Autowired PermitRequests requests;
     @Autowired IssuedPermits permits;
+    @Autowired PermitRefunds refunds;
     @Autowired PersonRegistry people;
     @Autowired MembershipCatalog categories;
     @Autowired MembershipRegistry memberships;
@@ -92,8 +94,11 @@ class PostgresPermitRequestIT {
         if (owner == null) return;
         try {
             for (UUID organization : organizations) {
+                // Replacements first, since each one names the permit it replaced.
+                execute("DELETE FROM permits.permit WHERE organization_id = ? AND replaces_id IS NOT NULL", organization);
                 execute("DELETE FROM permits.permit WHERE organization_id = ?", organization);
                 execute("DELETE FROM permits.permit_request WHERE organization_id = ?", organization);
+                execute("DELETE FROM billing.refund WHERE organization_id = ?", organization);
                 execute("DELETE FROM billing.payment WHERE organization_id = ?", organization);
                 execute("DELETE FROM billing.obligation WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership_event WHERE organization_id = ?", organization);
@@ -274,7 +279,7 @@ class PostgresPermitRequestIT {
                 }
                 connection.rollback();
             }
-            // Even the administrator does not reverse the payment of a permit request yet.
+            // Not even the administrator reverses the payment of a permit request: its money is returned by a refund.
             operational(connection, adminA, adminARole);
             try (var q = connection.createStatement()) {
                 assertSqlState("42501", () -> q.executeUpdate("UPDATE billing.payment SET reversed_at = CURRENT_TIMESTAMP, reversed_by_id = '" + adminARole
@@ -454,6 +459,234 @@ class PostgresPermitRequestIT {
         assertThat(count(owner, "SELECT count(*) FROM permits.permit WHERE id = '" + permit + "' AND revoked_at IS NULL")).isEqualTo(1);
     }
 
+    @Test
+    void administratorReplacesAndRefundsWithRuntimeAccountAndOneRefundAtATime() throws Exception {
+        UUID vrbas = area("Vrbas", a);
+        UUID daily = product(adminA, adminARole, "Dnevna", "20", null, DAY, null, false, vrbas);
+        UUID marko = verified(operatorA, operatorARole, "Marko", "Šarić");
+        UUID request = paidRequest(marko, daily, TODAY.plusDays(1), "D-1");
+        var original = requests.issue(caller(operatorA), operatorARole, request).permit();
+
+        // The corrected name is checked again, then carried onto a replacement on the same request and payment.
+        var person = people.get(caller(operatorA), operatorARole, marko).person();
+        person = people.update(caller(operatorA), operatorARole, marko, new PersonRegistry.Update(person.version(), "Mirko", "Šarić",
+                person.birthDate(), "BA", null, null, "Greška u imenu")).person();
+        people.verifyIdentity(caller(operatorA), operatorARole, marko, new PersonRegistry.Verify(person.version(), VerificationMethod.ID_CARD, null));
+        assertThatThrownBy(() -> permits.replace(caller(operatorA), operatorARole, original.id(), new IssuedPermits.Replace("Ispravka imena")))
+                .isInstanceOf(AccessDeniedException.class);
+        var replacement = permits.replace(caller(adminA), adminARole, original.id(), new IssuedPermits.Replace("Ispravka imena"));
+        assertThat(replacement.permit().holder()).isEqualTo("Mirko Šarić");
+        assertThat(replacement.replaces().id()).isEqualTo(original.id());
+        assertThat(count(owner, "SELECT count(*) FROM permits.permit o JOIN permits.permit n ON n.replaces_id = o.id"
+                + " WHERE o.id = '" + original.id() + "' AND o.revoked_at = n.issued_at AND o.revoked_by_id = n.issued_by_id"
+                + " AND o.revocation_reason = 'Ispravka imena' AND n.request_id = o.request_id AND n.ends_at = o.ends_at"
+                + " AND n.starts_at = o.starts_at AND n.revoked_at IS NULL AND n.holder_first_name = 'Mirko'")).isEqualTo(1);
+        assertThat(permits.check(caller(operatorA), operatorARole, original.number(), vrbas, null).message())
+                .contains("Zamijenjena je dozvolom " + replacement.permit().number());
+
+        // Of two administrators asking for the same money back at once, one records the refund.
+        long version = requests.get(caller(adminA), adminARole, request).request().version();
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        var asked = new ArrayList<PermitRequests.Details>();
+        try {
+            var attempts = new ArrayList<Future<PermitRequests.Details>>();
+            for (String reason : List.of("Odustao", "Bolest"))
+                attempts.add(pool.submit(() -> { start.await(); return refunds.ask(caller(adminA), adminARole, request, new PermitRefunds.Ask(version, reason)); }));
+            start.countDown();
+            for (var attempt : attempts) {
+                try { asked.add(attempt.get(30, TimeUnit.SECONDS)); }
+                catch (ExecutionException e) { assertThat(e.getCause()).isInstanceOf(IllegalStateException.class).hasMessageContaining("već zatražen"); }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(asked).hasSize(1);
+        assertThat(count(owner, "SELECT count(*) FROM billing.refund WHERE organization_id = '" + a + "'")).isEqualTo(1);
+        var refund = asked.get(0).settlement().refunds().get(0);
+        String reason = refund.reason();
+
+        // Approval revokes the replacement in force; the payout closes the obligation and the request stays issued.
+        assertThatThrownBy(() -> refunds.approve(caller(operatorA), operatorARole, request, refund.id(), new PermitRefunds.Approve(refund.version())))
+                .isInstanceOf(AccessDeniedException.class);
+        var approved = refunds.approve(caller(adminA), adminARole, request, refund.id(), new PermitRefunds.Approve(refund.version()));
+        assertThat(approved.permit().revocationReason()).isEqualTo(reason);
+        var executed = refunds.execute(caller(adminA), adminARole, request, refund.id(),
+                new PermitRefunds.Payout(approved.settlement().refunds().get(0).version(), CASH, TODAY, "I-1"));
+        assertThat(executed.settlement().state()).isEqualTo(State.CLOSED);
+        assertThat(executed.request().status()).isEqualTo(Status.ISSUED);
+        assertThat(count(owner, "SELECT count(*) FROM permits.permit WHERE request_id = '" + request + "' AND revoked_at IS NULL")).isZero();
+        assertThat(count(owner, "SELECT count(*) FROM billing.refund f JOIN billing.payment p ON p.id = f.payment_id"
+                + " JOIN billing.obligation o ON o.id = p.obligation_id WHERE f.status = 'EXECUTED' AND f.amount = p.amount"
+                + " AND f.executed_by_id = '" + adminARole + "' AND p.reversed_at IS NULL AND o.outcome = 'CLOSED'"
+                + " AND o.decided_by_id = '" + adminARole + "' AND o.decision_reason = '" + reason + "'")).isEqualTo(1);
+
+        // A paid request whose permit was never issued is closed without issue; the operator of B sees no refund of A.
+        UUID unissued = paidRequest(marko, daily, TODAY.plusDays(3), "D-2");
+        var second = refunds.ask(caller(adminA), adminARole, unissued,
+                new PermitRefunds.Ask(requests.get(caller(adminA), adminARole, unissued).request().version(), "Pogrešan dan"));
+        var secondRefund = second.settlement().refunds().get(0);
+        var secondApproved = refunds.approve(caller(adminA), adminARole, unissued, secondRefund.id(), new PermitRefunds.Approve(secondRefund.version()));
+        assertThatThrownBy(() -> refunds.execute(caller(adminA), adminARole, unissued, secondRefund.id(),
+                new PermitRefunds.Payout(secondApproved.settlement().refunds().get(0).version(), CASH, TODAY, "i-1")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Isplatnica");
+        var closed = refunds.execute(caller(adminA), adminARole, unissued, secondRefund.id(),
+                new PermitRefunds.Payout(secondApproved.settlement().refunds().get(0).version(), CASH, TODAY, "I-2"));
+        assertThat(closed.request().status()).isEqualTo(Status.CLOSED_WITHOUT_ISSUE);
+        assertThatThrownBy(() -> refunds.ask(caller(adminB), adminBRole, unissued, new PermitRefunds.Ask(0L, "Odustao")))
+                .isInstanceOf(EntityNotFoundException.class);
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, operatorB, operatorBRole);
+            assertThat(count(connection, "SELECT count(*) FROM billing.refund")).isZero();
+            connection.rollback();
+            operational(connection, operatorA, operatorARole);
+            assertThat(count(connection, "SELECT count(*) FROM billing.refund")).isEqualTo(2);
+            connection.rollback();
+        }
+    }
+
+    @Test
+    void rowPoliciesAndTriggersKeepRefundsAndReplacementsInOrder() throws Exception {
+        UUID vrbas = area("Vrbas", a);
+        UUID daily = product(adminA, adminARole, "Dnevna", "20", null, DAY, null, false, vrbas);
+        UUID marko = verified(operatorA, operatorARole, "Marko", "Šarić");
+        UUID issued = paidRequest(marko, daily, TODAY.plusDays(1), "D-1");
+        UUID permit = requests.issue(caller(operatorA), operatorARole, issued).permit().id();
+        UUID unissued = paidRequest(marko, daily, TODAY.plusDays(3), "D-2");
+        String paymentOf = "SELECT p.id FROM billing.payment p JOIN permits.permit_request r ON r.obligation_id = p.obligation_id WHERE r.id = '%s'";
+        UUID payment = single(paymentOf.formatted(issued));
+        UUID unissuedPayment = single(paymentOf.formatted(unissued));
+        UUID obligation = single("SELECT obligation_id FROM permits.permit_request WHERE id = '" + issued + "'");
+        UUID refund = UUID.randomUUID();
+        String askFor = "INSERT INTO billing.refund(id,organization_id,payment_id,amount,status,reason,requested_by_id,requested_at)"
+                + " VALUES ('%s','" + a + "','%s',%s,'REQUESTED','Odustao','%s',CURRENT_TIMESTAMP)";
+        String ask = askFor.replace("','%s',%s,'REQUESTED'", "','" + payment + "',%s,'REQUESTED'");
+        String step = "UPDATE billing.refund SET status = '%s', decided_by_id = '%s', decided_at = CURRENT_TIMESTAMP, version = version + 1 WHERE id = '" + refund + "'";
+        String payout = "UPDATE billing.refund SET status = 'EXECUTED', method = 'CASH', paid_on = %s, reference = 'I-1', executed_by_id = '%s',"
+                + " executed_at = CURRENT_TIMESTAMP, version = version + 1 WHERE id = '" + refund + "'";
+        String today = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Sarajevo')::date";
+        String revoke = "UPDATE permits.permit SET revoked_at = CURRENT_TIMESTAMP, revoked_by_id = '" + adminARole + "', revocation_reason = '%s' WHERE id = '%s'";
+        String closeObligation = "UPDATE billing.obligation SET outcome = 'CLOSED', decided_by_id = '%s', decided_at = CURRENT_TIMESTAMP,"
+                + " decision_reason = 'Povrat', version = version + 1 WHERE id = '" + obligation + "'";
+        String closeRequest = "UPDATE permits.permit_request SET status = 'CLOSED_WITHOUT_ISSUE', closed_by_id = '" + adminARole + "',"
+                + " closed_at = CURRENT_TIMESTAMP, close_reason = 'Povrat', version = version + 1 WHERE id = '" + unissued + "'";
+        String replace = "INSERT INTO permits.permit(id,number,request_id,organization_id,person_id,product_id,product_version_id,"
+                + "holder_first_name,holder_last_name,starts_at,ends_at,amount,issued_by_id,issued_at,replaces_id)"
+                + " SELECT gen_random_uuid(),'%s',p.request_id,p.organization_id,p.person_id,p.product_id,p.product_version_id,'%s',p.holder_last_name,"
+                + " greatest(p.starts_at, CURRENT_TIMESTAMP),p.ends_at,p.amount,'%s',CURRENT_TIMESTAMP,p.id FROM permits.permit p WHERE p.id = '" + permit + "'";
+
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            // Only the administrator of the association asks for a refund, in their own name and for the full payment. The
+            // trigger runs before the row policy, so a refund out of place is refused as invalid.
+            operational(connection, operatorA, operatorARole);
+            refused(connection, "23514", ask.formatted(UUID.randomUUID(), 20, operatorARole));
+            refused(connection, "23514", ask.formatted(UUID.randomUUID(), 20, adminARole));
+            connection.rollback();
+            operational(connection, adminB, adminBRole);
+            refused(connection, "23514", ask.formatted(UUID.randomUUID(), 20, adminBRole));
+            refused(connection, "23514", ask.formatted(UUID.randomUUID(), 20, adminARole));
+            connection.rollback();
+            operational(connection, adminA, adminARole);
+            refused(connection, "23514", ask.formatted(UUID.randomUUID(), 10, adminARole));
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(ask.formatted(refund, 20, adminARole))).isEqualTo(1); }
+            // KP-18: one refund of a payment at a time; the request never changes and nothing is deleted.
+            refused(connection, "23505", ask.formatted(UUID.randomUUID(), 20, adminARole));
+            refused(connection, "42501", "UPDATE billing.refund SET amount = 10 WHERE id = '" + refund + "'");
+            refused(connection, "42501", "UPDATE billing.refund SET reason = 'Drugo' WHERE id = '" + refund + "'");
+            refused(connection, "42501", "DELETE FROM billing.refund WHERE id = '" + refund + "'");
+            refused(connection, "42501", "UPDATE billing.payment SET reversed_at = CURRENT_TIMESTAMP, reversed_by_id = '" + adminARole
+                    + "', reversal_reason = 'Greška' WHERE id = '" + payment + "'");
+            // A permit is not issued while the money of its request is being asked back.
+            try (var q = connection.prepareStatement(INSERT_PERMIT)) {
+                q.setObject(1, UUID.randomUUID()); q.setString(2, "2099-000001"); q.setString(3, "Marko"); q.setObject(4, adminARole); q.setObject(5, unissued);
+                var savepoint = connection.setSavepoint();
+                assertThat(q.executeUpdate()).isEqualTo(1);
+                connection.rollback(savepoint);
+                try (var other = connection.createStatement()) {
+                    assertThat(other.executeUpdate(askFor.formatted(UUID.randomUUID(), unissuedPayment, 20, adminARole))).isEqualTo(1);
+                }
+                savepoint = connection.setSavepoint();
+                assertThatThrownBy(q::executeUpdate).isInstanceOf(SQLException.class).satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("23514"));
+                connection.rollback(savepoint);
+            }
+            // ODL-14: approved only once the permit is revoked; a payout is recorded after approval only.
+            refused(connection, "42501", step.formatted("APPROVED", adminARole));
+            refused(connection, "42501", payout.formatted(today, adminARole));
+            refused(connection, "42501", closeObligation.formatted(adminARole));
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(revoke.formatted("Odustao", permit))).isEqualTo(1); }
+            refused(connection, "42501", step.formatted("APPROVED", adminBRole));
+            refused(connection, "42501", step.formatted("APPROVED", operatorARole));
+            operational(connection, operatorA, operatorARole);
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(step.formatted("APPROVED", operatorARole))).isZero(); }
+            operational(connection, adminA, adminARole);
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(step.formatted("APPROVED", adminARole))).isEqualTo(1); }
+            refused(connection, "42501", step.formatted("REJECTED", adminARole));
+            // The money is returned no later than today and not before it was collected; then the obligation closes.
+            refused(connection, "42501", payout.formatted(today + " + 1", adminARole));
+            refused(connection, "42501", payout.formatted(today + " - 1", adminARole));
+            refused(connection, "42501", closeObligation.formatted(adminARole));
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(payout.formatted(today, adminARole))).isEqualTo(1); }
+            refused(connection, "42501", payout.formatted(today, adminARole).replace("'I-1'", "'I-2'"));
+            refused(connection, "42501", closeObligation.formatted(operatorARole));
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(closeObligation.formatted(adminARole))).isEqualTo(1); }
+            connection.rollback();
+
+            // DOZ-05: a request without a permit is closed without issue only after the refund of its payment.
+            operational(connection, adminA, adminARole);
+            refused(connection, "42501", closeRequest);
+            connection.rollback();
+
+            // DOZ-12: a replacement follows the revocation of the same moment, by the administrator, under a corrected name.
+            operational(connection, adminA, adminARole);
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(revoke.formatted("Ispravka imena", permit))).isEqualTo(1); }
+            refused(connection, "23514", replace.formatted("2099-000001", "Marko", adminARole));
+            connection.rollback();
+        }
+        // The corrected name, checked again.
+        var person = people.get(caller(operatorA), operatorARole, marko).person();
+        person = people.update(caller(operatorA), operatorARole, marko, new PersonRegistry.Update(person.version(), "Mirko", "Šarić",
+                person.birthDate(), "BA", null, null, "Greška u imenu")).person();
+        people.verifyIdentity(caller(operatorA), operatorARole, marko, new PersonRegistry.Verify(person.version(), VerificationMethod.ID_CARD, null));
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, adminA, adminARole);
+            refused(connection, "23514", replace.formatted("2099-000001", "Mirko", adminARole));
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(revoke.formatted("Ispravka imena", permit))).isEqualTo(1); }
+            refused(connection, "23514", replace.formatted("2099-000001", "Mirko", operatorARole));
+            refused(connection, "23514", replace.formatted("2099-000001", "Mirko", adminARole).replace("p.ends_at,p.amount", "p.ends_at + interval '1 day',p.amount"));
+            refused(connection, "23514", replace.formatted("2099-000001", "Mirko", adminARole).replace("greatest(p.starts_at, CURRENT_TIMESTAMP)", "CURRENT_TIMESTAMP"));
+            // The first permit of a request that was already issued is not written again.
+            try (var q = connection.prepareStatement(INSERT_PERMIT)) {
+                q.setObject(1, UUID.randomUUID()); q.setString(2, "2099-000002"); q.setString(3, "Mirko"); q.setObject(4, adminARole); q.setObject(5, issued);
+                var savepoint = connection.setSavepoint();
+                assertThatThrownBy(q::executeUpdate).isInstanceOf(SQLException.class).satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("23514"));
+                connection.rollback(savepoint);
+            }
+            try (var q = connection.createStatement()) { assertThat(q.executeUpdate(replace.formatted("2099-000001", "Mirko", adminARole))).isEqualTo(1); }
+            // A permit is replaced once, and a request has one permit in force; whichever constraint is checked first refuses.
+            refused(connection, "23505|23P01", replace.formatted("2099-000002", "Mirko", adminARole));
+            connection.rollback();
+        }
+        assertThat(count(owner, "SELECT count(*) FROM billing.refund WHERE organization_id = '" + a + "'")).isZero();
+        assertThat(count(owner, "SELECT count(*) FROM permits.permit WHERE request_id = '" + issued + "' AND revoked_at IS NULL")).isEqualTo(1);
+        // Not even the schema owner approves a refund while the permit is in force or closes a request without its refund.
+        execute(ask.formatted(refund, 20, adminARole));
+        assertSqlState("42501", () -> execute(step.formatted("APPROVED", adminARole)));
+        assertSqlState("42501", () -> execute(closeRequest));
+    }
+
+    /** Runs a statement that must fail with the state, or one of the states separated by |, and goes on as before it. */
+    private void refused(Connection connection, String state, String sql) throws SQLException {
+        var savepoint = connection.setSavepoint();
+        try (var q = connection.createStatement()) {
+            assertThatThrownBy(() -> q.executeUpdate(sql)).as(sql).isInstanceOf(SQLException.class)
+                    .satisfies(e -> assertThat(((SQLException) e).getSQLState()).as(sql).isIn((Object[]) state.split("\\|")));
+        } finally {
+            connection.rollback(savepoint);
+        }
+    }
     private Callable<String> issue(CountDownLatch start, UUID request, UUID user, UUID assignment) {
         return () -> {
             start.await();

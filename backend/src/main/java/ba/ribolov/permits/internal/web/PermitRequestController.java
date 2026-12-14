@@ -2,6 +2,7 @@ package ba.ribolov.permits.internal.web;
 
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.billing.api.PermitCharges;
+import ba.ribolov.permits.internal.application.PermitRefunds;
 import ba.ribolov.permits.internal.application.PermitRequests;
 import ba.ribolov.permits.internal.domain.PermitRequest;
 import java.util.UUID;
@@ -16,7 +17,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/permit-requests")
 class PermitRequestController {
     private final PermitRequests requests;
-    PermitRequestController(PermitRequests requests) { this.requests = requests; }
+    private final PermitRefunds refunds;
+    PermitRequestController(PermitRequests requests, PermitRefunds refunds) { this.requests = requests; this.refunds = refunds; }
 
     @GetMapping
     ResponseEntity<PermitRequests.Page<PermitRequests.RequestView>> list(@AuthenticationPrincipal OidcUser user,
@@ -67,6 +69,29 @@ class PermitRequestController {
     ResponseEntity<PermitRequests.Details> issue(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
             @PathVariable UUID id) {
         return response(HttpStatus.OK, requests.issue(OperationalAccess.Caller.from(user), context, id));
+    }
+    /** The administrator asks for the full payment back; the details show the refund with the payment. */
+    @PostMapping("/{id}/refunds")
+    ResponseEntity<PermitRequests.Details> askRefund(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
+            @PathVariable UUID id, @RequestBody PermitRefunds.Ask request) {
+        return response(HttpStatus.OK, refunds.ask(OperationalAccess.Caller.from(user), context, id, request));
+    }
+    /** Approves the refund and revokes the permit of the request that is still in force. */
+    @PostMapping("/{id}/refunds/{refundId}/approval")
+    ResponseEntity<PermitRequests.Details> approveRefund(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
+            @PathVariable UUID id, @PathVariable UUID refundId, @RequestBody PermitRefunds.Approve request) {
+        return response(HttpStatus.OK, refunds.approve(OperationalAccess.Caller.from(user), context, id, refundId, request));
+    }
+    @PostMapping("/{id}/refunds/{refundId}/rejection")
+    ResponseEntity<PermitRequests.Details> rejectRefund(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
+            @PathVariable UUID id, @PathVariable UUID refundId, @RequestBody PermitRefunds.Reject request) {
+        return response(HttpStatus.OK, refunds.reject(OperationalAccess.Caller.from(user), context, id, refundId, request));
+    }
+    /** Records the payout of an approved refund; the obligation closes, and a request without a permit with it. */
+    @PostMapping("/{id}/refunds/{refundId}/execution")
+    ResponseEntity<PermitRequests.Details> executeRefund(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
+            @PathVariable UUID id, @PathVariable UUID refundId, @RequestBody PermitRefunds.Payout request) {
+        return response(HttpStatus.OK, refunds.execute(OperationalAccess.Caller.from(user), context, id, refundId, request));
     }
     private <T> ResponseEntity<T> response(HttpStatus status, T body) {
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(body);

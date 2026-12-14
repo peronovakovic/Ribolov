@@ -14,8 +14,11 @@ export interface PermitProductView { id: string; versionId: string; name: string
 /** The period is [startsAt, endsAt); `amount` is a decimal string in BAM. */
 export interface PermitView { id: string; number: string; state: PermitState; holder: string; person: PermitPerson; product: PermitProductView
   startsAt: string; endsAt: string; amount: string; issuedAt: string; revokedAt: string | null }
+/** A permit of the same chain of replacements (DOZ-12). */
+export interface PermitLink { id: string; number: string }
+/** `replaces` is the permit this one replaced, `replacedBy` the one that replaced it. */
 export interface PermitDetails { permit: PermitView; requestId: string; issuedBy: string; revokedBy: string | null; revocationReason: string | null
-  terms: string | null }
+  terms: string | null; replaces: PermitLink | null; replacedBy: PermitLink | null }
 /** `until` is null while a ban lasts until further notice. */
 export interface PermitBan { area: PermitArea; from: string; until: string | null; reason: string }
 /**

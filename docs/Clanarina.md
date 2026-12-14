@@ -118,7 +118,7 @@ Web ima karticu „Članarine” za administratora i operatera udruženja. Lista
 ## Šta nije obuhvaćeno
 
 - Neraspoređena uplata s pogrešnim iznosom i njeno razrješenje (UPL-03).
-- Povrat novca (UPL-07) i korektivni zapis s iznosom (UPL-06).
+- Povrat članarine (UPL-07) i korektivni zapis s iznosom (UPL-06). Od V015 postoji puni povrat uplate za dozvolu; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md#povrat).
 - Računi primaoca, instrukcije za uplatu i poziv na broj.
 - Lista plaćenih, a neizdatih dozvola (UPL-05) i prikaz dozvola koje zavise od članarine pri njenom stornu (UPL-08). Obaveza dozvole postoji od V013; vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md).
 - Izvoz i izvještaj o naplati (UPL-09) i broj aktivnih članova.
