@@ -9,21 +9,26 @@ import InvitationAdmin from './InvitationAdmin.vue'
 import TerritoryAdmin from './TerritoryAdmin.vue'
 import OrganizationLookup from './OrganizationLookup.vue'
 import MembershipAdmin from './MembershipAdmin.vue'
+import FeeAdmin from './FeeAdmin.vue'
 import PeopleAdmin from './PeopleAdmin.vue'
+import PermitCatalogAdmin from './PermitCatalogAdmin.vue'
+import FishingBansAdmin from './FishingBansAdmin.vue'
+import PermitRequestsAdmin from './PermitRequestsAdmin.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories' | 'people' | 'membership'
+type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories' | 'people' | 'membership' | 'fees' | 'permits' | 'requests' | 'bans'
 // These tabs are separate components with their own loading and forms.
-const componentTabs: Tab[] = ['invitations', 'areas', 'territories', 'people', 'membership']
+const componentTabs: Tab[] = ['invitations', 'areas', 'territories', 'people', 'membership', 'fees', 'permits', 'requests', 'bans']
 // Everyday records of an association, kept by its staff and closed to the system level.
-const staffTabs: Tab[] = ['people', 'membership']
+const staffTabs: Tab[] = ['people', 'membership', 'fees', 'permits', 'requests', 'bans']
 type Form = '' | 'organization' | 'parent' | 'user' | 'revoke' | 'history'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
 const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
   { id: 'areas', name: 'Područja' }, { id: 'territories', name: 'Ovlaštenja ribočuvara' }, { id: 'people', name: 'Osobe' }, { id: 'membership', name: 'Članstvo' },
-  { id: 'events', name: 'Historija promjena' }]
-// People and memberships are kept by association staff only; an operator has no administrative records.
+  { id: 'fees', name: 'Članarine' }, { id: 'permits', name: 'Katalog dozvola' },
+  { id: 'requests', name: 'Zahtjevi za dozvole' }, { id: 'bans', name: 'Zabrane ribolova' }, { id: 'events', name: 'Historija promjena' }]
+// People, memberships, fees, permits and bans belong to association staff only; an operator has no administrative records.
 const tabs = computed(() => props.context.role === 'OPERATOR' ? allTabs.filter(item => staffTabs.includes(item.id))
   : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => !staffTabs.includes(item.id)) : allTabs)
 const tab = ref<Tab>(props.context.role === 'OPERATOR' ? 'people' : 'organizations')
@@ -44,6 +49,8 @@ const form = ref<Form>('')
 const editOrganization = ref<Organization>()
 const editUser = ref<User>()
 const editAssignment = ref<Assignment>()
+// The fee to open when the membership tab sends the user to the fees tab.
+const feeTarget = ref<string>()
 const fields = reactive({ name: '', type: 'ASSOCIATION' as OrganizationType, email: '', phone: '', parentId: '', subject: '', active: true,
   effectiveFrom: '', reason: '' })
 const roleOptions = computed<Role[]>(() => isSystem.value ? ['MINISTRY_ANALYST', 'FEDERATION_ANALYST', 'ASSOCIATION_ADMIN'] : ['OPERATOR', 'WARDEN'])
@@ -76,8 +83,9 @@ async function load() {
 }
 function switchTab(value: Tab) {
   if (saving.value) return
-  tab.value = value; page.value = 0; search.value = ''; form.value = ''; success.value = ''; if (!componentTabs.includes(value)) void load()
+  tab.value = value; page.value = 0; search.value = ''; form.value = ''; success.value = ''; feeTarget.value = undefined; if (!componentTabs.includes(value)) void load()
 }
+function openFee(id: string) { switchTab('fees'); feeTarget.value = id }
 function clearForm() {
   error.value = ''; success.value = ''; reauthenticate.value = false
   editOrganization.value = undefined; editUser.value = undefined; editAssignment.value = undefined
@@ -154,7 +162,11 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
     <AreaAdmin v-else-if="tab === 'areas'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <TerritoryAdmin v-else-if="tab === 'territories'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <PeopleAdmin v-else-if="tab === 'people'" :context="context" @busy="saving = $event; emit('busy', $event)" />
-    <MembershipAdmin v-else-if="tab === 'membership'" :context="context" @busy="saving = $event; emit('busy', $event)" />
+    <MembershipAdmin v-else-if="tab === 'membership'" :context="context" @busy="saving = $event; emit('busy', $event)" @open-fee="openFee" />
+    <FeeAdmin v-else-if="tab === 'fees'" :key="feeTarget ?? 'list'" :context="context" :initial="feeTarget" @busy="saving = $event; emit('busy', $event)" />
+    <PermitCatalogAdmin v-else-if="tab === 'permits'" :context="context" @busy="saving = $event; emit('busy', $event)" />
+    <PermitRequestsAdmin v-else-if="tab === 'requests'" :context="context" @busy="saving = $event; emit('busy', $event)" />
+    <FishingBansAdmin v-else-if="tab === 'bans'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <template v-else>
     <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name ?? 'Sistemski nivo' }}</p>
     <div v-if="error" class="admin-notice error" role="alert">

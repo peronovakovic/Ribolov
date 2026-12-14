@@ -8,11 +8,13 @@ import { amountInput, amountLabel, businessYear, categoryRequest, feeOn, members
 import type { Category, Fee, Membership, MembershipChange, MembershipDetails, MembershipStatus } from '../../shared/api/membership'
 import { calendarDate, peopleRequest } from '../../shared/api/people'
 import type { Person } from '../../shared/api/people'
+import { obligationRequest, obligationStates } from '../../shared/api/billing'
+import type { Obligation } from '../../shared/api/billing'
 
 const props = defineProps<{ context: AccessContext }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const emit = defineEmits<{ busy: [value: boolean]; openFee: [id: string] }>()
 type View = 'memberships' | 'catalog'
-type Form = '' | 'request' | 'details' | 'status' | 'category' | 'fee' | 'correct' | 'retire'
+type Form = '' | 'request' | 'details' | 'status' | 'category' | 'fee' | 'correct' | 'retire' | 'exemption'
 const isAdministrator = computed(() => props.context.role === 'ASSOCIATION_ADMIN')
 const view = ref<View>('memberships')
 const rows = ref<Membership[]>([])
@@ -29,13 +31,15 @@ const success = ref('')
 const reauthenticate = ref(false)
 const form = ref<Form>('')
 const details = ref<MembershipDetails>()
+// The fee obligation of the open membership, kept by the billing module; undefined while loading or before approval.
+const obligation = ref<Obligation>()
 const editCategory = ref<Category>()
 const editFee = ref<Fee>()
 const people = ref<Person[]>([])
 const peopleLoading = ref(false)
 const morePeople = ref(false)
 const fields = reactive({ personSearch: '', personId: '', categoryId: '', firstDay: '', lastDay: '', note: '',
-  target: 'APPROVED' as MembershipStatus, reason: '', name: '', validFrom: '', amount: '' })
+  target: 'APPROVED' as MembershipStatus, reason: '', name: '', validFrom: '', amount: '', exemptionAllowed: false })
 // A request needs a category that still takes requests and has a price.
 const openCategories = computed(() => categories.value.filter(item => !item.retiredAt && item.fees.length))
 const requestCategory = computed(() => categories.value.find(item => item.id === fields.categoryId))
@@ -53,7 +57,8 @@ const change = computed(() => {
   const decision = details.value?.membership.status === 'REQUESTED'
   switch (fields.target) {
     case 'APPROVED': return decision
-      ? { title: 'Odobravanje zahtjeva', text: 'Članstvo postaje odobreno za navedeni period. Uplata članarine se još ne evidentira u sistemu, pa odobrenje ne govori da je članarina plaćena.', confirm: 'Potvrdi odobrenje', reasonRequired: false }
+      ? { title: 'Odobravanje zahtjeva', text: 'Članstvo postaje odobreno za navedeni period i nastaje obaveza članarine od ' + amountLabel(details.value?.membership.fee ?? '0')
+          + '. Članstvo je aktivno kada je članarina plaćena ili je član oslobođen plaćanja.', confirm: 'Potvrdi odobrenje', reasonRequired: false }
       : { title: 'Ukidanje suspenzije', text: 'Članstvo se vraća u odobreno stanje.', confirm: 'Potvrdi ukidanje', reasonRequired: true }
     case 'REJECTED': return { title: 'Odbijanje zahtjeva', text: 'Odbijen zahtjev se ne otvara ponovo; za novi pokušaj unosi se novi zahtjev.', confirm: 'Potvrdi odbijanje', reasonRequired: true }
     case 'CANCELLED': return { title: 'Otkazivanje zahtjeva', text: 'Zahtjev se zatvara bez odluke, na primjer zbog pogrešnog unosa ili odustajanja osobe.', confirm: 'Potvrdi otkazivanje', reasonRequired: false }
@@ -62,7 +67,7 @@ const change = computed(() => {
   }
 })
 const submitLabel = computed(() => form.value === 'request' ? 'Sačuvaj zahtjev' : form.value === 'status' ? change.value.confirm
-  : form.value === 'retire' ? 'Potvrdi povlačenje' : 'Sačuvaj')
+  : form.value === 'retire' ? 'Potvrdi povlačenje' : form.value === 'exemption' ? 'Potvrdi promjenu' : 'Sačuvaj')
 let controller: AbortController | undefined
 
 function failure(cause: unknown) {
@@ -121,11 +126,24 @@ function requestForm() {
 }
 async function open(id: string) {
   reset(); form.value = 'details'; details.value = undefined
-  try { details.value = await membershipRequest<MembershipDetails>(props.context.id, '/' + id) }
+  try { details.value = await membershipRequest<MembershipDetails>(props.context.id, '/' + id); await loadObligation() }
   catch (cause) { failure(cause) }
 }
+/** The fee exists once the request is approved; it is shown next to the membership, but kept on its own tab. */
+async function loadObligation() {
+  obligation.value = undefined
+  const membership = details.value?.membership
+  if (!membership || membership.status === 'REQUESTED' || membership.status === 'REJECTED' || membership.status === 'CANCELLED') return
+  const data = await obligationRequest<Page<Obligation>>(props.context.id, '?membership=' + membership.id)
+  if (details.value?.membership.id === membership.id) obligation.value = data.items[0]
+}
+function feeNote(item: Obligation): string {
+  if (item.state === 'UNSETTLED') return (item.overdue ? 'Rok plaćanja je prošao ' : 'Rok plaćanja ') + calendarDate(item.dueDate)
+  return item.activeMembership ? 'Članstvo je danas aktivno.' : ''
+}
 function statusForm(target: MembershipStatus) { reset(); fields.target = target; fields.reason = ''; form.value = 'status' }
-function categoryForm() { reset(); fields.name = ''; form.value = 'category' }
+function categoryForm() { reset(); fields.name = ''; fields.exemptionAllowed = false; form.value = 'category' }
+function exemptionForm(category: Category) { reset(); editCategory.value = category; form.value = 'exemption' }
 function feeForm(category: Category) { reset(); editCategory.value = category; fields.validFrom = ''; fields.amount = ''; form.value = 'fee' }
 function correctForm(category: Category, fee: Fee) {
   reset(); editCategory.value = category; editFee.value = fee; fields.amount = fee.amount.replace('.', ','); fields.reason = ''; form.value = 'correct'
@@ -145,8 +163,11 @@ async function save() {
       details.value = await membershipRequest<MembershipDetails>(props.context.id, '/' + current.id + '/status', 'POST',
         { version: current.version, status: fields.target, reason: fields.reason || null })
       form.value = 'details'
+      await loadObligation()
     } else {
-      if (form.value === 'category') await categoryRequest<Category>(props.context.id, '', 'POST', { name: fields.name })
+      if (form.value === 'category') await categoryRequest<Category>(props.context.id, '', 'POST', { name: fields.name, exemptionAllowed: fields.exemptionAllowed })
+      else if (form.value === 'exemption' && category) await categoryRequest<Category>(props.context.id, '/' + category.id + '/exemption', 'PUT',
+        { version: category.version, allowed: !category.exemptionAllowed })
       else if (form.value === 'fee' && category) await categoryRequest<Category>(props.context.id, '/' + category.id + '/fees', 'POST',
         { validFrom: fields.validFrom, amount: amountInput(fields.amount) })
       else if (form.value === 'correct' && category && fee) await categoryRequest<Category>(props.context.id, '/' + category.id + '/fees/' + fee.id, 'PUT',
@@ -199,8 +220,11 @@ onBeforeUnmount(() => controller?.abort())
             <li><strong>Stanje: {{ membershipStatuses[details.membership.status] }}</strong>
               <span v-if="validityNote(details.membership)">{{ validityNote(details.membership) }}</span></li>
             <li><strong>Period</strong><span>{{ period(details.membership) }}</span></li>
-            <li><strong>Članarina po cjenovniku: {{ amountLabel(details.membership.fee) }}</strong>
-              <span>Cijena koja je važila na prvi dan perioda. Uplata članarine se još ne evidentira u sistemu.</span></li>
+            <li><strong>Članarina: {{ amountLabel(details.membership.fee) }}{{ obligation ? ' · ' + obligationStates[obligation.state] : '' }}</strong>
+              <span v-if="obligation && feeNote(obligation)">{{ feeNote(obligation) }}</span>
+              <span v-else-if="details.membership.status === 'REQUESTED'">Cijena koja je važila na prvi dan perioda. Obaveza članarine nastaje odobravanjem zahtjeva.</span>
+              <span v-else-if="details.membership.status === 'REJECTED' || details.membership.status === 'CANCELLED'">Zahtjev nije odobren, pa se članarina ne duguje.</span>
+              <button v-if="obligation" class="text-button" :disabled="busy" @click="emit('openFee', obligation.id)">{{ obligation.state === 'UNSETTLED' ? 'Evidentiraj uplatu' : 'Otvori članarinu' }}</button></li>
             <li><strong>Osoba</strong><span>{{ details.membership.person.lastName }} {{ details.membership.person.firstName }} · rođen/a {{ calendarDate(details.membership.person.birthDate) }}</span></li>
             <li v-if="details.note"><strong>Napomena</strong><span>{{ details.note }}</span></li>
             <li><strong>Historija</strong>
@@ -251,6 +275,13 @@ onBeforeUnmount(() => controller?.abort())
             <h3>Nova kategorija članstva</h3>
             <p>Naziv se poslije unosa ne mijenja; pogrešno unesenu kategoriju povucite i unesite novu. Zahtjevi su mogući kada kategorija dobije cijenu.</p>
             <label>Naziv kategorije<input v-model="fields.name" required maxlength="100" autocomplete="off"></label>
+            <label class="checkbox"><input v-model="fields.exemptionAllowed" type="checkbox"> Članovi ove kategorije mogu biti oslobođeni plaćanja članarine</label>
+            <small>Na primjer počasni članovi. O oslobađanju odlučuje administrator, za svako članstvo posebno i uz razlog.</small>
+          </template>
+          <template v-if="form === 'exemption' && editCategory">
+            <h3>{{ editCategory.exemptionAllowed ? 'Ukidanje oslobađanja' : 'Dopuštanje oslobađanja' }} · {{ editCategory.name }}</h3>
+            <p v-if="editCategory.exemptionAllowed">Članovi ove kategorije više se neće moći osloboditi plaćanja. Ranije odobrena oslobađanja ostaju.</p>
+            <p v-else>Administrator će moći osloboditi plaćanja članove ove kategorije, za svako članstvo posebno i uz razlog.</p>
           </template>
           <template v-if="form === 'fee'">
             <h3>Nova cijena · {{ editCategory?.name }}</h3>
@@ -293,7 +324,8 @@ onBeforeUnmount(() => controller?.abort())
       <p v-if="catalogLoading" role="status">Učitavanje cjenovnika…</p>
       <div v-else class="table-scroll">
         <table><caption class="sr-only">Kategorije članstva i cjenovnik izabranog udruženja</caption><thead><tr><th>Kategorija</th><th>Cjenovnik</th><th v-if="isAdministrator">Radnje</th></tr></thead><tbody>
-          <tr v-for="category in categories" :key="category.id"><td><strong>{{ category.name }}</strong><small v-if="category.retiredAt">Povučena {{ dateLabel(category.retiredAt) }}</small></td>
+          <tr v-for="category in categories" :key="category.id"><td><strong>{{ category.name }}</strong><small v-if="category.retiredAt">Povučena {{ dateLabel(category.retiredAt) }}</small>
+            <small v-if="category.exemptionAllowed">Dopušta oslobađanje od plaćanja</small></td>
             <td><ul v-if="category.fees.length" class="price-list">
               <li v-for="fee in category.fees" :key="fee.id"><strong>{{ amountLabel(fee.amount) }}</strong><span>{{ feePeriod(fee) }}</span>
                 <small>Unio/la {{ fee.createdBy }}, {{ dateLabel(fee.createdAt) }}{{ fee.used ? ' · po ovoj cijeni postoji zahtjev, pa je iznos konačan' : '' }}</small>
@@ -301,6 +333,7 @@ onBeforeUnmount(() => controller?.abort())
             </ul><template v-else>Bez cijene; zahtjevi još nisu mogući.</template></td>
             <td v-if="isAdministrator" class="row-actions"><template v-if="!category.retiredAt">
               <button class="text-button" :disabled="busy" @click="feeForm(category)">Nova cijena</button>
+              <button class="text-button" :disabled="busy" @click="exemptionForm(category)">{{ category.exemptionAllowed ? 'Ukini oslobađanje' : 'Dopusti oslobađanje' }}</button>
               <button class="text-button" :disabled="busy" @click="retireForm(category)">Povuci kategoriju</button></template></td></tr>
           <tr v-if="!categories.length"><td :colspan="isAdministrator ? 3 : 2">Udruženje još nema kategorija članstva.</td></tr>
         </tbody></table>

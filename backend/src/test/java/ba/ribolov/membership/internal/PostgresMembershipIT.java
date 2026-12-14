@@ -73,6 +73,9 @@ class PostgresMembershipIT {
         if (owner == null) return;
         try {
             for (UUID organization : organizations) {
+                // An approval opens the fee obligation, which refers to the membership.
+                execute("DELETE FROM billing.payment WHERE organization_id = ?", organization);
+                execute("DELETE FROM billing.obligation WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership_event WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership_fee WHERE category_id IN (SELECT id FROM membership.membership_category WHERE organization_id = ?)", organization);

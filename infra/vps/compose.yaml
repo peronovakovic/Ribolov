@@ -1,0 +1,119 @@
+# Ribolov on the shared VPS. Runs from /opt/ribolov/current with /opt/ribolov/.env (see infra/vps/README.md).
+# Only the web container publishes a port, on loopback; the host's Caddy terminates HTTPS on PUBLIC_PORT.
+name: ribolov
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      POSTGRES_DB: ribolov
+      POSTGRES_USER: ribolov_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?Set POSTGRES_OWNER_PASSWORD}
+      RIBOLOV_APP_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/20-ribolov.sh:ro
+      - ./postgres/bootstrap-admin.sql:/opt/ribolov/bootstrap-admin.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ribolov_owner -d ribolov"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging: *logging
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    mem_limit: 96m
+    environment:
+      MP_WEBROOT: /mail/
+      MP_UI_AUTH: "ribolov:${MAILPIT_PASSWORD:?Set MAILPIT_PASSWORD}"
+      MP_MAX_MESSAGES: "2000"
+    logging: *logging
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.0
+    restart: unless-stopped
+    mem_limit: 768m
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak_owner
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: https://${PUBLIC_HOST:?Set PUBLIC_HOST}:${PUBLIC_PORT:?Set PUBLIC_PORT}/auth
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx448m"
+      # Placeholders in realm.json; Keycloak reads them only when it first imports the realm.
+      RIBOLOV_WEB_CLIENT_SECRET: ${OIDC_WEB_SECRET:?Set OIDC_WEB_SECRET}
+      RIBOLOV_WEB_URL: https://${PUBLIC_HOST}:${PUBLIC_PORT}/
+      RIBOLOV_WEB_ORIGIN: https://${PUBLIC_HOST}:${PUBLIC_PORT}
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/ribolov-realm.json:ro
+      - ./keycloak/themes/ribolov:/opt/keycloak/themes/ribolov:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    logging: *logging
+
+  api:
+    image: eclipse-temurin:21-jre-alpine
+    restart: unless-stopped
+    mem_limit: 640m
+    command: ["java", "-jar", "/app/ribolov.jar"]
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx288m -Xss512k -XX:MaxMetaspaceSize=224m -XX:+UseSerialGC"
+      DATABASE_URL: jdbc:postgresql://db:5432/ribolov
+      DATABASE_USERNAME: ribolov_app
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      MIGRATION_USERNAME: ribolov_owner
+      MIGRATION_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?Set POSTGRES_OWNER_PASSWORD}
+      OIDC_ISSUER: https://${PUBLIC_HOST}:${PUBLIC_PORT}/auth/realms/ribolov
+      OIDC_BACKCHANNEL_ISSUER: http://keycloak:8080/auth/realms/ribolov
+      OIDC_WEB_SECRET: ${OIDC_WEB_SECRET:?Set OIDC_WEB_SECRET}
+      WEB_URL: https://${PUBLIC_HOST}:${PUBLIC_PORT}/
+      SESSION_COOKIE_SECURE: "true"
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      INVITATION_SIGNING_KEY: ${INVITATION_SIGNING_KEY:?Set INVITATION_SIGNING_KEY}
+      INVITATION_DELIVERY_ENABLED: "true"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: noreply@ribolov.local
+      SMTP_STARTTLS: "false"
+    volumes:
+      - ./ribolov.jar:/app/ribolov.jar:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    logging: *logging
+
+  web:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+      PUBLIC_PORT: ${PUBLIC_PORT}
+    ports:
+      - "127.0.0.1:${WEB_PORT:?Set WEB_PORT}:80"
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./web:/usr/share/nginx/html:ro
+    logging: *logging
+
+volumes:
+  db-data:

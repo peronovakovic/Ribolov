@@ -9,7 +9,8 @@ export type Validity = 'UPCOMING' | 'CURRENT' | 'EXPIRED'
  * `used` means that a membership was requested under this price, so the amount is final.
  */
 export interface Fee { id: string; version: number; validFrom: string; validUntil: string | null; amount: string; used: boolean; createdBy: string; createdAt: string }
-export interface Category { id: string; version: number; name: string; retiredAt: string | null; fees: Fee[] }
+/** `exemptionAllowed` means that the administrator may exempt members of the category from paying the fee. */
+export interface Category { id: string; version: number; name: string; retiredAt: string | null; exemptionAllowed: boolean; fees: Fee[] }
 /** The period is [startDate, endDate): `endDate` is the first day that is not covered. `fee` is the amount the request was made under. */
 export interface Membership { id: string; version: number; person: { id: string; firstName: string; lastName: string; birthDate: string }
   category: { id: string; name: string }; startDate: string; endDate: string; status: MembershipStatus; validity: Validity; fee: string }

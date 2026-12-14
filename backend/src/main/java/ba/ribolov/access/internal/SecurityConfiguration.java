@@ -26,8 +26,13 @@ import org.springframework.security.web.authentication.SimpleUrlAuthenticationSu
 
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
+    /**
+     * The browser reaches the identity provider at the issuer. The backend calls it at the backchannel address, which is
+     * the issuer unless the server reaches the provider over a private network; tokens still carry the public issuer.
+     */
     @Bean
     ClientRegistrationRepository registrations(@Value("${ribolov.security.issuer}") String issuer,
+                                                @Value("${ribolov.security.backchannel-issuer}") String backchannel,
                                                 @Value("${ribolov.security.web-client-secret}") String secret) {
         // Explicit provider endpoints allow startup without a network discovery request.
         var registration = ClientRegistration.withRegistrationId("keycloak")
@@ -37,9 +42,9 @@ class SecurityConfiguration {
                 .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
                 .scope("openid", "profile", "email").issuerUri(issuer)
                 .authorizationUri(issuer + "/protocol/openid-connect/auth")
-                .tokenUri(issuer + "/protocol/openid-connect/token")
-                .jwkSetUri(issuer + "/protocol/openid-connect/certs")
-                .userInfoUri(issuer + "/protocol/openid-connect/userinfo")
+                .tokenUri(backchannel + "/protocol/openid-connect/token")
+                .jwkSetUri(backchannel + "/protocol/openid-connect/certs")
+                .userInfoUri(backchannel + "/protocol/openid-connect/userinfo")
                 .userNameAttributeName("sub")
                 .providerConfigurationMetadata(Map.of("end_session_endpoint", issuer + "/protocol/openid-connect/logout"))
                 .clientName("Ribolov").build();
@@ -47,8 +52,9 @@ class SecurityConfiguration {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(@Value("${ribolov.security.issuer}") String issuer) {
-        var decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/protocol/openid-connect/certs").build();
+    JwtDecoder jwtDecoder(@Value("${ribolov.security.issuer}") String issuer,
+                          @Value("${ribolov.security.backchannel-issuer}") String backchannel) {
+        var decoder = NimbusJwtDecoder.withJwkSetUri(backchannel + "/protocol/openid-connect/certs").build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 JwtValidators.createDefaultWithIssuer(issuer), new AudienceValidator("ribolov-api")));
         return decoder;
@@ -90,7 +96,8 @@ class SecurityConfiguration {
                         .requestMatchers("/api/v1/admin/**").authenticated()
                         // Each module authorizes the selected role and association on every request.
                         .requestMatchers("/api/v1/people/**").authenticated()
-                        .requestMatchers("/api/v1/memberships/**", "/api/v1/membership-categories/**").authenticated()
+                        .requestMatchers("/api/v1/memberships/**", "/api/v1/membership-categories/**", "/api/v1/obligations/**",
+                                "/api/v1/permit-products/**", "/api/v1/fishing-bans/**", "/api/v1/permit-requests/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/code",
                                 "/api/v1/account-invitations/accept").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()

@@ -16,7 +16,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "membership_event", schema = "membership")
 public class MembershipEvent {
-    public enum Action { CATEGORY_CREATED, CATEGORY_RETIRED, FEE_SET, FEE_CORRECTED, MEMBERSHIP_REQUESTED, MEMBERSHIP_STATUS_CHANGED }
+    public enum Action { CATEGORY_CREATED, CATEGORY_RETIRED, EXEMPTION_ALLOWED, EXEMPTION_WITHDRAWN, FEE_SET, FEE_CORRECTED,
+        MEMBERSHIP_REQUESTED, MEMBERSHIP_STATUS_CHANGED }
 
     @Id
     private UUID id;
@@ -73,6 +74,12 @@ public class MembershipEvent {
 
     public static MembershipEvent categoryRetired(RoleAssignment actor, MembershipCategory category, Instant now) {
         var event = new MembershipEvent(actor, Action.CATEGORY_RETIRED, null, now);
+        event.category = category;
+        return event;
+    }
+
+    public static MembershipEvent exemptionChanged(RoleAssignment actor, MembershipCategory category, Instant now) {
+        var event = new MembershipEvent(actor, category.isExemptionAllowed() ? Action.EXEMPTION_ALLOWED : Action.EXEMPTION_WITHDRAWN, null, now);
         event.category = category;
         return event;
     }

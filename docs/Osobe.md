@@ -72,7 +72,7 @@ erDiagram
     ROLE_ASSIGNMENT ||--o{ PERSON_EVENT : autor
 ```
 
-Osoba, veza s udruženjem, provjere identiteta, pozivi i veza s nalogom pripadaju modulu `people`, koji ima i vlastite HTTP rute i audit. Izlaže `people :: model` za veze članstva i budućih dozvola. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api`; `access` ne zavisi od `people`.
+Osoba, veza s udruženjem, provjere identiteta, pozivi i veza s nalogom pripadaju modulu `people`, koji ima i vlastite HTTP rute i audit. Izlaže `people :: model` za veze članstva, obaveza i dozvola. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `notifications :: api`; `access` ne zavisi od `people`.
 
 Da bi autor zapisa bio stvarna JPA veza, nalog i dodjela uloge premješteni su u izloženi paket `access :: model`. Autor je dodjela uloge, pa audit nosi korisnika i aktivnu ulogu. Nema kolone `code` ni skalarnih referenci u entitetima.
 

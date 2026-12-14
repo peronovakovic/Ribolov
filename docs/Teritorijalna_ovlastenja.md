@@ -1,6 +1,6 @@
 # Područja, nadležnost i teritorijalna ovlaštenja ribočuvara
 
-Implementirano 4.12.2026. Ovim je zatvoren dio cjeline „Organizacije i pristup” koji određuje u kojim područjima ribočuvar smije raditi. Registar voda, granice, reviri, pravila i zabrane još ne postoje; vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 4.12.2026. Ovim je zatvoren dio cjeline „Organizacije i pristup” koji određuje u kojim područjima ribočuvar smije raditi. Registar voda, granice, reviri i pravila još ne postoje, a zabrane ribolova opisuje [poseban dokument](Zabrane_ribolova.md); vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Poslovni tok
 
@@ -57,6 +57,7 @@ Migracija V005 dodaje `waters.fishing_area`, `waters.area_jurisdiction` i `acces
 - SYS čita sva područja i nadležnosti, a upisuje ih uz svježu prijavu. ADM čita područja i periode nadležnosti vlastitog udruženja.
 - Ovlaštenje upisuje i opoziva samo ADM udruženja kojem ribočuvar pripada, uz svježu prijavu. Upis se dodatno odbija ako na početku ne važe uloga ili nadležnost.
 - Ribočuvar izvan administrativnog konteksta čita vlastita ovlaštenja, a područje i nadležnost samo dok ovlaštenje stvarno važi.
+- Od migracije V011 administrator i operater udruženja u operativnom kontekstu čitaju područja nad kojima njihovo udruženje ima ili je imalo nadležnost i periode te nadležnosti. Tako katalog dozvola bira i prikazuje obuhvat; vidi [Katalog dozvola](Katalog_dozvola.md). Upis ostaje administratoru sistema.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
@@ -79,7 +80,7 @@ Web ima dvije nove kartice. „Područja” služi SYS-u za unos područja i nad
 
 ## Šta nije obuhvaćeno
 
-- Vode, geometrija granica, reviri, objava područja, pravila i zabrane (POD-01, POD-03 do POD-07).
+- Vode, geometrija granica, reviri, objava područja i pravila (POD-01, POD-03 do POD-05, POD-07). Potpune zabrane (POD-06) su u [Zabranama ribolova](Zabrane_ribolova.md).
 - Prekid nadležnosti bez novog upravljača kao zasebna radnja. Kraj se sada zadaje pri dodjeli ili nastaje dodjelom novom udruženju.
 - Primjena teritorijalnog opsega na provjeru dozvola, kontrole i offline paket (IAM-03, OFF-05). Slijedi s modulima dozvola i terenskog rada.
 - Registracija terenskih uređaja (OFF-04) i prijava u Android aplikaciji.
