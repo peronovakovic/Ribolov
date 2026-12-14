@@ -65,6 +65,8 @@ Izvor: [Keycloak 26.7 definicija basic scope-a](https://github.com/keycloak/keyc
 
 Realm sada dopušta registraciju i zahtijeva potvrdu e-pošte, prijava traži samo lozinku, a web klijent traži email scope i potpisane email/email_verified tvrdnje. Sama registracija ne daje poslovnu ulogu. Postojeći realm se ne mijenja automatski: primijeni promjene iz `infra/keycloak/realm.json` kroz namjensku administraciju, čuvajući korisnike. Lokalni realm usklađuje `scripts/Set-LocalLoginTheme.ps1`.
 
+Realm mora imati registrovanu radnju „Update Password”. Bez nje Keycloak preskače postavljanje lozinke: privremena lozinka se nikad ne mijenja, a link „Zaboravili ste lozinku?” prijavi korisnika bez nove lozinke, pa se svaka sljedeća prijava radi preko e-pošte. Uvoz iz `realm.json` je registruje od 14.12.2026. U postojećem realmu uključi je pod **Authentication → Required actions → Update Password**. Na probnom serveru registrovana je 14.12.2026.
+
 Browser scenarij OIDC provjere dva puta obnavlja prijavu i pada ako se pojavi ekran za podešavanje ili unos OTP koda.
 
 `npm run test:oidc` iz `frontend` priprema zaseban slučajno imenovan testni realm i korisnika, pokreće izgrađeni backend JAR i poslužuje izgrađeni web. Provjerava stvarnu OIDC prijavu, svježe email tvrdnje i `auth_time`, obnovu prijave bez OTP-a, CSRF, odsustvo automatskih poslovnih uloga i odjavu. Nakon toga uklanja samo realm koji je sam kreirao.

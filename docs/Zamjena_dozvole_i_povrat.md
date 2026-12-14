@@ -231,4 +231,4 @@ Browser scenarij pokriva:
 - povrat za opozvanu dozvolu, od zahtjeva preko odobravanja do isplate gotovinom;
 - povrat plaćenog zahtjeva bez dozvole: blokirano izdavanje, odbijen povrat, novi povrat i isplatu prenosom, poslije koje je zahtjev zatvoren bez izdavanja.
 
-Tok kroz stvarni Keycloak i pokrenut backend nije provjeren ručno. GitHub Actions za ovu izmjenu još nije pokrenut; CI koristi PostgreSQL 17.5.
+Naknadna [CI provjera od 14.12.2026.](https://github.com/peronovakovic/Ribolov/actions/runs/49403224026) na `main` prošla je za backend, web i Android, s PostgreSQL-om 17.5. Izmjena je istog dana objavljena na probnom serveru, gdje su migracije V012–V015 primijenjene bez greške. Zamjena i povrat kroz stvarni Keycloak još nisu ručno isprobani.
