@@ -67,15 +67,17 @@ public class PermitRequests {
     public record AreaView(UUID id, String name) {}
     public record ProductView(UUID id, UUID versionId, String name, Purpose purpose, Duration duration, boolean membershipRequired,
                               List<AreaView> areas) {}
-    /** The issued permit; the holder is the name when it was issued. */
-    public record PermitView(UUID id, String number, String holder, Instant startsAt, Instant endsAt, Instant issuedAt, String issuedBy) {}
+    /** The issued permit; the holder is the name when it was issued. The revocation is null while it is not revoked. */
+    public record PermitView(UUID id, String number, String holder, Instant startsAt, Instant endsAt, Instant issuedAt, String issuedBy,
+                             Instant revokedAt, String revokedBy, String revocationReason) {}
     /**
      * {@code lastDay} is included. {@code payment} is the state of the obligation, null before approval. {@code endsAt} is
      * midnight after the last day; the start of an AT_ISSUE request is set when its permit is issued.
+     * {@code permitRevoked} tells that the permit issued for the request was revoked.
      */
     public record RequestView(UUID id, Long version, PersonView person, ProductView product, Status status, StartMode startMode,
                               LocalDate firstDay, LocalDate lastDay, Instant endsAt, String amount, Obligation.State payment,
-                              Instant paymentDueAt, String permitNumber, Instant submittedAt) {}
+                              Instant paymentDueAt, String permitNumber, boolean permitRevoked, Instant submittedAt) {}
     /**
      * {@code blockers} say why a submitted request cannot be approved, or an approved one issued, right now; they are
      * checked again on the action itself.
@@ -307,9 +309,9 @@ public class PermitRequests {
         if (version.isMembershipRequired() && !standing.activeThroughout(person, organization, period.firstDay(), period.endDay()))
             result.add("Dozvola traži aktivno članstvo u udruženju za cijeli period (" + period.label() + "). Osoba nema odobreno članstvo"
                     + " s plaćenom članarinom ili oslobođenjem za taj period.");
-        // DOZ-09: one permit of a product for a person at a time.
+        // DOZ-09: one permit of a product for a person at a time; a revoked permit no longer counts.
         var existing = em.createQuery("select p from Permit p where p.person = :person and p.product = :product and p.startsAt < :end"
-                        + " and p.endsAt > :start order by p.startsAt", Permit.class)
+                        + " and p.endsAt > :start and p.revokedAt is null order by p.startsAt", Permit.class)
                 .setParameter("person", person).setParameter("product", version.getProduct()).setParameter("start", start)
                 .setParameter("end", end).setMaxResults(1).getResultStream().findFirst();
         existing.ifPresent(permit -> result.add("Osoba već ima dozvolu " + permit.getNumber() + " ove vrste od " + MOMENT.format(permit.getStartsAt())
@@ -360,24 +362,26 @@ public class PermitRequests {
         if (requests.isEmpty()) return List.of();
         var obligations = requests.stream().map(PermitRequest::getObligation).filter(java.util.Objects::nonNull).toList();
         var states = charges.states(obligations);
-        Map<UUID, String> numbers = em.createQuery("select p from Permit p where p.request in :requests", Permit.class)
+        Map<UUID, Permit> permits = em.createQuery("select p from Permit p where p.request in :requests", Permit.class)
                 .setParameter("requests", requests).getResultList().stream()
-                .collect(Collectors.toMap(permit -> permit.getRequest().getId(), Permit::getNumber));
+                .collect(Collectors.toMap(permit -> permit.getRequest().getId(), permit -> permit));
         var versions = requests.stream().map(PermitRequest::getProductVersion).distinct().toList();
         // Loads the coverage of all shown versions in one query.
         em.createQuery("select distinct v from ProductVersion v left join fetch v.areas where v in :versions", ProductVersion.class)
                 .setParameter("versions", versions).getResultList();
         return requests.stream().map(request -> view(request, request.getObligation() == null ? null : states.get(request.getObligation().getId()),
-                numbers.get(request.getId()))).toList();
+                permits.get(request.getId()))).toList();
     }
-    private RequestView view(PermitRequest request, Obligation.State payment, String permitNumber) {
+    private RequestView view(PermitRequest request, Obligation.State payment, Permit permit) {
         return new RequestView(request.getId(), request.getVersion(), person(request.getPerson()), product(request.getProductVersion()),
                 request.getStatus(), request.getStartMode(), request.getFirstDay(), request.endDay().minusDays(1), request.getEndsAt(),
-                money(request.getAmount()), payment, request.getPaymentDueAt(), permitNumber, request.getSubmittedAt());
+                money(request.getAmount()), payment, request.getPaymentDueAt(), permit == null ? null : permit.getNumber(),
+                permit != null && permit.getRevokedAt() != null, request.getSubmittedAt());
     }
     private Details details(PermitRequest request) {
         var settlement = request.getObligation() == null ? null : charges.settlement(request.getObligation());
-        var permit = em.createQuery("select p from Permit p join fetch p.issuedBy i join fetch i.user where p.request = :request", Permit.class)
+        var permit = em.createQuery("select p from Permit p join fetch p.issuedBy i join fetch i.user left join fetch p.revokedBy r"
+                        + " left join fetch r.user where p.request = :request", Permit.class)
                 .setParameter("request", request).getResultStream().findFirst();
         var blockers = switch (request.getStatus()) {
             case SUBMITTED -> blockers(request, Phase.APPROVAL);
@@ -385,11 +389,12 @@ public class PermitRequests {
             default -> List.<String>of();
         };
         var version = request.getProductVersion();
-        var view = view(request, settlement == null ? null : settlement.state(), permit.map(Permit::getNumber).orElse(null));
+        var view = view(request, settlement == null ? null : settlement.state(), permit.orElse(null));
         return new Details(view, name(request.getSubmittedBy()), name(request.getApprovedBy()), request.getApprovedAt(), name(request.getClosedBy()),
                 request.getClosedAt(), request.getCloseReason(), version.getExemptionBasis(), version.getTerms(), settlement,
                 permit.map(p -> new PermitView(p.getId(), p.getNumber(), p.getHolderFirstName() + " " + p.getHolderLastName(), p.getStartsAt(),
-                        p.getEndsAt(), p.getIssuedAt(), name(p.getIssuedBy()))).orElse(null), blockers);
+                        p.getEndsAt(), p.getIssuedAt(), name(p.getIssuedBy()), p.getRevokedAt(), name(p.getRevokedBy()), p.getRevocationReason()))
+                        .orElse(null), blockers);
     }
     private static PersonView person(Person person) {
         return new PersonView(person.getId(), person.getFirstName(), person.getLastName(), person.getBirthDate());

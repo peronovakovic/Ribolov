@@ -123,7 +123,7 @@ function paymentLine(item: PermitPayment): string {
     + ' · ' + (item.method === 'CASH' ? 'potvrda ' : 'referenca ') + item.reference
 }
 function stateNote(item: PermitRequestView): string {
-  if (item.permitNumber) return 'Broj ' + item.permitNumber
+  if (item.permitNumber) return 'Broj ' + item.permitNumber + (item.permitRevoked ? ' · opozvana' : '')
   if (item.status === 'APPROVED' && item.payment) return paymentStates[item.payment]
   return ''
 }
@@ -261,7 +261,9 @@ onBeforeUnmount(() => controller?.abort())
               <span>{{ dateLabel(details.closedAt) }} · {{ details.closedBy }} · Razlog: {{ details.closeReason }}</span></li>
             <li v-if="details.permit"><strong>Dozvola broj {{ details.permit.number }}</strong><span>Nosilac {{ details.permit.holder }}</span>
               <span>Važi od {{ dateLabel(details.permit.startsAt) }} do {{ dateLabel(details.permit.endsAt) }}</span>
-              <span>Izdao/la {{ details.permit.issuedBy }}, {{ dateLabel(details.permit.issuedAt) }}</span></li>
+              <span>Izdao/la {{ details.permit.issuedBy }}, {{ dateLabel(details.permit.issuedAt) }}</span>
+              <span v-if="details.permit.revokedAt">Opozvana {{ dateLabel(details.permit.revokedAt) }} · {{ details.permit.revokedBy }} · Razlog: {{ details.permit.revocationReason }}</span>
+              <small>Provjera i opoziv su u kartici „Izdate dozvole”.</small></li>
             <li v-if="details.settlement && !details.exemptionBasis"><strong>Uplate</strong>
               <span v-if="!details.settlement.payments.length">Nema evidentiranih uplata.</span>
               <span v-for="item in details.settlement.payments" :key="item.id" class="payment-entry" :class="{ reversed: item.reversedAt }">

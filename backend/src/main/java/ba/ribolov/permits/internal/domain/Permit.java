@@ -1,5 +1,6 @@
 package ba.ribolov.permits.internal.domain;
 
+import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.people.model.Person;
@@ -11,11 +12,20 @@ import java.util.UUID;
 
 /**
  * An issued permit (DOZ-08). Its content never changes: the holder's name as it was when the permit was issued, the
- * product version with its coverage and terms, the period [startsAt, endsAt) and the agreed amount.
+ * product version with its coverage and terms, the period [startsAt, endsAt) and the agreed amount. Its only change is
+ * revocation (DOZ-10), once and for good.
  */
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "permit", schema = "permits")
 public class Permit {
+    /**
+     * DOZ-10: a permit is issued or revoked; UPCOMING, VALID and EXPIRED follow from the time for a permit that was not
+     * revoked. REVOKED comes first from the moment of revocation.
+     */
+    public enum State { UPCOMING, VALID, EXPIRED, REVOKED }
+    public static final int MAX_REASON = 1000;
+
     @Id
     private UUID id;
     /** The number shown on the permit, unique across all issuers; it is not the identifier. */
@@ -51,6 +61,14 @@ public class Permit {
     private RoleAssignment issuedBy;
     @Column(name = "issued_at", nullable = false, updatable = false)
     private Instant issuedAt;
+    /** When the revocation took effect, by whom and why; all null while the permit is not revoked. */
+    @Column(name = "revoked_at")
+    private Instant revokedAt;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "revoked_by_id", foreignKey = @ForeignKey(name = "fk_permit_revoker"))
+    private RoleAssignment revokedBy;
+    @Column(name = "revocation_reason", length = MAX_REASON)
+    private String revocationReason;
 
     protected Permit() {}
 
@@ -80,6 +98,30 @@ public class Permit {
         request.issued();
     }
 
+    /**
+     * DOZ-10 and DOZ-11: the administrator of the issuer revokes the permit from now on, with a reason. A permit that has
+     * ended is not revoked, and a revocation is never undone.
+     */
+    public void revoke(RoleAssignment administrator, String reason, Instant now) {
+        if (administrator == null || administrator.getRole() != Role.ASSOCIATION_ADMIN || administrator.getOrganization() == null
+                || !administrator.getOrganization().getId().equals(organization.getId()))
+            throw new IllegalArgumentException("Dozvolu opoziva administrator udruženja koje ju je izdalo.");
+        if (revokedAt != null) throw new IllegalStateException("Dozvola je već opozvana.");
+        if (!now.isBefore(endsAt)) throw new IllegalStateException("Dozvola je istekla, pa se više ne opoziva.");
+        if (reason == null || reason.isBlank() || reason.strip().length() > MAX_REASON)
+            throw new IllegalArgumentException("Unesite razlog opoziva, najviše " + MAX_REASON + " znakova.");
+        this.revocationReason = reason.strip();
+        this.revokedBy = administrator;
+        this.revokedAt = now;
+    }
+
+    /** The state at the moment: revoked from its revocation on, otherwise by the period. */
+    public State stateAt(Instant moment) {
+        if (revokedAt != null && !moment.isBefore(revokedAt)) return State.REVOKED;
+        if (moment.isBefore(startsAt)) return State.UPCOMING;
+        return moment.isBefore(endsAt) ? State.VALID : State.EXPIRED;
+    }
+
     public UUID getId() { return id; }
     public String getNumber() { return number; }
     public PermitRequest getRequest() { return request; }
@@ -94,4 +136,7 @@ public class Permit {
     public BigDecimal getAmount() { return amount; }
     public RoleAssignment getIssuedBy() { return issuedBy; }
     public Instant getIssuedAt() { return issuedAt; }
+    public Instant getRevokedAt() { return revokedAt; }
+    public RoleAssignment getRevokedBy() { return revokedBy; }
+    public String getRevocationReason() { return revocationReason; }
 }

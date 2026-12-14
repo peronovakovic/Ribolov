@@ -12,12 +12,14 @@ import ba.ribolov.membership.internal.application.MembershipRegistry.ChangeStatu
 import ba.ribolov.membership.internal.application.MembershipRegistry.Request;
 import ba.ribolov.people.internal.application.PersonRegistry;
 import ba.ribolov.people.model.VerificationMethod;
+import ba.ribolov.permits.internal.application.IssuedPermits;
 import ba.ribolov.permits.internal.application.PermitCatalog;
 import ba.ribolov.permits.internal.application.PermitCatalog.Confirm;
 import ba.ribolov.permits.internal.application.PermitCatalog.Draft;
 import ba.ribolov.permits.internal.application.PermitRequests;
 import ba.ribolov.permits.internal.application.PermitRequests.Close;
 import ba.ribolov.permits.internal.application.PermitRequests.Submit;
+import ba.ribolov.permits.internal.domain.Permit;
 import ba.ribolov.permits.internal.domain.PermitRequest.Status;
 import ba.ribolov.permits.internal.domain.ProductVersion.Duration;
 import ba.ribolov.rules.internal.application.FishingBanRegister;
@@ -60,6 +62,7 @@ class PostgresPermitRequestIT {
             + " JOIN people.person s ON s.id = r.person_id WHERE r.id = ?";
     @Autowired PermitCatalog catalog;
     @Autowired PermitRequests requests;
+    @Autowired IssuedPermits permits;
     @Autowired PersonRegistry people;
     @Autowired MembershipCatalog categories;
     @Autowired MembershipRegistry memberships;
@@ -349,6 +352,106 @@ class PostgresPermitRequestIT {
         assertSqlState("23503", () -> execute("DELETE FROM permits.permit_request WHERE id = ?", issued));
         assertSqlState("23503", () -> execute("DELETE FROM billing.obligation WHERE id = ?", obligation));
         assertSqlState("42501", () -> execute("UPDATE permits.permit_number SET last_number = last_number + 2"));
+    }
+
+    @Test
+    void administratorRevokesOnceWithRuntimeAccountAndTheCheckSeesBansAndRevocation() throws Exception {
+        UUID vrbas = area("Vrbas", a);
+        UUID daily = product(adminA, adminARole, "Dnevna", "20", null, DAY, null, false, vrbas);
+        UUID marko = verified(operatorA, operatorARole, "Marko", "Šarić");
+        UUID request = paidRequest(marko, daily, TODAY.plusDays(1), "D-1");
+        var permit = requests.issue(caller(operatorA), operatorARole, request).permit();
+        Instant noon = TODAY.plusDays(1).atStartOfDay(ZONE).toInstant().plusSeconds(12 * 3600);
+
+        // The check reads the permit and the bans of the issuer through the row policies of the operator.
+        assertThat(permits.check(caller(operatorA), operatorARole, permit.number(), vrbas, noon).verdict()).isEqualTo(IssuedPermits.Verdict.VALID);
+        bans.publish(caller(adminA), adminARole, new FishingBanRegister.Publish(vrbas, TODAY.plusDays(1), TODAY.plusDays(1), "Mrijest"));
+        var banned = permits.check(caller(operatorA), operatorARole, permit.number(), vrbas, noon);
+        assertThat(banned.verdict()).isEqualTo(IssuedPermits.Verdict.FISHING_BANNED);
+        assertThat(banned.bans()).singleElement().satisfies(ban -> assertThat(ban.reason()).isEqualTo("Mrijest"));
+        assertThatThrownBy(() -> permits.check(caller(operatorB), operatorBRole, permit.number(), null, null)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> permits.check(caller(wardenA), wardenARole, permit.number(), null, null)).isInstanceOf(AccessDeniedException.class);
+
+        // Only the administrator of the issuer revokes; of two revocations at once, one takes effect.
+        assertThatThrownBy(() -> permits.revoke(caller(operatorA), operatorARole, permit.id(), new IssuedPermits.Revoke("Greška")))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> permits.revoke(caller(adminB), adminBRole, permit.id(), new IssuedPermits.Revoke("Greška")))
+                .isInstanceOf(EntityNotFoundException.class);
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        var outcomes = new ArrayList<String>();
+        try {
+            var revocations = new ArrayList<Future<String>>();
+            for (String reason : List.of("Pogrešno ime", "Pogrešan proizvod"))
+                revocations.add(pool.submit(() -> { start.await(); return permits.revoke(caller(adminA), adminARole, permit.id(), new IssuedPermits.Revoke(reason)).revocationReason(); }));
+            start.countDown();
+            for (var revocation : revocations) {
+                try { outcomes.add(revocation.get(30, TimeUnit.SECONDS)); }
+                catch (ExecutionException e) { assertThat(e.getCause()).isInstanceOf(IllegalStateException.class).hasMessageContaining("već opozvana"); }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(outcomes).hasSize(1);
+        assertThat(count(owner, "SELECT count(*) FROM permits.permit WHERE id = '" + permit.id() + "' AND revoked_by_id = '" + adminARole
+                + "' AND revocation_reason = '" + outcomes.get(0) + "' AND revoked_at <= CURRENT_TIMESTAMP")).isEqualTo(1);
+        var revoked = permits.check(caller(operatorA), operatorARole, permit.number(), vrbas, null);
+        assertThat(revoked.verdict()).isEqualTo(IssuedPermits.Verdict.REVOKED);
+        assertThat(revoked.revokedBy()).isEqualTo("Admin A");
+
+        // A revoked permit no longer holds the period: once the ban is withdrawn, a new one of the same product is issued for the same day.
+        bans.list(caller(adminA), adminARole).forEach(ban -> bans.lift(caller(adminA), adminARole, ban.id(), new FishingBanRegister.Lift(ban.version(), "Greška")));
+        UUID again = paidRequest(marko, daily, TODAY.plusDays(1), "D-2");
+        String number = requests.issue(caller(operatorA), operatorARole, again).permit().number();
+        assertThat(count(owner, "SELECT count(*) FROM permits.permit WHERE person_id = '" + marko + "' AND revoked_at IS NULL AND number = '" + number + "'"))
+                .isEqualTo(1);
+        assertThat(permits.list(caller(operatorA), operatorARole, "", Permit.State.REVOKED, 0).items())
+                .extracting(IssuedPermits.PermitView::number).containsExactly(permit.number());
+    }
+
+    @Test
+    void rowPoliciesAndTheTriggerAllowOnlyOneRevocationByTheAdministrator() throws Exception {
+        UUID vrbas = area("Vrbas", a);
+        UUID daily = product(adminA, adminARole, "Dnevna", "20", null, DAY, null, false, vrbas);
+        UUID request = paidRequest(verified(operatorA, operatorARole, "Marko", "Šarić"), daily, TODAY.plusDays(1), "D-1");
+        UUID permit = requests.issue(caller(operatorA), operatorARole, request).permit().id();
+        String revoke = "UPDATE permits.permit SET revoked_at = %s, revoked_by_id = '%s', revocation_reason = 'Greška' WHERE id = '" + permit + "'";
+
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            // An operator of the issuer and the administrator of another association do not revoke.
+            for (var actor : List.of(List.of(operatorA, operatorARole), List.of(adminB, adminBRole))) {
+                operational(connection, actor.get(0), actor.get(1));
+                try (var q = connection.createStatement()) { assertThat(q.executeUpdate(revoke.formatted("CURRENT_TIMESTAMP", actor.get(1)))).isZero(); }
+                connection.rollback();
+            }
+            // The administrator revokes now and in their own name only, without changing the permit, and once.
+            for (String forbidden : List.of(revoke.formatted("CURRENT_TIMESTAMP", operatorARole),
+                    revoke.formatted("CURRENT_TIMESTAMP - interval '1 hour'", adminARole),
+                    "UPDATE permits.permit SET ends_at = ends_at + interval '1 day' WHERE id = '" + permit + "'",
+                    "DELETE FROM permits.permit WHERE id = '" + permit + "'")) {
+                operational(connection, adminA, adminARole);
+                try (var q = connection.createStatement()) {
+                    assertThatThrownBy(() -> q.executeUpdate(forbidden)).as(forbidden).isInstanceOf(SQLException.class)
+                            .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isIn("42501", "23514"));
+                }
+                connection.rollback();
+            }
+            operational(connection, adminA, adminARole);
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate(revoke.formatted("CURRENT_TIMESTAMP", adminARole))).isEqualTo(1);
+                assertThatThrownBy(() -> q.executeUpdate(revoke.formatted("CURRENT_TIMESTAMP", adminARole))).isInstanceOf(SQLException.class)
+                        .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("42501"));
+            }
+            connection.rollback();
+        }
+        // Not even the schema owner changes the content when revoking, or writes a permit that is revoked from the start.
+        assertSqlState("42501", () -> execute("UPDATE permits.permit SET revoked_at = CURRENT_TIMESTAMP, revoked_by_id = ?, revocation_reason = 'Greška',"
+                + " amount = 1 WHERE id = ?", adminARole, permit));
+        assertSqlState("42501", () -> execute("UPDATE permits.permit SET revoked_at = CURRENT_TIMESTAMP, revoked_by_id = ?, revocation_reason = 'Greška'"
+                + " WHERE id = ?", wardenARole, permit));
+        assertSqlState("23514", () -> execute("UPDATE permits.permit SET revoked_at = CURRENT_TIMESTAMP, revoked_by_id = ? WHERE id = ?", adminARole, permit));
+        assertThat(count(owner, "SELECT count(*) FROM permits.permit WHERE id = '" + permit + "' AND revoked_at IS NULL")).isEqualTo(1);
     }
 
     private Callable<String> issue(CountDownLatch start, UUID request, UUID user, UUID assignment) {

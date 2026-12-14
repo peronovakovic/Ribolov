@@ -10,7 +10,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = {PermitProductController.class, PermitRequestController.class})
+@RestControllerAdvice(assignableTypes = {PermitProductController.class, PermitRequestController.class, PermitController.class})
 class PermitErrors {
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ProblemDetail> denied(AccessDeniedException error) { return problem(HttpStatus.FORBIDDEN, error.getMessage()); }
@@ -23,8 +23,10 @@ class PermitErrors {
     ResponseEntity<ProblemDetail> stale(Exception error) { return problem(HttpStatus.CONFLICT, "Podaci su promijenjeni. Osvježite pregled i ponovite izmjenu."); }
     @ExceptionHandler({DataIntegrityViolationException.class, org.hibernate.exception.ConstraintViolationException.class})
     ResponseEntity<ProblemDetail> conflict(Exception error, org.springframework.web.method.HandlerMethod handler) {
-        return problem(HttpStatus.CONFLICT, handler != null && handler.getBeanType() == PermitRequestController.class
+        Class<?> controller = handler == null ? null : handler.getBeanType();
+        return problem(HttpStatus.CONFLICT, controller == PermitRequestController.class
                 ? "Zahtjev ili dozvola su u međuvremenu promijenjeni, ili uslovi za dozvolu više nisu ispunjeni. Osvježite pregled."
+                : controller == PermitController.class ? "Dozvola je u međuvremenu promijenjena. Osvježite pregled."
                 : "Katalog je u međuvremenu promijenjen ili ponuda nije u skladu s nadležnošću udruženja. Osvježite pregled.");
     }
     @ExceptionHandler(IllegalStateException.class)
@@ -36,7 +38,8 @@ class PermitErrors {
         return problem(HttpStatus.BAD_REQUEST, "Idempotency-Key".equalsIgnoreCase(error.getHeaderName())
                 ? "Nedostaje ključ operacije. Osvježite stranicu i ponovite unos." : "Odaberite aktivnu ulogu.");
     }
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
     ResponseEntity<ProblemDetail> unreadable(Exception error) {
         return problem(HttpStatus.BAD_REQUEST, "Podaci nisu ispravno uneseni. Provjerite datume, namjenu, trajanje i obavezna polja.");
     }

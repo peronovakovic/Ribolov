@@ -79,7 +79,17 @@ const requestQuote = body => {
 }
 const requestView = item => ({ id: item.id, version: item.version, person: item.person, product: item.product, status: item.status, startMode: item.startMode,
   firstDay: item.firstDay, lastDay: item.lastDay, endsAt: item.endsAt, amount: item.amount, payment: item.payment, paymentDueAt: item.paymentDueAt,
-  permitNumber: item.permit?.number ?? null, submittedAt: item.submittedAt })
+  permitNumber: item.permit?.number ?? null, permitRevoked: Boolean(item.permit?.revokedAt), submittedAt: item.submittedAt })
+// Issued permits are those of the requests above; their state at a moment follows the period, and a revocation takes precedence.
+const issued = () => permitRequests.filter(item => item.permit)
+const permitStateAt = (permit, moment) => permit.revokedAt && moment >= permit.revokedAt ? 'REVOKED' : moment < permit.startsAt ? 'UPCOMING'
+  : moment < permit.endsAt ? 'VALID' : 'EXPIRED'
+const issuedView = item => ({ id: item.permit.id, number: item.permit.number, state: permitStateAt(item.permit, new Date().toISOString()), holder: item.permit.holder,
+  person: { ...item.person, identityStatus: people.find(person => person.id === item.person.id).identityStatus },
+  product: { id: item.product.id, versionId: item.product.versionId, name: item.product.name, duration: item.product.duration, areas: item.product.areas },
+  startsAt: item.permit.startsAt, endsAt: item.permit.endsAt, amount: item.amount, issuedAt: item.permit.issuedAt, revokedAt: item.permit.revokedAt })
+const issuedDetails = item => ({ permit: issuedView(item), requestId: item.id, issuedBy: item.permit.issuedBy, revokedBy: item.permit.revokedBy,
+  revocationReason: item.permit.revocationReason, terms: item.terms })
 // Of the checks the server repeats before each step, the mock keeps the identity check, which the scenario exercises.
 const requestDetails = item => ({ request: requestView(item), submittedBy: item.submittedBy, approvedBy: item.approvedBy, approvedAt: item.approvedAt,
   closedBy: item.closedBy, closedAt: item.closedAt, closeReason: item.closeReason, exemptionBasis: item.exemptionBasis, terms: item.terms,
@@ -445,7 +455,7 @@ try {
         permitNumbers[year] = (permitNumbers[year] ?? 0) + 1
         item.permit = { id: uuid(300 + permitRequests.indexOf(item)), number: year + '-' + String(permitNumbers[year]).padStart(6, '0'),
           holder: item.person.firstName + ' ' + item.person.lastName, startsAt: item.startMode === 'AT_ISSUE' ? now : sarajevoMidnight(item.firstDay),
-          endsAt: item.endsAt, issuedAt: now, issuedBy: actor }
+          endsAt: item.endsAt, issuedAt: now, issuedBy: actor, revokedAt: null, revokedBy: null, revocationReason: null }
         Object.assign(item, { status: 'ISSUED', version: item.version + 1 })
       }
       if (rest.endsWith('/payments')) {
@@ -487,6 +497,55 @@ try {
       Object.assign(item, { status: rest.endsWith('/rejection') ? 'REJECTED' : 'CANCELLED', version: item.version + 1, closedBy: actor, closedAt: now,
         closeReason: body.reason.trim(), payment: item.payment && 'CLOSED' })
       return respond(requestDetails(item))
+    }
+    if (path === '/api/v1/permits' || path.startsWith('/api/v1/permits/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/permits'.length), now = new Date().toISOString()
+      assert.ok([association, operator].includes(staff), 'Issued permits are kept by association staff only')
+      if (req.method() === 'GET') {
+        if (rest === '') {
+          const search = (url.searchParams.get('search') ?? '').toLowerCase(), state = url.searchParams.get('state')
+          assert.ok(state === null || ['UPCOMING', 'VALID', 'EXPIRED', 'REVOKED'].includes(state))
+          // A search with a digit looks for a number, any other for the name, as the server does.
+          return respond({ items: issued().filter(item => (!state || permitStateAt(item.permit, now) === state) && (/\d/.test(search)
+            ? item.permit.number.startsWith(search.replace(/[^0-9-]/g, '')) : (item.person.firstName + ' ' + item.person.lastName).toLowerCase().includes(search)))
+            .reverse().map(issuedView), page: 0, hasNext: false })
+        }
+        if (rest === '/areas') return respond(permitAreas.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)))
+        if (rest === '/check') {
+          const query = Object.fromEntries(url.searchParams), number = (query.number ?? '').trim()
+          calls.push({ method: 'GET', resource: 'permits/check', context: staff, body: query })
+          if (!/^\d{4}-\d{6}$/.test(number)) return respond({ detail: 'Unesite broj dozvole u obliku GGGG-NNNNNN, na primjer 2026-000123.' }, 400)
+          const item = issued().find(candidate => candidate.permit.number === number)
+          if (!item) return respond({ detail: 'Dozvola s tim brojem nije pronađena među dozvolama udruženja.' }, 404)
+          const area = query.areaId ? permitAreas.find(candidate => candidate.id === query.areaId) : null, moment = query.at ?? now
+          const coverage = !area ? 'NOT_CHOSEN' : item.product.areas.some(candidate => candidate.id === area.id) ? 'COVERED' : 'NOT_COVERED'
+          // Bans in effect at the moment in the chosen area, or anywhere in the coverage without one.
+          const bans = fishingBans.map(banView).filter(ban => (area ? ban.area.id === area.id : item.product.areas.some(candidate => candidate.id === ban.area.id))
+            && ban.startsAt <= moment && (!ban.effectiveUntil || moment < ban.effectiveUntil))
+          const state = permitStateAt(item.permit, moment)
+          const verdict = state === 'REVOKED' ? 'REVOKED' : state === 'UPCOMING' ? 'NOT_YET_VALID' : state === 'EXPIRED' ? 'EXPIRED'
+            : coverage === 'NOT_COVERED' ? 'NOT_COVERED' : coverage === 'NOT_CHOSEN' ? 'VALID_AREA_NOT_CHOSEN' : bans.length ? 'FISHING_BANNED' : 'VALID'
+          const message = { VALID: 'Dozvola važi za izabrano područje i vrijeme.', VALID_AREA_NOT_CHOSEN: 'Dozvola je aktivna; važenje na lokaciji nije potvrđeno.',
+            NOT_COVERED: 'Dozvola ne pokriva izabrano područje „' + area?.name + '”.', FISHING_BANNED: 'Ribolov je zabranjen na ovoj lokaciji. Razlog: ' + bans[0]?.reason,
+            NOT_YET_VALID: 'Dozvola još ne važi.', EXPIRED: 'Dozvola je istekla.', REVOKED: 'Dozvola je opozvana. Razlog: ' + item.permit.revocationReason }[verdict]
+          return respond({ permit: issuedView(item), revokedBy: item.permit.revokedBy, revocationReason: item.permit.revocationReason, at: moment,
+            area: area && { id: area.id, name: area.name }, verdict, message, coverage,
+            bans: bans.map(ban => ({ area: ban.area, from: ban.startsAt, until: ban.effectiveUntil, reason: ban.reason })), checkedAt: now })
+        }
+        const item = issued().find(candidate => '/' + candidate.permit.id === rest)
+        return item ? respond(issuedDetails(item)) : respond({ detail: 'Dozvola nije dostupna.' }, 404)
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON() ?? {}
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'permits' + rest, context: staff, body })
+      assert.equal(staff, association, 'Only the administrator revokes a permit')
+      const item = issued().find(candidate => rest === '/' + candidate.permit.id + '/revocation')
+      assert.ok(body.reason?.trim(), 'A revocation states a reason')
+      if (item.permit.revokedAt) return respond({ detail: 'Dozvola je već opozvana.' }, 409)
+      assert.ok(['UPCOMING', 'VALID'].includes(permitStateAt(item.permit, now)), 'An ended permit is not revoked')
+      Object.assign(item.permit, { revokedAt: now, revokedBy: 'Test administrator', revocationReason: body.reason.trim() })
+      return respond(issuedDetails(item))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -1132,6 +1191,75 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Permit requests fit a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
 
+  // The administrator checks Marko's day permit by its number: in its area, outside it, without an area and on a later day.
+  const markoPermit = permitYear + '-000001'
+  await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).click()
+  await page.locator('td', { hasText: markoPermit }).waitFor()
+  assert.deepEqual(await page.locator('.table-scroll tbody tr td:nth-child(4)').allInnerTexts(), ['Buduća', 'Važeća'], 'Ana\'s permit starts next year')
+  await page.getByRole('button', { name: 'Provjeri dozvolu', exact: true }).click()
+  await page.getByLabel('Broj dozvole').fill(markoPermit)
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption({ label: 'Vrbas – donji tok' })
+  const runCheck = async message => { await page.getByRole('button', { name: 'Provjeri', exact: true }).click(); await checkText(page, message) }
+  await runCheck('Dozvola važi za izabrano područje i vrijeme.')
+  assert.deepEqual(calls.at(-1).body, { number: markoPermit, areaId: uuid(31) })
+  await checkText(page, 'Područje je obuhvaćeno dozvolom')
+  await checkText(page, 'Nosilac Marko Šarić-Ilić')
+  await checkText(page, 'Nema zabrane na izabranom području u to vrijeme.')
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption({ label: 'Pliva' })
+  await runCheck('Dozvola ne pokriva izabrano područje „Pliva”.')
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption('')
+  await runCheck('Dozvola je aktivna; važenje na lokaciji nije potvrđeno.')
+  assert.deepEqual(calls.at(-1).body, { number: markoPermit })
+  const tomorrow = shiftDay(businessToday, 1)
+  await page.getByLabel('Vrijeme ribolova').fill(tomorrow + 'T10:00')
+  await runCheck('Dozvola je istekla.')
+  assert.equal(calls.at(-1).body.at, new Date(Date.parse(sarajevoMidnight(tomorrow)) + 10 * 3600000).toISOString(), 'The moment is sent as an instant')
+  // A ban in effect in the chosen area makes fishing there forbidden, even with a valid permit.
+  fishingBans.push({ id: uuid(259), version: 0, area: { id: uuid(31), name: 'Vrbas – donji tok' }, startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: null,
+    reason: 'Mrijest', createdBy: 'Test administrator', createdAt: date, liftedAt: null, liftedBy: null, liftReason: null })
+  await page.getByLabel('Vrijeme ribolova').fill('')
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption({ label: 'Vrbas – donji tok' })
+  await runCheck('Ribolov je zabranjen na ovoj lokaciji. Razlog: Mrijest')
+  await page.locator('.check-result span', { hasText: 'do daljnjeg · Mrijest' }).waitFor()
+  await page.screenshot({ path: '../.cache/issued-permit-check.png', fullPage: true })
+  // The administrator revokes the permit with a reason, after a confirmation that names it and its consequence.
+  await page.getByRole('button', { name: 'Otvori dozvolu', exact: true }).click()
+  await checkText(page, 'Dozvola broj ' + markoPermit + ' · Važeća')
+  await page.getByRole('button', { name: 'Opozovi dozvolu', exact: true }).click()
+  await checkText(page, 'Opoziv dozvole broj ' + markoPermit + ' · Marko Šarić-Ilić')
+  await page.getByText('Opoziv se ne može poništiti.', { exact: false }).waitFor()
+  await page.getByLabel('Razlog opoziva').fill('Pogrešno ime na dozvoli')
+  await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
+  await checkText(page, 'Dozvola ' + markoPermit + ' je opozvana i više ne važi.')
+  assert.deepEqual(calls.at(-1), { method: 'POST', resource: 'permits/' + uuid(300) + '/revocation', context: association, body: { reason: 'Pogrešno ime na dozvoli' } })
+  await checkText(page, 'Dozvola broj ' + markoPermit + ' · Opozvana')
+  await checkText(page, 'Razlog: Pogrešno ime na dozvoli')
+  assert.equal(await page.getByRole('button', { name: 'Opozovi dozvolu', exact: true }).count(), 0, 'A revocation is never repeated or undone')
+  await page.getByRole('button', { name: 'Provjeri', exact: true }).click()
+  assert.equal(await page.getByLabel('Broj dozvole').inputValue(), markoPermit, 'The check starts from the open permit')
+  await runCheck('Dozvola je opozvana. Razlog: Pogrešno ime na dozvoli')
+  await page.locator('.check-verdict strong', { hasText: 'Opozvana' }).waitFor()
+  await page.getByLabel('Stanje dozvole').selectOption('REVOKED')
+  await page.waitForFunction(() => document.querySelectorAll('.table-scroll tbody tr').length === 1)
+  assert.match(await page.locator('.table-scroll tbody tr').innerText(), new RegExp(markoPermit + '[\\s\\S]*Opozvana'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/issued-permits-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Issued permits fit a mobile viewport')
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  // An operator checks permits but does not revoke them; the request shows that its permit was revoked.
+  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).click()
+  await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'Dozvola broj ' + permitYear + '-000002 · Buduća')
+  await checkText(page, 'Dozvolu opoziva administrator udruženja.')
+  assert.equal(await page.getByRole('button', { name: 'Opozovi dozvolu', exact: true }).count(), 0, 'An operator does not revoke permits')
+  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
+  await page.locator('td', { hasText: 'Broj ' + markoPermit + ' · opozvana' }).waitFor()
+  await page.getByRole('row').filter({ hasText: '· opozvana' }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByText('Razlog: Pogrešno ime na dozvoli', { exact: false }).waitFor()
+  assert.equal(calls.filter(call => call.resource.startsWith('permits/') && call.method === 'POST' && call.context !== association).length, 0)
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
@@ -1204,7 +1332,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

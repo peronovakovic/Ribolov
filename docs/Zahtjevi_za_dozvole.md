@@ -1,6 +1,6 @@
 # Zahtjevi za dozvole i izdavanje
 
-Implementirano 11.12.2026. Ovo je drugi dio cjeline „Dozvole” (korak 3 plana). Službenik udruženja unosi zahtjev za osobu iz evidencije, odobrava ga uz provjeru uslova i evidentira uplatu. Zatim izdaje dozvolu s jedinstvenim brojem (DOZ-04 do DOZ-09). Obaveza i uplata dozvole koriste isti registar kao članarina (UPL-01 do UPL-04). Opoziv, zamjena i provjera dozvole tek slijede. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 11.12.2026. Ovo je drugi dio cjeline „Dozvole” (korak 3 plana). Službenik udruženja unosi zahtjev za osobu iz evidencije, odobrava ga uz provjeru uslova i evidentira uplatu. Zatim izdaje dozvolu s jedinstvenim brojem (DOZ-04 do DOZ-09). Obaveza i uplata dozvole koriste isti registar kao članarina (UPL-01 do UPL-04). Opoziv i provjera izdate dozvole opisani su u [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md); zamjena dozvole tek slijedi. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Zahtjev
 
@@ -67,7 +67,7 @@ Server provjerava uslove pri unosu, odobravanju i izdavanju (DOZ-06, DOZ-07):
 3. Dozvola od danas počinje u trenutku izdavanja. Kasnija dozvola počinje u ponoć prvog dana. Ako je taj dan prošao, dozvola se ne izdaje s izmijenjenim periodom; potreban je novi zahtjev.
 4. Broj je oblika `GGGG-NNNNNN`: godina izdavanja po vremenu Europe/Sarajevo i redni broj u toj godini. Brojevi se dodjeljuju bez praznina, a brojač godine se pri izdavanju zaključava. Zato istovremena izdavanja dobijaju različite brojeve.
 5. Izdavanje je idempotentno (DOZ-08). Ponovljen poziv za izdat zahtjev vraća istu dozvolu, a dva istovremena izdavanja istog zahtjeva daju jednu dozvolu.
-6. Dozvola čuva broj, izdavaoca, osobu, ime i prezime nosioca u trenutku izdavanja, proizvod i njegovu verziju, početak, kraj, iznos, autora i vrijeme izdavanja. Izdata dozvola se ne mijenja.
+6. Dozvola čuva broj, izdavaoca, osobu, ime i prezime nosioca u trenutku izdavanja, proizvod i njegovu verziju, početak, kraj, iznos, autora i vrijeme izdavanja. Sadržaj izdate dozvole se ne mijenja; od V014 jedina izmjena je [opoziv](Opoziv_i_provjera_dozvola.md#opoziv), poslije kojeg zahtjev ostaje „Dozvola izdata”.
 
 Ko šta smije:
 
@@ -190,9 +190,9 @@ Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udružen
 - Automatski istek neplaćenog zahtjeva (DOZ-05, KP-41).
 - Razrješenje plaćenog zahtjeva bez dozvole: zatvaranje, puni povrat, preraspodjela i lista takvih zahtjeva (DOZ-05, DOZ-07, UPL-03, UPL-05, UPL-07, KP-44).
 - Manja ili veća neraspoređena uplata (UPL-03, KP-13).
-- Storno uplate za dozvolu, opoziv i zamjena dozvole, i prikaz dozvole kao buduće, važeće ili istekle (UPL-06, UPL-08, DOZ-10 do DOZ-12, KP-16 do KP-18).
+- Storno uplate za dozvolu, povrat i zamjena dozvole (UPL-06 do UPL-08, DOZ-12, KP-17, KP-18). Opoziv i prikaz dozvole kao buduće, važeće, istekle ili opozvane uvedeni su naknadno; vidi [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md).
 - Sadržaj dokumenta dozvole: QR, PDF, kopije, fotografija, verzija uslova i slanje e-poštom (DOZ-13, KP-34).
-- Provjera dozvole na terenu i terenski paket.
+- Provjera dozvole na terenu i terenski paket. Provjeru koju rade službenici udruženja opisuje [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md#provjera-dozvole).
 - Dopunski reviri uz postojeću dozvolu (DOZ-09) i lista dozvola pri suspenziji članstva (CLA-05).
 - Događaji zahtjeva i dozvola u administrativnom auditu.
 

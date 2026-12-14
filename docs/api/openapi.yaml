@@ -3929,6 +3929,254 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Izdaje dozvolu za odobren, plaćen ili besplatan zahtjev nakon ponovne provjere uslova. Broj je oblika GGGG-NNNNNN po godini izdavanja (Europe/Sarajevo) i dodjeljuje se bez praznina. Ponovljen poziv za izdat zahtjev vraća istu dozvolu. Dozvola za današnji dan važi od trenutka izdavanja, a kasnija od ponoći prvog dana.
+  /api/v1/permits:
+    get:
+      operationId: listIssuedPermits
+      summary: Izdate dozvole izabranog udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/Page'
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+        description: Pretraga s cifrom traži početak broja dozvole; ostala pretraga traži ime i prezime osobe, bez obzira na veličinu slova i dijakritike.
+      - name: state
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/PermitState'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedPermitPage'
+        '400':
+          description: Neispravna stranica ili stanje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, za dozvole koje je izdalo njihovo udruženje. Svježa prijava unutar 5 minuta se ne traži. Od posljednje izdate dozvole, 50 po stranici. Stanje se računa za trenutak upita.
+  /api/v1/permits/areas:
+    get:
+      operationId: listPermitCheckAreas
+      summary: Područja za provjeru dozvole
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AreaSummary'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Područja kojima udruženje upravlja ili je upravljalo, po nazivu, jer se provjerava i prošli trenutak.
+  /api/v1/permits/check:
+    get:
+      operationId: checkPermit
+      summary: Provjera dozvole za područje i trenutak
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: number
+        in: query
+        required: true
+        schema:
+          type: string
+          maxLength: 20
+        description: Broj dozvole oblika GGGG-NNNNNN; razmaci oko broja se zanemaruju.
+      - name: areaId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Područje iz GET /api/v1/permits/areas. Bez njega se važenje na lokaciji ne potvrđuje.
+      - name: at
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+        description: Trenutak ribolova kao UTC trenutak; bez njega sada.
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitCheck'
+        '400':
+          description: Broj nedostaje ili nije oblika GGGG-NNNNNN, ili je trenutak neispravan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Dozvola s tim brojem nije izdata u izabranom udruženju, ili područje nije dostupno
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, za dozvole koje je izdalo njihovo udruženje (PRO-01, API-02). Svježa prijava unutar 5 minuta se ne traži. Ništa ne upisuje. Dozvola drugog udruženja prijavljuje se isto kao nepostojeća. Odgovor odvaja dokument, nosioca, obuhvat, zabrane i vrijeme podataka; presuda je za izabrano područje i trenutak.
+  /api/v1/permits/{id}:
+    get:
+      operationId: getIssuedPermit
+      summary: Detalji izdate dozvole
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedPermitDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Dozvola ne postoji ili je nije izdalo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži.
+  /api/v1/permits/{id}/revocation:
+    post:
+      operationId: revokePermit
+      summary: Opoziv izdate dozvole
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokePermit'
+      responses:
+        '200':
+          description: Dozvola je opozvana; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedPermitDetails'
+        '400':
+          description: Razlog nedostaje ili je duži od 1000 znakova
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Uloga nije administrator udruženja, ili nedostaje CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Dozvola ne postoji ili je nije izdalo izabrano udruženje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Dozvola je već opozvana ili je istekla, ili ju je istovremena izmjena promijenila
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo administratoru udruženja koje je izdalo dozvolu (DOZ-10, DOZ-11). Svježa prijava unutar 5 minuta se ne traži. Opoziv važi od trenutka kada ga server evidentira, za svu preostalu važnost dozvole, i ne može se poništiti. Zahtjev ostaje ISSUED, a uplata ostaje; povrat i zamjena nisu dio ove radnje.
   /api/v1/account-invitations/preview:
     post:
       operationId: previewAccountInvitation
@@ -6699,6 +6947,7 @@ components:
       - payment
       - paymentDueAt
       - permitNumber
+      - permitRevoked
       - submittedAt
       properties:
         id:
@@ -6746,6 +6995,9 @@ components:
           - string
           - 'null'
           pattern: '^\d{4}-\d{6}$'
+        permitRevoked:
+          type: boolean
+          description: Dozvola izdata na zahtjevu je opozvana; zahtjev ostaje ISSUED.
         submittedAt:
           type: string
           format: date-time
@@ -6853,6 +7105,9 @@ components:
       - endsAt
       - issuedAt
       - issuedBy
+      - revokedAt
+      - revokedBy
+      - revocationReason
       properties:
         id:
           type: string
@@ -6876,6 +7131,20 @@ components:
           format: date-time
         issuedBy:
           type: string
+        revokedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Trenutak opoziva; null dok dozvola nije opozvana.
+        revokedBy:
+          type:
+          - string
+          - 'null'
+        revocationReason:
+          type:
+          - string
+          - 'null'
     PermitRequestDetails:
       type: object
       required:
@@ -7025,6 +7294,256 @@ components:
           type: integer
           format: int64
           description: Verzija zahtjeva iz posljednjeg pregleda.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    PermitState:
+      type: string
+      enum:
+      - UPCOMING
+      - VALID
+      - EXPIRED
+      - REVOKED
+      description: Stanje dozvole za trenutak (DOZ-10). REVOKED ima prednost; ostala stanja slijede iz perioda [startsAt, endsAt).
+    PermitVerdict:
+      type: string
+      enum:
+      - REVOKED
+      - NOT_YET_VALID
+      - EXPIRED
+      - NOT_COVERED
+      - FISHING_BANNED
+      - VALID
+      - VALID_AREA_NOT_CHOSEN
+      description: Presuda za izabrano područje i trenutak, ovim redom prednosti. VALID_AREA_NOT_CHOSEN znači da dozvola važi u tom trenutku, a područje nije izabrano.
+    PermitCoverage:
+      type: string
+      enum:
+      - COVERED
+      - NOT_COVERED
+      - NOT_CHOSEN
+    IssuedPermitPerson:
+      type: object
+      required:
+      - id
+      - firstName
+      - lastName
+      - birthDate
+      - identityStatus
+      description: Osoba kako je sada vođena u evidenciji; ime na dozvoli je `holder`.
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        birthDate:
+          type: string
+          format: date
+        identityStatus:
+          type: string
+          enum:
+          - UNVERIFIED
+          - VERIFIED
+    IssuedPermitProduct:
+      type: object
+      required:
+      - id
+      - versionId
+      - name
+      - duration
+      - areas
+      properties:
+        id:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+          description: Verzija proizvoda pod kojom je dozvola izdata.
+        name:
+          type: string
+        duration:
+          $ref: '#/components/schemas/PermitDuration'
+        areas:
+          type: array
+          description: Obuhvat dozvole, po nazivu.
+          items:
+            $ref: '#/components/schemas/AreaSummary'
+    IssuedPermitView:
+      type: object
+      required:
+      - id
+      - number
+      - state
+      - holder
+      - person
+      - product
+      - startsAt
+      - endsAt
+      - amount
+      - issuedAt
+      - revokedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^\d{4}-\d{6}$'
+        state:
+          $ref: '#/components/schemas/PermitState'
+        holder:
+          type: string
+          description: Ime i prezime nosioca u trenutku izdavanja.
+        person:
+          $ref: '#/components/schemas/IssuedPermitPerson'
+        product:
+          $ref: '#/components/schemas/IssuedPermitProduct'
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+          description: Kraj važenja, isključen.
+        amount:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+        issuedAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    IssuedPermitPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/IssuedPermitView'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    IssuedPermitDetails:
+      type: object
+      required:
+      - permit
+      - requestId
+      - issuedBy
+      - revokedBy
+      - revocationReason
+      - terms
+      properties:
+        permit:
+          $ref: '#/components/schemas/IssuedPermitView'
+        requestId:
+          type: string
+          format: uuid
+          description: Zahtjev na kojem je dozvola izdata.
+        issuedBy:
+          type: string
+        revokedBy:
+          type:
+          - string
+          - 'null'
+        revocationReason:
+          type:
+          - string
+          - 'null'
+        terms:
+          type:
+          - string
+          - 'null'
+          description: Uslovi korištenja iz verzije proizvoda.
+    PermitCheckBan:
+      type: object
+      required:
+      - area
+      - from
+      - until
+      - reason
+      properties:
+        area:
+          $ref: '#/components/schemas/AreaSummary'
+        from:
+          type: string
+          format: date-time
+        until:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Kraj djelovanja zabrane; null dok traje do daljnjeg.
+        reason:
+          type: string
+    PermitCheck:
+      type: object
+      required:
+      - permit
+      - revokedBy
+      - revocationReason
+      - at
+      - area
+      - verdict
+      - message
+      - coverage
+      - bans
+      - checkedAt
+      properties:
+        permit:
+          $ref: '#/components/schemas/IssuedPermitView'
+        revokedBy:
+          type:
+          - string
+          - 'null'
+        revocationReason:
+          type:
+          - string
+          - 'null'
+        at:
+          type: string
+          format: date-time
+          description: Trenutak za koji je provjera rađena.
+        area:
+          oneOf:
+          - $ref: '#/components/schemas/AreaSummary'
+          - type: 'null'
+          description: Izabrano područje; null kada nije izabrano.
+        verdict:
+          $ref: '#/components/schemas/PermitVerdict'
+        message:
+          type: string
+          description: Objašnjenje presude za prikaz, s vremenom po Europe/Sarajevo. Za trenutak prije kasnijeg opoziva navodi i opoziv.
+        coverage:
+          $ref: '#/components/schemas/PermitCoverage'
+        bans:
+          type: array
+          description: Zabrane udruženja koje djeluju u trenutku provjere na izabranom području, a bez izbora na područjima dozvole.
+          items:
+            $ref: '#/components/schemas/PermitCheckBan'
+        checkedAt:
+          type: string
+          format: date-time
+          description: Vrijeme podataka servera.
+    RevokePermit:
+      type: object
+      required:
+      - reason
+      properties:
         reason:
           type: string
           minLength: 1

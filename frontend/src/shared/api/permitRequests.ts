@@ -13,16 +13,18 @@ export interface RequestProduct { id: string; versionId: string; name: string; p
   areas: { id: string; name: string }[] }
 /**
  * `firstDay` and `lastDay` are business dates, the last day included; `endsAt` is the instant after it. `payment` is the
- * state of the obligation, null before approval. `amount` is a decimal string in BAM.
+ * state of the obligation, null before approval. `amount` is a decimal string in BAM. `permitRevoked` says that the permit
+ * issued on the request was revoked; the request stays ISSUED.
  */
 export interface PermitRequestView { id: string; version: number; person: RequestPerson; product: RequestProduct; status: RequestStatus
   startMode: StartMode; firstDay: string; lastDay: string; endsAt: string; amount: string; payment: ObligationState | null
-  paymentDueAt: string | null; permitNumber: string | null; submittedAt: string }
+  paymentDueAt: string | null; permitNumber: string | null; permitRevoked: boolean; submittedAt: string }
 export interface PermitPayment { id: string; method: PaymentMethod; amount: string; collectedOn: string; reference: string; note: string | null
   recordedBy: string; recordedAt: string; reversedAt: string | null; reversedBy: string | null; reversalReason: string | null }
 export interface Settlement { state: ObligationState; dueDate: string; decisionReason: string | null; payments: PermitPayment[] }
-/** The issued permit; the holder is the name at the time of issue. */
-export interface IssuedPermit { id: string; number: string; holder: string; startsAt: string; endsAt: string; issuedAt: string; issuedBy: string }
+/** The issued permit; the holder is the name at the time of issue. The revocation fields are null while it is not revoked. */
+export interface IssuedPermit { id: string; number: string; holder: string; startsAt: string; endsAt: string; issuedAt: string; issuedBy: string
+  revokedAt: string | null; revokedBy: string | null; revocationReason: string | null }
 /** `blockers` say why a submitted request cannot be approved, or an approved one issued, right now. */
 export interface PermitRequestDetails { request: PermitRequestView; submittedBy: string; approvedBy: string | null; approvedAt: string | null
   closedBy: string | null; closedAt: string | null; closeReason: string | null; exemptionBasis: string | null; terms: string | null

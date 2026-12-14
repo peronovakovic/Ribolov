@@ -14,3 +14,5 @@
 .workspace tr.ban-active td:first-child{box-shadow:inset 3px 0 0 #b5462f}
 .area-choice .checkbox span{display:flex;flex-direction:column}
 .version-list li.draft{border-left:3px solid #c9a227;padding-left:12px}
+.check-result{margin-top:22px;padding:16px 18px;border-radius:6px;border:1px solid #adbfad;background:#eef5e8}.check-result.negative{border-color:#d5a692;background:#fff0e8}.check-result.neutral{border-color:#d9c27a;background:#fbf6e3}.check-verdict{display:flex;flex-direction:column;gap:4px;margin:0;line-height:1.5}.check-verdict strong{font-size:20px}.check-result.negative .check-verdict strong{color:#903b24}.check-result .history-list{margin:10px 0}
+.workspace tr.permit-revoked td:first-child{box-shadow:inset 3px 0 0 #b5462f}.history-list li.revocation{border-left:3px solid #b5462f;padding-left:12px}
