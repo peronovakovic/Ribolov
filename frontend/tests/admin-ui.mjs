@@ -79,14 +79,36 @@ const requestQuote = body => {
 }
 const requestView = item => ({ id: item.id, version: item.version, person: item.person, product: item.product, status: item.status, startMode: item.startMode,
   firstDay: item.firstDay, lastDay: item.lastDay, endsAt: item.endsAt, amount: item.amount, payment: item.payment, paymentDueAt: item.paymentDueAt,
-  permitNumber: item.permit?.number ?? null, submittedAt: item.submittedAt })
-// Of the checks the server repeats before each step, the mock keeps the identity check, which the scenario exercises.
+  permitNumber: item.permit?.number ?? null, permitRevoked: Boolean(item.permit?.revokedAt), refund: item.refunds.at(-1)?.status ?? null,
+  submittedAt: item.submittedAt })
+// Issued permits are those of the requests above, each request with its latest permit and the ones it replaced; their state at
+// a moment follows the period, and a revocation takes precedence.
+const issued = () => permitRequests.flatMap(item => item.permit ? [item.permit, ...item.earlier].map(permit => ({ ...item, permit })) : [])
+const permitStateAt = (permit, moment) => permit.revokedAt && moment >= permit.revokedAt ? 'REVOKED' : moment < permit.startsAt ? 'UPCOMING'
+  : moment < permit.endsAt ? 'VALID' : 'EXPIRED'
+// The person as kept now, as the server shows it next to the name on the permit.
+const keptPerson = id => (({ firstName, lastName, birthDate, identityStatus }) => ({ id, firstName, lastName, birthDate, identityStatus }))(people.find(person => person.id === id))
+const issuedView = item => ({ id: item.permit.id, number: item.permit.number, state: permitStateAt(item.permit, new Date().toISOString()), holder: item.permit.holder,
+  person: keptPerson(item.person.id),
+  product: { id: item.product.id, versionId: item.product.versionId, name: item.product.name, duration: item.product.duration, areas: item.product.areas },
+  startsAt: item.permit.startsAt, endsAt: item.permit.endsAt, amount: item.amount, issuedAt: item.permit.issuedAt, revokedAt: item.permit.revokedAt })
+const permitLink = permit => permit ? { id: permit.id, number: permit.number } : null
+const issuedDetails = item => ({ permit: issuedView(item), requestId: item.id, issuedBy: item.permit.issuedBy, revokedBy: item.permit.revokedBy,
+  revocationReason: item.permit.revocationReason, terms: item.terms,
+  replaces: permitLink(issued().map(entry => entry.permit).find(permit => permit.id === item.permit.replacesId)),
+  replacedBy: permitLink(issued().map(entry => entry.permit).find(permit => permit.replacesId === item.permit.id)) })
+const requestPermit = ({ replacesId, ...permit }) => permit
+// A refund holds the payment while it is requested, approved or executed.
+const openRefund = item => item.refunds.find(refund => refund.status !== 'REJECTED')
+// Of the checks the server repeats before each step, the mock keeps the identity check and the refund, which the scenario exercises.
 const requestDetails = item => ({ request: requestView(item), submittedBy: item.submittedBy, approvedBy: item.approvedBy, approvedAt: item.approvedAt,
   closedBy: item.closedBy, closedAt: item.closedAt, closeReason: item.closeReason, exemptionBasis: item.exemptionBasis, terms: item.terms,
   settlement: item.payment ? { state: item.payment, dueDate: item.paymentDueAt.slice(0, 10), decisionReason: item.payment === 'EXEMPTED' ? item.exemptionBasis : item.closeReason,
-    payments: item.payments.map(({ key, ...payment }) => payment) } : null, permit: item.permit,
-  blockers: ['SUBMITTED', 'APPROVED'].includes(item.status) && people.find(person => person.id === item.person.id).identityStatus !== 'VERIFIED'
-    ? ['Identitet osobe nije provjeren. Provjerite ga u evidenciji osoba.'] : [] })
+    payments: item.payments.map(({ key, ...payment }) => payment), refunds: item.refunds } : null,
+  permit: item.permit && requestPermit(item.permit), earlierPermits: item.earlier.map(requestPermit),
+  blockers: [...['SUBMITTED', 'APPROVED'].includes(item.status) && people.find(person => person.id === item.person.id).identityStatus !== 'VERIFIED'
+    ? ['Identitet osobe nije provjeren. Provjerite ga u evidenciji osoba.'] : [],
+    ...item.status === 'APPROVED' && openRefund(item) ? ['Za uplatu je zatražen ili izvršen povrat, pa se dozvola ne izdaje.'] : []] })
 // Published versions with their state and the day the next one takes over, then the draft for the administrator, as the server does.
 const permitView = (item, staff) => {
   const published = item.versions.filter(version => version.publishedAt).sort((a, b) => a.validFrom.localeCompare(b.validFrom))
@@ -434,7 +456,8 @@ try {
         if (open) return respond({ detail: 'Za osobu već postoji otvoren zahtjev za ovu dozvolu u tom periodu.' }, 409)
         if (rest === '/preview') return respond(quote)
         const item = { id: uuid(280 + permitRequests.length), version: 0, ...quote, status: 'SUBMITTED', payment: null, paymentDueAt: null, submittedAt: now,
-          submittedBy: actor, approvedBy: null, approvedAt: null, closedBy: null, closedAt: null, closeReason: null, payments: [], permit: null }
+          submittedBy: actor, approvedBy: null, approvedAt: null, closedBy: null, closedAt: null, closeReason: null, payments: [], permit: null,
+          earlier: [], refunds: [] }
         permitRequests.push(item)
         return respond(requestDetails(item), 201)
       }
@@ -445,8 +468,43 @@ try {
         permitNumbers[year] = (permitNumbers[year] ?? 0) + 1
         item.permit = { id: uuid(300 + permitRequests.indexOf(item)), number: year + '-' + String(permitNumbers[year]).padStart(6, '0'),
           holder: item.person.firstName + ' ' + item.person.lastName, startsAt: item.startMode === 'AT_ISSUE' ? now : sarajevoMidnight(item.firstDay),
-          endsAt: item.endsAt, issuedAt: now, issuedBy: actor }
+          endsAt: item.endsAt, issuedAt: now, issuedBy: actor, revokedAt: null, revokedBy: null, revocationReason: null }
         Object.assign(item, { status: 'ISSUED', version: item.version + 1 })
+      }
+      // UPL-07: every refund step is the administrator's; the request carries its version, a decision that of the refund.
+      if (rest.includes('/refunds')) {
+        assert.equal(staff, association, 'Only the administrator keeps refunds')
+        if (rest.endsWith('/refunds')) {
+          assert.equal(body.version, item.version, 'A refund request carries the version of the request that was shown')
+          assert.ok(body.reason?.trim(), 'A refund states a reason')
+          assert.ok(['APPROVED', 'ISSUED'].includes(item.status) && item.payment === 'SETTLED' && !openRefund(item), 'A paid request is refunded once')
+          item.refunds.push({ id: uuid(350 + item.refunds.length), version: 0, paymentId: item.payments.at(-1).id, amount: item.amount, status: 'REQUESTED',
+            reason: body.reason.trim(), requestedBy: actor, requestedAt: now, decidedBy: null, decidedAt: null, rejectionReason: null, method: null,
+            paidOn: null, reference: null, executedBy: null, executedAt: null })
+          return respond(requestDetails(item))
+        }
+        const refund = item.refunds.find(candidate => rest.startsWith('/' + item.id + '/refunds/' + candidate.id + '/'))
+        assert.equal(body.version, refund.version, 'A refund step carries the version of the refund that was shown')
+        if (rest.endsWith('/approval') || rest.endsWith('/rejection')) {
+          assert.equal(refund.status, 'REQUESTED', 'Only a requested refund is decided')
+          const approved = rest.endsWith('/approval')
+          if (!approved) assert.ok(body.reason?.trim(), 'A rejection states a reason')
+          // ODL-14: approval revokes the permit in force with the reason of the refund.
+          if (approved && item.permit && !item.permit.revokedAt)
+            Object.assign(item.permit, { revokedAt: now, revokedBy: actor, revocationReason: refund.reason })
+          Object.assign(refund, { status: approved ? 'APPROVED' : 'REJECTED', version: refund.version + 1, decidedBy: actor, decidedAt: now,
+            rejectionReason: approved ? null : body.reason.trim() })
+          return respond(requestDetails(item))
+        }
+        assert.ok(rest.endsWith('/execution'))
+        assert.equal(refund.status, 'APPROVED', 'Only an approved refund is paid out')
+        assert.ok(['CASH', 'BANK_TRANSFER'].includes(body.method) && body.paidOn <= businessToday && body.reference?.trim(), 'A payout names how, when and its reference')
+        Object.assign(refund, { status: 'EXECUTED', version: refund.version + 1, method: body.method, paidOn: body.paidOn, reference: body.reference.trim(),
+          executedBy: actor, executedAt: now })
+        // The obligation closes; a request without a permit is closed without issue.
+        Object.assign(item, { payment: 'CLOSED' }, item.status === 'APPROVED'
+          ? { status: 'CLOSED_WITHOUT_ISSUE', version: item.version + 1, closedBy: actor, closedAt: now, closeReason: refund.reason } : {})
+        return respond(requestDetails(item))
       }
       if (rest.endsWith('/payments')) {
         assert.match(key ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'A payment carries its operation key')
@@ -465,7 +523,7 @@ try {
       if (rest.endsWith('/permit')) {
         // Issuing again returns the permit already issued.
         if (item.status !== 'ISSUED') {
-          assert.ok(item.status === 'APPROVED' && ['SETTLED', 'EXEMPTED'].includes(item.payment), 'A permit is issued once it is paid')
+          assert.ok(item.status === 'APPROVED' && ['SETTLED', 'EXEMPTED'].includes(item.payment) && !openRefund(item), 'A permit is issued once it is paid')
           issue()
         }
         return respond(requestDetails(item))
@@ -487,6 +545,74 @@ try {
       Object.assign(item, { status: rest.endsWith('/rejection') ? 'REJECTED' : 'CANCELLED', version: item.version + 1, closedBy: actor, closedAt: now,
         closeReason: body.reason.trim(), payment: item.payment && 'CLOSED' })
       return respond(requestDetails(item))
+    }
+    if (path === '/api/v1/permits' || path.startsWith('/api/v1/permits/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/permits'.length), now = new Date().toISOString()
+      assert.ok([association, operator].includes(staff), 'Issued permits are kept by association staff only')
+      if (req.method() === 'GET') {
+        if (rest === '') {
+          const search = (url.searchParams.get('search') ?? '').toLowerCase(), state = url.searchParams.get('state')
+          assert.ok(state === null || ['UPCOMING', 'VALID', 'EXPIRED', 'REVOKED'].includes(state))
+          // A search with a digit looks for a number, any other for the name, as the server does.
+          return respond({ items: issued().filter(item => (!state || permitStateAt(item.permit, now) === state) && (/\d/.test(search)
+            ? item.permit.number.startsWith(search.replace(/[^0-9-]/g, '')) : (item.person.firstName + ' ' + item.person.lastName).toLowerCase().includes(search)))
+            .reverse().map(issuedView), page: 0, hasNext: false })
+        }
+        if (rest === '/areas') return respond(permitAreas.map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)))
+        if (rest === '/check') {
+          const query = Object.fromEntries(url.searchParams), number = (query.number ?? '').trim()
+          calls.push({ method: 'GET', resource: 'permits/check', context: staff, body: query })
+          if (!/^\d{4}-\d{6}$/.test(number)) return respond({ detail: 'Unesite broj dozvole u obliku GGGG-NNNNNN, na primjer 2026-000123.' }, 400)
+          const item = issued().find(candidate => candidate.permit.number === number)
+          if (!item) return respond({ detail: 'Dozvola s tim brojem nije pronađena među dozvolama udruženja.' }, 404)
+          const area = query.areaId ? permitAreas.find(candidate => candidate.id === query.areaId) : null, moment = query.at ?? now
+          const coverage = !area ? 'NOT_CHOSEN' : item.product.areas.some(candidate => candidate.id === area.id) ? 'COVERED' : 'NOT_COVERED'
+          // Bans in effect at the moment in the chosen area, or anywhere in the coverage without one.
+          const bans = fishingBans.map(banView).filter(ban => (area ? ban.area.id === area.id : item.product.areas.some(candidate => candidate.id === ban.area.id))
+            && ban.startsAt <= moment && (!ban.effectiveUntil || moment < ban.effectiveUntil))
+          const state = permitStateAt(item.permit, moment)
+          const verdict = state === 'REVOKED' ? 'REVOKED' : state === 'UPCOMING' ? 'NOT_YET_VALID' : state === 'EXPIRED' ? 'EXPIRED'
+            : coverage === 'NOT_COVERED' ? 'NOT_COVERED' : coverage === 'NOT_CHOSEN' ? 'VALID_AREA_NOT_CHOSEN' : bans.length ? 'FISHING_BANNED' : 'VALID'
+          const message = { VALID: 'Dozvola važi za izabrano područje i vrijeme.', VALID_AREA_NOT_CHOSEN: 'Dozvola je aktivna; važenje na lokaciji nije potvrđeno.',
+            NOT_COVERED: 'Dozvola ne pokriva izabrano područje „' + area?.name + '”.', FISHING_BANNED: 'Ribolov je zabranjen na ovoj lokaciji. Razlog: ' + bans[0]?.reason,
+            NOT_YET_VALID: 'Dozvola još ne važi.', EXPIRED: 'Dozvola je istekla.', REVOKED: 'Dozvola je opozvana. Razlog: ' + item.permit.revocationReason }[verdict]
+            // A replaced permit names the one that replaced it, as the server does.
+            + (issuedDetails(item).replacedBy ? '. Zamijenjena je dozvolom ' + issuedDetails(item).replacedBy.number + '.' : '')
+          return respond({ permit: issuedView(item), revokedBy: item.permit.revokedBy, revocationReason: item.permit.revocationReason, at: moment,
+            area: area && { id: area.id, name: area.name }, verdict, message, coverage,
+            bans: bans.map(ban => ({ area: ban.area, from: ban.startsAt, until: ban.effectiveUntil, reason: ban.reason })), checkedAt: now })
+        }
+        const item = issued().find(candidate => '/' + candidate.permit.id === rest)
+        return item ? respond(issuedDetails(item)) : respond({ detail: 'Dozvola nije dostupna.' }, 404)
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON() ?? {}
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'permits' + rest, context: staff, body })
+      assert.equal(staff, association, 'Only the administrator revokes or replaces a permit')
+      // DOZ-12: the replacement revokes the permit and issues a new one on the same request under the name kept now.
+      const replaced = issued().find(candidate => rest === '/' + candidate.permit.id + '/replacement')
+      if (replaced) {
+        assert.ok(body.reason?.trim(), 'A replacement states a reason')
+        const person = keptPerson(replaced.person.id), holder = person.firstName + ' ' + person.lastName, old = replaced.permit
+        if (old.revokedAt) return respond({ detail: 'Dozvola je već opozvana.' }, 409)
+        assert.ok(['UPCOMING', 'VALID'].includes(permitStateAt(old, now)) && person.identityStatus === 'VERIFIED' && holder !== old.holder,
+          'Only a permit in force is replaced, under a corrected and checked name')
+        const request = permitRequests.find(candidate => candidate.id === replaced.id), year = businessToday.slice(0, 4)
+        permitNumbers[year] += 1
+        Object.assign(old, { revokedAt: now, revokedBy: 'Test administrator', revocationReason: body.reason.trim() })
+        request.earlier.unshift(old)
+        request.permit = { id: uuid(340 + request.earlier.length), number: year + '-' + String(permitNumbers[year]).padStart(6, '0'), holder,
+          startsAt: old.startsAt > now ? old.startsAt : now, endsAt: old.endsAt, issuedAt: now, issuedBy: 'Test administrator', revokedAt: null, revokedBy: null,
+          revocationReason: null, replacesId: old.id }
+        return respond(issuedDetails({ ...request, permit: request.permit }))
+      }
+      const item = issued().find(candidate => rest === '/' + candidate.permit.id + '/revocation')
+      assert.ok(body.reason?.trim(), 'A revocation states a reason')
+      if (item.permit.revokedAt) return respond({ detail: 'Dozvola je već opozvana.' }, 409)
+      assert.ok(['UPCOMING', 'VALID'].includes(permitStateAt(item.permit, now)), 'An ended permit is not revoked')
+      Object.assign(item.permit, { revokedAt: now, revokedBy: 'Test administrator', revocationReason: body.reason.trim() })
+      return respond(issuedDetails(item))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -1132,6 +1258,187 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Permit requests fit a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
 
+  // The administrator checks Marko's day permit by its number: in its area, outside it, without an area and on a later day.
+  const markoPermit = permitYear + '-000001'
+  await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).click()
+  await page.locator('td', { hasText: markoPermit }).waitFor()
+  assert.deepEqual(await page.locator('.table-scroll tbody tr td:nth-child(4)').allInnerTexts(), ['Buduća', 'Važeća'], 'Ana\'s permit starts next year')
+  await page.getByRole('button', { name: 'Provjeri dozvolu', exact: true }).click()
+  await page.getByLabel('Broj dozvole').fill(markoPermit)
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption({ label: 'Vrbas – donji tok' })
+  const runCheck = async message => { await page.getByRole('button', { name: 'Provjeri', exact: true }).click(); await checkText(page, message) }
+  await runCheck('Dozvola važi za izabrano područje i vrijeme.')
+  assert.deepEqual(calls.at(-1).body, { number: markoPermit, areaId: uuid(31) })
+  await checkText(page, 'Područje je obuhvaćeno dozvolom')
+  await checkText(page, 'Nosilac Marko Šarić-Ilić')
+  await checkText(page, 'Nema zabrane na izabranom području u to vrijeme.')
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption({ label: 'Pliva' })
+  await runCheck('Dozvola ne pokriva izabrano područje „Pliva”.')
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption('')
+  await runCheck('Dozvola je aktivna; važenje na lokaciji nije potvrđeno.')
+  assert.deepEqual(calls.at(-1).body, { number: markoPermit })
+  const tomorrow = shiftDay(businessToday, 1)
+  await page.getByLabel('Vrijeme ribolova').fill(tomorrow + 'T10:00')
+  await runCheck('Dozvola je istekla.')
+  assert.equal(calls.at(-1).body.at, new Date(Date.parse(sarajevoMidnight(tomorrow)) + 10 * 3600000).toISOString(), 'The moment is sent as an instant')
+  // A ban in effect in the chosen area makes fishing there forbidden, even with a valid permit.
+  fishingBans.push({ id: uuid(259), version: 0, area: { id: uuid(31), name: 'Vrbas – donji tok' }, startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: null,
+    reason: 'Mrijest', createdBy: 'Test administrator', createdAt: date, liftedAt: null, liftedBy: null, liftReason: null })
+  await page.getByLabel('Vrijeme ribolova').fill('')
+  await page.locator('.editor').getByLabel(/^Područje/).selectOption({ label: 'Vrbas – donji tok' })
+  await runCheck('Ribolov je zabranjen na ovoj lokaciji. Razlog: Mrijest')
+  await page.locator('.check-result span', { hasText: 'do daljnjeg · Mrijest' }).waitFor()
+  await page.screenshot({ path: '../.cache/issued-permit-check.png', fullPage: true })
+  // The administrator revokes the permit with a reason, after a confirmation that names it and its consequence.
+  await page.getByRole('button', { name: 'Otvori dozvolu', exact: true }).click()
+  await checkText(page, 'Dozvola broj ' + markoPermit + ' · Važeća')
+  await page.getByRole('button', { name: 'Opozovi dozvolu', exact: true }).click()
+  await checkText(page, 'Opoziv dozvole broj ' + markoPermit + ' · Marko Šarić-Ilić')
+  await page.getByText('Opoziv se ne može poništiti.', { exact: false }).waitFor()
+  await page.getByLabel('Razlog opoziva').fill('Pogrešno ime na dozvoli')
+  await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
+  await checkText(page, 'Dozvola ' + markoPermit + ' je opozvana i više ne važi.')
+  assert.deepEqual(calls.at(-1), { method: 'POST', resource: 'permits/' + uuid(300) + '/revocation', context: association, body: { reason: 'Pogrešno ime na dozvoli' } })
+  await checkText(page, 'Dozvola broj ' + markoPermit + ' · Opozvana')
+  await checkText(page, 'Razlog: Pogrešno ime na dozvoli')
+  assert.equal(await page.getByRole('button', { name: 'Opozovi dozvolu', exact: true }).count(), 0, 'A revocation is never repeated or undone')
+  await page.getByRole('button', { name: 'Provjeri', exact: true }).click()
+  assert.equal(await page.getByLabel('Broj dozvole').inputValue(), markoPermit, 'The check starts from the open permit')
+  await runCheck('Dozvola je opozvana. Razlog: Pogrešno ime na dozvoli')
+  await page.locator('.check-verdict strong', { hasText: 'Opozvana' }).waitFor()
+  await page.getByLabel('Stanje dozvole').selectOption('REVOKED')
+  await page.waitForFunction(() => document.querySelectorAll('.table-scroll tbody tr').length === 1)
+  assert.match(await page.locator('.table-scroll tbody tr').innerText(), new RegExp(markoPermit + '[\\s\\S]*Opozvana'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/issued-permits-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Issued permits fit a mobile viewport')
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  // An operator checks permits but does not revoke them; the request shows that its permit was revoked.
+  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).click()
+  await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'Dozvola broj ' + permitYear + '-000002 · Buduća')
+  await checkText(page, 'Dozvolu opoziva i zamjenjuje administrator udruženja.')
+  assert.equal(await page.getByRole('button', { name: 'Opozovi dozvolu', exact: true }).count(), 0, 'An operator does not revoke permits')
+  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
+  await page.locator('td', { hasText: 'Broj ' + markoPermit + ' · opozvana' }).waitFor()
+  await page.getByRole('row').filter({ hasText: '· opozvana' }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByText('Razlog: Pogrešno ime na dozvoli', { exact: false }).waitFor()
+  assert.equal(calls.filter(call => call.resource.startsWith('permits/') && call.method === 'POST' && call.context !== association).length, 0)
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+
+  // DOZ-12: Ana's surname was corrected in the register. Her permit is replaced once her identity is checked again: the old
+  // one is revoked and a new one, with a new number, carries the corrected name on the same request and payment.
+  const anaPermit = permitYear + '-000002', anaReplacement = permitYear + '-000003'
+  Object.assign(people.find(person => person.id === uuid(59)), { lastName: 'Kovačević', identityStatus: 'UNVERIFIED' })
+  await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).click()
+  await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'U evidenciji sada: Ana Kovačević')
+  assert.ok(await page.getByRole('button', { name: 'Zamijeni dozvolu', exact: true }).isDisabled(), 'A corrected name goes onto a permit after the identity check')
+  await checkText(page, 'Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u kartici „Osobe”.')
+  people.find(person => person.id === uuid(59)).identityStatus = 'VERIFIED'
+  await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
+  await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Zamijeni dozvolu', exact: true }).click()
+  await checkText(page, 'Zamjena dozvole broj ' + anaPermit)
+  await checkText(page, 'Ana Kovačević · identitet: potvrđen')
+  await page.getByText('Zamjena se ne može poništiti.', { exact: false }).waitFor()
+  await page.getByLabel('Razlog zamjene').fill('Ispravka prezimena')
+  await page.getByRole('button', { name: 'Potvrdi zamjenu', exact: true }).click()
+  await checkText(page, 'Dozvola ' + anaPermit + ' je opozvana i zamijenjena dozvolom ' + anaReplacement + ' na ime Ana Kovačević.')
+  assert.deepEqual(calls.at(-1), { method: 'POST', resource: 'permits/' + uuid(301) + '/replacement', context: association, body: { reason: 'Ispravka prezimena' } })
+  await checkText(page, 'Dozvola broj ' + anaReplacement + ' · Buduća')
+  await checkText(page, 'Nosilac Ana Kovačević')
+  await page.getByRole('button', { name: anaPermit, exact: true }).click()
+  await checkText(page, 'Dozvola broj ' + anaPermit + ' · Opozvana')
+  await checkText(page, 'Razlog: Ispravka prezimena')
+  await page.getByRole('button', { name: anaReplacement, exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Zamijeni dozvolu', exact: true }).count(), 0, 'A revoked permit is not replaced')
+  // The check of the old number names the new one.
+  await page.getByRole('button', { name: 'Provjeri', exact: true }).click()
+  await runCheck('Dozvola je opozvana. Razlog: Ispravka prezimena. Zamijenjena je dozvolom ' + anaReplacement + '.')
+  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
+  await page.getByRole('row', { name: /Kovač Ana/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await checkText(page, 'Dozvola broj ' + anaReplacement)
+  await checkText(page, 'Broj ' + anaPermit + ' · nosilac Ana Kovač')
+  assert.equal(permitRequests[1].payments.length, 0, 'A replacement takes no payment')
+
+  // UPL-07 and ODL-14: the money for Marko's revoked day permit is returned. The administrator records the request, the
+  // approval and the payout that was made; the obligation closes and the request stays issued.
+  await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
+  await page.getByRole('row').filter({ hasText: 'Broj ' + markoPermit }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).click()
+  await page.getByText('Povrat se vodi za cijelu uplatu od 15,00 KM.', { exact: false }).waitFor()
+  await page.getByLabel('Razlog povrata').fill('Ribolovac je odustao')
+  await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).click()
+  await checkText(page, 'Povrat je zatražen.')
+  assert.deepEqual(calls.at(-1), { method: 'POST', resource: 'permit-requests/' + permitRequests[0].id + '/refunds', context: association,
+    body: { version: permitRequests[0].version, reason: 'Ribolovac je odustao' }, key: undefined })
+  await checkText(page, 'Povrat zatražen · 15,00 KM · Razlog: Ribolovac je odustao')
+  await page.getByRole('button', { name: 'Odobri povrat', exact: true }).click()
+  await checkText(page, 'Zahtjev nema dozvolu koja važi, pa se odobravanjem ništa ne opoziva.')
+  await page.getByRole('button', { name: 'Odobri povrat', exact: true }).click()
+  await checkText(page, 'Povrat je odobren. Isplata se evidentira kada je novac vraćen.')
+  const markoRefund = permitRequests[0].refunds[0]
+  assert.deepEqual(calls.at(-1).resource, 'permit-requests/' + permitRequests[0].id + '/refunds/' + markoRefund.id + '/approval')
+  assert.deepEqual(calls.at(-1).body, { version: 0 })
+  await page.getByRole('button', { name: 'Evidentiraj isplatu', exact: true }).click()
+  assert.equal(await page.getByLabel('Datum isplate').inputValue(), businessToday, 'The payout is offered for today')
+  await page.getByLabel('Broj isplatnice').fill('I-7/2026')
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj isplatu', exact: true }).click()
+  await checkText(page, 'Isplata je evidentirana i obaveza je zatvorena.')
+  assert.deepEqual(calls.at(-1).body, { version: 1, method: 'CASH', paidOn: businessToday, reference: 'I-7/2026' })
+  await checkText(page, 'Povrat izvršen · 15,00 KM · Razlog: Ribolovac je odustao')
+  await page.getByText('Isplaćeno ' + dayLabel(businessToday) + ' · Gotovina · isplatnica I-7/2026', { exact: false }).waitFor()
+  await checkText(page, 'Stanje: Dozvola izdata')
+  await checkText(page, 'Plaćanje: Zatvoreno')
+  assert.equal(await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).count(), 0, 'A payment is refunded once')
+  // A paid request without a permit: while its money is asked back the permit is not issued, a rejected refund frees the
+  // payment again, and after the payout of a new refund the request is closed without issue.
+  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+  await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
+  await page.locator('.editor').getByLabel(/^Dozvola/).selectOption({ label: 'Dnevna dozvola' })
+  await page.getByLabel('Dan ribolova').fill(shiftDay(businessToday, 5))
+  await page.getByRole('button', { name: 'Izračunaj i provjeri', exact: true }).click()
+  await page.getByRole('button', { name: 'Unesi zahtjev', exact: true }).click()
+  await checkText(page, 'Zahtjev je unesen.')
+  await page.getByRole('button', { name: 'Odobri', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi odobravanje', exact: true }).click()
+  await checkText(page, 'Zahtjev je odobren.')
+  await page.getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await page.getByLabel('Broj blagajničke potvrde').fill('B-32/2026')
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await checkText(page, 'Uplata je evidentirana. Dozvola se sada može izdati.')
+  await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).click()
+  await checkText(page, 'Dozvola nije izdata. Dok traje povrat, dozvola se ne izdaje; po isplati se zahtjev zatvara bez izdavanja.')
+  await page.getByLabel('Razlog povrata').fill('Pogrešan dan')
+  await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).click()
+  await checkText(page, 'Za uplatu je zatražen ili izvršen povrat, pa se dozvola ne izdaje.')
+  assert.ok(await page.getByRole('button', { name: 'Izdaj dozvolu', exact: true }).isDisabled(), 'A permit is not issued while its money is asked back')
+  await page.getByRole('button', { name: 'Odbij povrat', exact: true }).click()
+  await page.getByLabel('Razlog odbijanja').fill('Dan je ispravan')
+  await page.getByRole('button', { name: 'Odbij povrat', exact: true }).click()
+  await checkText(page, 'Povrat je odbijen.')
+  await checkText(page, 'Povrat odbijen · 15,00 KM · Razlog: Pogrešan dan')
+  assert.ok(await page.getByRole('button', { name: 'Izdaj dozvolu', exact: true }).isEnabled(), 'A rejected refund no longer holds the payment')
+  await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).click()
+  await page.getByLabel('Razlog povrata').fill('Ribolovac je odustao')
+  await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).click()
+  await checkText(page, 'Povrat je zatražen.')
+  await page.getByRole('button', { name: 'Odobri povrat', exact: true }).click()
+  await page.getByRole('button', { name: 'Odobri povrat', exact: true }).click()
+  await checkText(page, 'Povrat je odobren. Isplata se evidentira kada je novac vraćen.')
+  await page.getByRole('button', { name: 'Evidentiraj isplatu', exact: true }).click()
+  await page.getByLabel('Način isplate').selectOption('BANK_TRANSFER')
+  await page.getByLabel('Referenca transakcije s izvoda').fill('TR-55')
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj isplatu', exact: true }).click()
+  await checkText(page, 'Isplata je evidentirana i obaveza je zatvorena. Zahtjev je zatvoren bez izdavanja.')
+  await checkText(page, 'Stanje: Zatvoren bez izdavanja')
+  assert.deepEqual(permitRequests.at(-1).refunds.map(item => item.status), ['REJECTED', 'EXECUTED'])
+  assert.equal(permitRequests.at(-1).permit, null, 'A request closed without issue has no permit')
+  assert.equal(calls.filter(call => call.resource.includes('/refunds') && call.context !== association).length, 0)
+  await page.screenshot({ path: '../.cache/permit-refund.png', fullPage: true })
+
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
@@ -1204,7 +1511,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

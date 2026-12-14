@@ -15,7 +15,8 @@ import java.util.UUID;
 /**
  * What a person owes an association for one approved membership or one approved permit request, in BAM (UPL-01).
  * The amount never changes. Whether it is settled follows from the payments; the administrator may instead
- * exempt a member or close a membership fee, and a permit obligation is closed when its request is cancelled.
+ * exempt a member or close a membership fee, and a permit obligation is closed when its request is cancelled or the
+ * full refund of its payment is executed.
  * A free permit is exempted from the start, on the basis its product states.
  */
 @Entity
@@ -120,6 +121,20 @@ public class Obligation {
     public void closeForCancelledRequest(RoleAssignment staff, String reason, Instant now) {
         if (kind != Kind.PERMIT) throw new IllegalStateException("Zatvara se samo obaveza za dozvolu.");
         var author = Staff.member(staff, organization);
+        if (this.outcome != null) throw new IllegalStateException("O ovoj obavezi je već odlučeno. Osvježite pregled.");
+        this.decisionReason = Staff.reason(reason);
+        this.outcome = Outcome.CLOSED;
+        this.decidedBy = author;
+        this.decidedAt = Objects.requireNonNull(now);
+    }
+
+    /**
+     * UPL-07: the administrator closes a permit obligation once the full refund of its payment is executed, so that it
+     * is not owed again. The caller makes sure that the refund is executed.
+     */
+    public void closeForRefund(RoleAssignment administrator, String reason, Instant now) {
+        if (kind != Kind.PERMIT) throw new IllegalStateException("Povratom se zatvara samo obaveza za dozvolu.");
+        var author = Staff.administrator(administrator, organization);
         if (this.outcome != null) throw new IllegalStateException("O ovoj obavezi je već odlučeno. Osvježite pregled.");
         this.decisionReason = Staff.reason(reason);
         this.outcome = Outcome.CLOSED;
