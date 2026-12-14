@@ -61,6 +61,32 @@ const banView = item => {
 // Bans in effect first, then the scheduled ones, then the rest; each group from the latest start, as the server does.
 const banOrder = { ACTIVE: 0, SCHEDULED: 1 }
 const banList = () => fishingBans.map(banView).sort((a, b) => (banOrder[a.state] ?? 2) - (banOrder[b.state] ?? 2) || b.startsAt.localeCompare(a.startsAt))
+// A request keeps the person and the product version it was entered with; the period follows the duration, as the server computes it.
+let permitRequests = []
+const permitNumbers = {}
+const requestQuote = body => {
+  const person = people.find(item => item.id === body.personId), product = permitProducts.find(item => item.id === body.productId)
+  const version = product.versions.filter(item => item.publishedAt).at(-1)
+  assert.match(body.firstDay, /^\d{4}-\d{2}-\d{2}$/, 'A request names its first day as a calendar date')
+  assert.ok(body.firstDay >= businessToday, 'A permit is never backdated')
+  assert.equal(version.duration === 'DATE_RANGE', body.lastDay !== null, 'Only a range of days names its last day')
+  if (version.duration === 'CALENDAR_YEAR') assert.ok(body.firstDay === businessToday || body.firstDay.endsWith('-01-01'), 'A yearly permit starts today or on the first of January')
+  const lastDay = version.duration === 'DAY' ? body.firstDay : version.duration === 'CALENDAR_YEAR' ? body.firstDay.slice(0, 4) + '-12-31' : body.lastDay
+  return { person: { id: person.id, firstName: person.firstName, lastName: person.lastName, birthDate: person.birthDate },
+    product: { id: product.id, versionId: version.id, name: version.name, purpose: version.purpose, duration: version.duration, membershipRequired: version.membershipRequired,
+      areas: version.areas }, startMode: body.firstDay === businessToday ? 'AT_ISSUE' : 'ON_DATE', firstDay: body.firstDay, lastDay,
+    endsAt: sarajevoMidnight(shiftDay(lastDay, 1)), amount: version.price, exemptionBasis: version.exemptionBasis, terms: version.terms }
+}
+const requestView = item => ({ id: item.id, version: item.version, person: item.person, product: item.product, status: item.status, startMode: item.startMode,
+  firstDay: item.firstDay, lastDay: item.lastDay, endsAt: item.endsAt, amount: item.amount, payment: item.payment, paymentDueAt: item.paymentDueAt,
+  permitNumber: item.permit?.number ?? null, submittedAt: item.submittedAt })
+// Of the checks the server repeats before each step, the mock keeps the identity check, which the scenario exercises.
+const requestDetails = item => ({ request: requestView(item), submittedBy: item.submittedBy, approvedBy: item.approvedBy, approvedAt: item.approvedAt,
+  closedBy: item.closedBy, closedAt: item.closedAt, closeReason: item.closeReason, exemptionBasis: item.exemptionBasis, terms: item.terms,
+  settlement: item.payment ? { state: item.payment, dueDate: item.paymentDueAt.slice(0, 10), decisionReason: item.payment === 'EXEMPTED' ? item.exemptionBasis : item.closeReason,
+    payments: item.payments.map(({ key, ...payment }) => payment) } : null, permit: item.permit,
+  blockers: ['SUBMITTED', 'APPROVED'].includes(item.status) && people.find(person => person.id === item.person.id).identityStatus !== 'VERIFIED'
+    ? ['Identitet osobe nije provjeren. Provjerite ga u evidenciji osoba.'] : [] })
 // Published versions with their state and the day the next one takes over, then the draft for the administrator, as the server does.
 const permitView = (item, staff) => {
   const published = item.versions.filter(version => version.publishedAt).sort((a, b) => a.validFrom.localeCompare(b.validFrom))
@@ -383,6 +409,84 @@ try {
       assert.equal(body.version, item.version, 'Lifting carries the version of the ban that was shown')
       Object.assign(item, { version: item.version + 1, liftedAt: now, liftedBy: 'Test administrator', liftReason: body.reason.trim() })
       return respond(banView(item))
+    }
+    if (path === '/api/v1/permit-requests' || path.startsWith('/api/v1/permit-requests/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/permit-requests'.length)
+      assert.ok([association, operator].includes(staff), 'Permit requests are kept by association staff only')
+      if (req.method() === 'GET') {
+        if (rest === '') {
+          const search = (url.searchParams.get('search') ?? '').toLowerCase(), status = url.searchParams.get('status')
+          return respond({ items: permitRequests.filter(item => (!status || item.status === status)
+            && (item.person.firstName + ' ' + item.person.lastName).toLowerCase().includes(search)).map(requestView).reverse(), page: 0, hasNext: false })
+        }
+        const item = permitRequests.find(candidate => '/' + candidate.id === rest)
+        return item ? respond(requestDetails(item)) : respond({ detail: 'Zahtjev nije dostupan.' }, 404)
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON() ?? {}, key = req.headers()['idempotency-key']
+      assert.ok(!Object.hasOwn(body, 'code'))
+      calls.push({ method: req.method(), resource: 'permit-requests' + rest, context: staff, body, key })
+      const actor = staff === association ? 'Test administrator' : 'Test operater', now = new Date().toISOString()
+      if (rest === '' || rest === '/preview') {
+        const quote = requestQuote(body)
+        const open = permitRequests.some(item => ['SUBMITTED', 'APPROVED'].includes(item.status) && item.person.id === quote.person.id
+          && item.product.id === quote.product.id && item.firstDay <= quote.lastDay && quote.firstDay <= item.lastDay)
+        if (open) return respond({ detail: 'Za osobu već postoji otvoren zahtjev za ovu dozvolu u tom periodu.' }, 409)
+        if (rest === '/preview') return respond(quote)
+        const item = { id: uuid(280 + permitRequests.length), version: 0, ...quote, status: 'SUBMITTED', payment: null, paymentDueAt: null, submittedAt: now,
+          submittedBy: actor, approvedBy: null, approvedAt: null, closedBy: null, closedAt: null, closeReason: null, payments: [], permit: null }
+        permitRequests.push(item)
+        return respond(requestDetails(item), 201)
+      }
+      const item = permitRequests.find(candidate => rest.startsWith('/' + candidate.id + '/'))
+      // Numbers run per year of issue, as the server keeps them.
+      const issue = () => {
+        const year = businessToday.slice(0, 4)
+        permitNumbers[year] = (permitNumbers[year] ?? 0) + 1
+        item.permit = { id: uuid(300 + permitRequests.indexOf(item)), number: year + '-' + String(permitNumbers[year]).padStart(6, '0'),
+          holder: item.person.firstName + ' ' + item.person.lastName, startsAt: item.startMode === 'AT_ISSUE' ? now : sarajevoMidnight(item.firstDay),
+          endsAt: item.endsAt, issuedAt: now, issuedBy: actor }
+        Object.assign(item, { status: 'ISSUED', version: item.version + 1 })
+      }
+      if (rest.endsWith('/payments')) {
+        assert.match(key ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, 'A payment carries its operation key')
+        // The same key returns the payment already recorded, as the server does.
+        if (item.payments.some(payment => payment.key === key)) return respond(requestDetails(item))
+        assert.equal(item.payment, 'UNSETTLED', 'Only an approved, unpaid request takes a payment')
+        assert.equal(body.amount, item.amount, 'A permit is paid in full, with a decimal point')
+        assert.match(body.collectedOn, /^\d{4}-\d{2}-\d{2}$/)
+        item.payments.push({ id: uuid(310 + item.payments.length), key, method: body.method, amount: body.amount, collectedOn: body.collectedOn,
+          reference: body.reference, note: body.note, recordedBy: actor, recordedAt: now, reversedAt: null, reversedBy: null, reversalReason: null })
+        item.payment = 'SETTLED'
+        // The payment is written, but the response is lost on the way back.
+        if (dropPaymentResponse) { dropPaymentResponse = false; return route.abort('failed') }
+        return respond(requestDetails(item), 201)
+      }
+      if (rest.endsWith('/permit')) {
+        // Issuing again returns the permit already issued.
+        if (item.status !== 'ISSUED') {
+          assert.ok(item.status === 'APPROVED' && ['SETTLED', 'EXEMPTED'].includes(item.payment), 'A permit is issued once it is paid')
+          issue()
+        }
+        return respond(requestDetails(item))
+      }
+      assert.equal(body.version, item.version, 'A decision carries the version of the request that was shown')
+      if (rest.endsWith('/approval')) {
+        assert.equal(item.status, 'SUBMITTED')
+        assert.equal(people.find(person => person.id === item.person.id).identityStatus, 'VERIFIED', 'A request is approved after the identity check')
+        const limit = Date.parse(item.startMode === 'ON_DATE' ? sarajevoMidnight(item.firstDay) : item.endsAt)
+        Object.assign(item, { status: 'APPROVED', version: item.version + 1, approvedBy: actor, approvedAt: now,
+          payment: Number(item.amount) === 0 ? 'EXEMPTED' : 'UNSETTLED', paymentDueAt: new Date(Math.min(Date.now() + 48 * 3600000, limit)).toISOString() })
+        // A free permit is issued at once.
+        if (item.payment === 'EXEMPTED') issue()
+        return respond(requestDetails(item))
+      }
+      assert.ok(body.reason?.trim(), 'Rejecting and cancelling state a reason')
+      if (rest.endsWith('/rejection')) assert.equal(item.status, 'SUBMITTED', 'Only a submitted request is rejected')
+      else assert.ok(item.status === 'SUBMITTED' || (item.status === 'APPROVED' && item.payment === 'UNSETTLED'), 'Only an unpaid request is cancelled')
+      Object.assign(item, { status: rest.endsWith('/rejection') ? 'REJECTED' : 'CANCELLED', version: item.version + 1, closedBy: actor, closedAt: now,
+        closeReason: body.reason.trim(), payment: item.payment && 'CLOSED' })
+      return respond(requestDetails(item))
     }
     assert.ok(path.startsWith('/api/v1/admin/'), path)
     const context = req.headers()['x-access-context']
@@ -904,6 +1008,130 @@ try {
   for (const name of ['Ukini', 'Povuci']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, 'A lifted ban takes no further decision')
   assert.equal(calls.filter(call => call.resource.startsWith('fishing-bans') && call.context !== association).length, 0)
 
+  // Two permits are on sale, prepared in the catalog directly: a paid day permit and a free yearly permit for children.
+  // A child whose identity has not been checked yet is in the record next to Marko.
+  const offered = (n, data) => permitProducts.push({ id: uuid(n), version: 0, retiredAt: null, versions: [{ id: uuid(n + 1), version: 1, purpose: 'STANDARD',
+    membershipRequired: false, maxDays: null, validFrom: businessToday, validUntil: null, terms: null, areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }],
+    createdBy: 'Test administrator', createdAt: date, publishedBy: 'Test administrator', publishedAt: date, ...data }] })
+  offered(270, { name: 'Dnevna dozvola', duration: 'DAY', price: '15.00', exemptionBasis: null, terms: 'Ribolov s obale.' })
+  offered(272, { name: 'Godišnja dozvola za djecu', duration: 'CALENDAR_YEAR', price: '0.00', exemptionBasis: 'Djeca do 14 godina' })
+  people.push({ id: uuid(59), version: 0, firstName: 'Ana', lastName: 'Kovač', birthDate: '2014-03-02', residenceCountry: 'BA', email: null, phone: null,
+    identityStatus: 'UNVERIFIED', checks: [], account: null, invitation: null })
+  const permitYear = businessToday.slice(0, 4), nextYear = String(Number(permitYear) + 1)
+  assert.equal(people[0].identityStatus, 'VERIFIED')
+  // An operator sells a day permit: the price, the period and the checks are shown first; then approval, payment and issue.
+  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
+  await checkText(page, 'Udruženje još nema zahtjeva za dozvole.')
+  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+  await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
+  await page.locator('.editor').getByLabel(/^Dozvola/).selectOption({ label: 'Dnevna dozvola' })
+  assert.equal(await page.getByLabel('Dan ribolova').inputValue(), businessToday, 'A day permit is offered for today')
+  assert.equal(await page.locator('.editor option', { hasText: 'Sedmodnevna dozvola' }).count(), 0, 'A retired product is not sold')
+  await page.getByRole('button', { name: 'Izračunaj i provjeri', exact: true }).click()
+  await checkText(page, 'Cijena: 15,00 KM')
+  await checkText(page, dayLabel(businessToday) + ', od izdavanja')
+  assert.equal(permitRequests.length, 0, 'The check enters nothing')
+  await page.screenshot({ path: '../.cache/permit-request-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Unesi zahtjev', exact: true }).click()
+  await checkText(page, 'Zahtjev je unesen.')
+  assert.deepEqual(calls.at(-1).body, { personId: people[0].id, productId: uuid(270), firstDay: businessToday, lastDay: null })
+  // A second request for the same permit and day is refused before it is entered.
+  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+  await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
+  await page.getByRole('button', { name: 'Izračunaj i provjeri', exact: true }).click()
+  await checkText(page, 'Za osobu već postoji otvoren zahtjev za ovu dozvolu u tom periodu.')
+  assert.equal(permitRequests.length, 1)
+  await page.getByRole('button', { name: 'Odustani', exact: true }).click()
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Odobri', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi odobravanje', exact: true }).click()
+  await checkText(page, 'Zahtjev je odobren.')
+  assert.deepEqual(calls.at(-1).body, { version: 0 })
+  await checkText(page, 'Plaćanje: Čeka uplatu')
+  assert.equal(await page.getByRole('button', { name: 'Izdaj dozvolu', exact: true }).count(), 0, 'An unpaid permit is not issued')
+  // A payment whose response is lost is sent again with the same operation key and recorded once.
+  await page.getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  assert.equal(await page.getByLabel('Iznos (KM)').inputValue(), '15,00', 'The form offers the price of the permit')
+  await page.getByLabel('Broj blagajničke potvrde').fill('B-31/2026')
+  dropPaymentResponse = true
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await checkText(page, 'Veza sa serverom nije uspjela. Provjerite mrežu i pokušajte ponovo.')
+  await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+  await checkText(page, 'Uplata je evidentirana. Dozvola se sada može izdati.')
+  const permitPayments = calls.filter(call => call.resource.startsWith('permit-requests/') && call.resource.endsWith('/payments'))
+  assert.equal(permitPayments.length, 2)
+  assert.equal(permitPayments[0].key, permitPayments[1].key, 'A repeated submission carries the same operation key')
+  assert.equal(permitRequests[0].payments.length, 1, 'A repeated submission is recorded once')
+  assert.deepEqual(permitPayments[1].body, { method: 'CASH', amount: '15.00', collectedOn: businessToday, reference: 'B-31/2026', note: null })
+  await checkText(page, '15,00 KM · Gotovina · naplaćeno ' + dayLabel(businessToday) + ' · potvrda B-31/2026')
+  assert.equal(await page.getByRole('button', { name: 'Otkaži', exact: true }).count(), 0, 'A paid request is not cancelled')
+  await page.getByRole('button', { name: 'Izdaj dozvolu', exact: true }).click()
+  await checkText(page, 'Dozvola ' + permitYear + '-000001 je izdata.')
+  await checkText(page, 'Dozvola broj ' + permitYear + '-000001')
+  await checkText(page, 'Nosilac Marko Šarić-Ilić')
+  await page.locator('td', { hasText: 'Broj ' + permitYear + '-000001' }).waitFor()
+  await page.screenshot({ path: '../.cache/permit-requests-admin.png', fullPage: true })
+  // A request for a person whose identity has not been checked is entered, but approved only after the check.
+  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+  await page.locator('.editor').getByLabel('Osoba').selectOption(uuid(59))
+  await page.locator('.editor').getByLabel(/^Dozvola/).selectOption({ label: 'Godišnja dozvola za djecu' })
+  await page.getByLabel('Sljedeća godina, od 01.01.' + nextYear + '.').check()
+  await page.getByRole('button', { name: 'Izračunaj i provjeri', exact: true }).click()
+  await checkText(page, 'Besplatna dozvola: Djeca do 14 godina. Izdaje se odmah po odobravanju.')
+  await checkText(page, '01.01.' + nextYear + '. – 31.12.' + nextYear + '.')
+  await page.getByRole('button', { name: 'Unesi zahtjev', exact: true }).click()
+  await checkText(page, 'Zahtjev je unesen.')
+  assert.deepEqual(calls.at(-1).body, { personId: uuid(59), productId: uuid(272), firstDay: nextYear + '-01-01', lastDay: null })
+  await checkText(page, 'Identitet osobe nije provjeren. Provjerite ga u evidenciji osoba.')
+  assert.ok(await page.getByRole('button', { name: 'Odobri', exact: true }).isDisabled(), 'A request is approved only after the identity check')
+  await page.getByRole('button', { name: 'Osobe', exact: true }).click()
+  await page.getByRole('row', { name: /Kovač Ana/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await page.getByLabel('Način provjere').selectOption('ID_CARD')
+  await page.locator('.editor form').getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await checkText(page, 'Identitet: Potvrđen')
+  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
+  await page.getByRole('row', { name: /Kovač Ana/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Odobri', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi odobravanje', exact: true }).click()
+  await checkText(page, 'Zahtjev je odobren i besplatna dozvola ' + permitYear + '-000002 je izdata.')
+  assert.equal(calls.filter(call => call.resource.endsWith('/payments') && call.resource.startsWith('permit-requests/' + uuid(281))).length, 0, 'A free permit takes no payment')
+  // The administrator cancels an approved request that was not paid and rejects a submitted one; both keep their reason.
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
+  for (const decision of ['cancel', 'reject']) {
+    await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+    await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
+    await page.locator('.editor').getByLabel(/^Dozvola/).selectOption({ label: 'Dnevna dozvola' })
+    await page.getByLabel('Dan ribolova').fill(shiftDay(businessToday, 3))
+    await page.getByRole('button', { name: 'Izračunaj i provjeri', exact: true }).click()
+    await page.getByRole('button', { name: 'Unesi zahtjev', exact: true }).click()
+    await checkText(page, 'Zahtjev je unesen.')
+    assert.equal(calls.at(-1).body.firstDay, shiftDay(businessToday, 3))
+    if (decision === 'cancel') {
+      await page.getByRole('button', { name: 'Odobri', exact: true }).click()
+      await page.getByRole('button', { name: 'Potvrdi odobravanje', exact: true }).click()
+      await checkText(page, 'Zahtjev je odobren.')
+      await page.getByRole('button', { name: 'Otkaži', exact: true }).click()
+    } else await page.getByRole('button', { name: 'Odbij', exact: true }).click()
+    await page.getByLabel('Razlog', { exact: true }).fill(decision === 'cancel' ? 'Ribolovac je odustao' : 'Pogrešan dan')
+    await page.getByRole('button', { name: decision === 'cancel' ? 'Potvrdi otkazivanje' : 'Potvrdi odbijanje', exact: true }).click()
+    await checkText(page, decision === 'cancel' ? 'Zahtjev je otkazan.' : 'Zahtjev je odbijen.')
+    assert.deepEqual(calls.at(-1).body, decision === 'cancel' ? { version: 1, reason: 'Ribolovac je odustao' } : { version: 0, reason: 'Pogrešan dan' })
+  }
+  await checkText(page, 'Stanje: Odbijen')
+  assert.deepEqual(permitRequests.map(item => item.status), ['ISSUED', 'ISSUED', 'CANCELLED', 'REJECTED'])
+  assert.equal(permitRequests[2].payment, 'CLOSED', 'Cancelling an approved request closes its obligation')
+  await page.getByLabel('Stanje zahtjeva').selectOption('ISSUED')
+  await page.waitForFunction(() => document.querySelectorAll('.table-scroll tbody tr').length === 2)
+  assert.deepEqual(await page.locator('.table-scroll tbody tr td:nth-child(4)').allInnerTexts(),
+    ['Dozvola izdata\nBroj ' + permitYear + '-000002', 'Dozvola izdata\nBroj ' + permitYear + '-000001'])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/permit-requests-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Permit requests fit a mobile viewport')
+  await page.setViewportSize({ width: 1440, height: 1100 })
+
   await page.getByRole('button', { name: 'Organizacije', exact: true }).click()
   await page.getByRole('button', { name: 'Uredi', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Izmjena kontakta')
@@ -962,7 +1190,7 @@ try {
   assert.equal(await page.evaluate(() => sessionStorage.getItem('ribolov.pending-account-link')), null)
   await page.getByLabel('Aktivna uloga').selectOption(association)
   await page.getByRole('button', { name: 'Osobe', exact: true }).click()
-  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('row', { name: /Šarić-Ilić Marko/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
   await checkText(page, 'Korisnički nalog: povezan')
   await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).click()
   await checkText(page, 'Nalog povezan')
@@ -976,7 +1204,7 @@ try {
   await checkText(page, 'Područja: Vrbas – gornji tok')
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

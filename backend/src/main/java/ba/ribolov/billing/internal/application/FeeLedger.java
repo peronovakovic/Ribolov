@@ -3,10 +3,10 @@ package ba.ribolov.billing.internal.application;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
-import ba.ribolov.billing.internal.domain.Obligation;
-import ba.ribolov.billing.internal.domain.Obligation.Outcome;
-import ba.ribolov.billing.internal.domain.Obligation.State;
-import ba.ribolov.billing.internal.domain.Payment;
+import ba.ribolov.billing.model.Obligation;
+import ba.ribolov.billing.model.Obligation.Outcome;
+import ba.ribolov.billing.model.Obligation.State;
+import ba.ribolov.billing.model.Payment;
 import ba.ribolov.membership.api.MembershipApproved;
 import ba.ribolov.membership.model.Membership;
 import ba.ribolov.membership.model.MembershipStatus;
@@ -72,9 +72,10 @@ public class FeeLedger {
 
     private final EntityManager em;
     private final OperationalAccess access;
+    private final PaymentDesk payments;
     private final Clock clock;
-    public FeeLedger(EntityManager em, OperationalAccess access, Clock clock) {
-        this.em = em; this.access = access; this.clock = clock;
+    FeeLedger(EntityManager em, OperationalAccess access, PaymentDesk payments, Clock clock) {
+        this.em = em; this.access = access; this.payments = payments; this.clock = clock;
     }
 
     /** Opens the obligation in the transaction that approves the request, so neither exists without the other. */
@@ -123,8 +124,8 @@ public class FeeLedger {
     public Details get(OperationalAccess.Caller caller, UUID contextId, UUID id) {
         var context = access.require(caller, contextId, STAFF);
         if (id == null) throw new IllegalArgumentException("Članarina je obavezna.");
-        var obligation = em.createQuery("select o from Obligation o where o.id = :id and o.organization = :organization", Obligation.class)
-                .setParameter("id", id).setParameter("organization", context.getOrganization())
+        var obligation = em.createQuery("select o from Obligation o where o.id = :id and o.organization = :organization and o.kind = :kind", Obligation.class)
+                .setParameter("id", id).setParameter("organization", context.getOrganization()).setParameter("kind", Obligation.Kind.MEMBERSHIP_FEE)
                 .getResultStream().findFirst().orElseThrow(() -> new EntityNotFoundException("Članarina nije dostupna."));
         return details(obligation);
     }
@@ -139,36 +140,9 @@ public class FeeLedger {
         if (request == null) throw new IllegalArgumentException("Unesite podatke o uplati.");
         // Locked before anything is read, so two submissions for one obligation are decided one after the other.
         var obligation = lockOwn(context, obligationId);
-        var repeated = em.createQuery("select x from Payment x where x.organization = :organization and x.operationKey = :key", Payment.class)
-                .setParameter("organization", context.getOrganization()).setParameter("key", operationKey).getResultStream().findFirst();
-        if (repeated.isPresent()) {
-            if (!repeated.get().sameAs(obligation, request.method(), request.amount(), request.collectedOn(), request.reference(), request.note()))
-                throw new IllegalStateException("Ovaj ključ operacije je već upotrijebljen za drugu uplatu. Osvježite pregled i unesite uplatu ponovo.");
-            return new Recorded(details(obligation), true);
-        }
-        var state = obligation.state(paid(obligation));
-        if (state != State.UNSETTLED) throw new IllegalStateException(switch (state) {
-            case SETTLED -> "Članarina je već plaćena. Osvježite pregled.";
-            case EXEMPTED -> "Član je oslobođen plaćanja ove članarine.";
-            default -> "Obaveza je zatvorena i uplata se više ne očekuje.";
-        });
-        var payment = new Payment(obligation, context, operationKey, request.method(), request.amount(), request.collectedOn(),
-                request.reference(), request.note(), now(), today());
-        var sameReference = em.createQuery("select count(x) from Payment x where x.organization = :organization and x.method = :method"
-                        + " and upper(x.reference) = upper(:reference) and x.reversedAt is null"
-                        + (payment.getMethod() == Payment.Method.CASH ? " and x.collectedOn >= :yearStart and x.collectedOn < :nextYear" : ""), Long.class)
-                .setParameter("organization", context.getOrganization()).setParameter("method", payment.getMethod())
-                .setParameter("reference", payment.getReference());
-        if (payment.getMethod() == Payment.Method.CASH) {
-            var yearStart = payment.getCollectedOn().withDayOfYear(1);
-            sameReference.setParameter("yearStart", yearStart).setParameter("nextYear", yearStart.plusYears(1));
-        }
-        if (sameReference.getSingleResult() > 0) throw new IllegalStateException(payment.getMethod() == Payment.Method.CASH
-                ? "Blagajnička potvrda s tim brojem je već evidentirana u ovoj godini."
-                : "Uplata s tom referencom transakcije je već evidentirana.");
-        em.persist(payment);
-        em.flush();
-        return new Recorded(details(obligation), false);
+        boolean repeated = payments.record(context, obligation, operationKey, new PaymentDesk.Entry(request.method(), request.amount(),
+                request.collectedOn(), request.reference(), request.note()), now(), today());
+        return new Recorded(details(obligation), repeated);
     }
 
     /** Reverses a wrongly entered payment. The reversal is kept with the payment; the obligation is owed again. */
@@ -210,18 +184,15 @@ public class FeeLedger {
         return details(obligation);
     }
 
-    /** An obligation of another association is reported exactly like a missing one. */
+    /** An obligation of another association, or of a permit request, is reported exactly like a missing fee. */
     private Obligation lockOwn(RoleAssignment context, UUID id) {
         if (id == null) throw new IllegalArgumentException("Članarina je obavezna.");
-        return em.createQuery("select o from Obligation o where o.id = :id and o.organization = :organization", Obligation.class)
-                .setParameter("id", id).setParameter("organization", context.getOrganization())
+        return em.createQuery("select o from Obligation o where o.id = :id and o.organization = :organization and o.kind = :kind", Obligation.class)
+                .setParameter("id", id).setParameter("organization", context.getOrganization()).setParameter("kind", Obligation.Kind.MEMBERSHIP_FEE)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultStream().findFirst().orElseThrow(() -> new EntityNotFoundException("Članarina nije dostupna."));
     }
-    private boolean paid(Obligation obligation) {
-        return em.createQuery("select count(x) from Payment x where x.obligation = :obligation and x.reversedAt is null", Long.class)
-                .setParameter("obligation", obligation).getSingleResult() > 0;
-    }
+    private boolean paid(Obligation obligation) { return payments.paid(obligation); }
     private Details details(Obligation obligation) {
         var loaded = em.createQuery("select o from Obligation o join fetch o.membership m join fetch m.person join fetch m.category"
                         + " left join fetch o.decidedBy d left join fetch d.user where o = :obligation", Obligation.class)

@@ -2,7 +2,7 @@ package ba.ribolov.billing.internal.web;
 
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.billing.internal.application.FeeLedger;
-import ba.ribolov.billing.internal.domain.Obligation;
+import ba.ribolov.billing.model.Obligation;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;

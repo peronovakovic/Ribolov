@@ -3427,6 +3427,508 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo administratoru udruženja, za zabrane njegovog udruženja koje važe ili su zakazane. Svježa prijava unutar 5 minuta se ne traži. Ukidanje važi odmah i događa se jednom. Zakazana zabrana ukinuta prije početka je povučena (WITHDRAWN) i nikad ne važi.
+  /api/v1/permit-requests:
+    get:
+      operationId: listPermitRequests
+      summary: Zahtjevi za dozvole izabranog udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Search'
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/PermitRequestStatus'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestPage'
+        '400':
+          description: Neispravna stranica ili stanje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, za zahtjeve njihovog udruženja. Svježa prijava unutar 5 minuta se ne traži. Pretraga po imenu i prezimenu osobe, bez obzira na veličinu slova i dijakritike; od posljednjeg unesenog zahtjeva, 50 po stranici.
+    post:
+      operationId: createPermitRequest
+      summary: Unos zahtjeva za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitPermitRequest'
+      responses:
+        '201':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '400':
+          description: Neispravan zahtjev, prvi dan u prošlosti ili period koji ne odgovara trajanju dozvole
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba nije u evidenciji udruženja ili dozvola ne pripada udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Dozvola je povučena ili nije u ponudi na prvi dan, ili uslov nije ispunjen (nadležnost, zabrana ribolova, članstvo, postojeća dozvola ili otvoren zahtjev); poruka navodi prvi neispunjen uslov
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja, za osobe iz evidencije udruženja i njegove dozvole. Svježa prijava unutar 5 minuta se ne traži. Zahtjev pamti verziju proizvoda koja je u ponudi na prvi dan i njenu cijenu. Identitet osobe ne mora biti provjeren za unos, ali mora za odobravanje.
+  /api/v1/permit-requests/preview:
+    post:
+      operationId: previewPermitRequest
+      summary: Izračun perioda i cijene prije unosa zahtjeva
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitPermitRequest'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitQuote'
+        '400':
+          description: Neispravan zahtjev, prvi dan u prošlosti ili period koji ne odgovara trajanju dozvole
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Osoba nije u evidenciji udruženja ili dozvola ne pripada udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Isti razlozi kao pri unosu zahtjeva
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Ništa ne upisuje; provjerava iste uslove kao unos zahtjeva i vraća period, cijenu, osnov oslobađanja i uslove korištenja.
+  /api/v1/permit-requests/{id}:
+    get:
+      operationId: getPermitRequest
+      summary: Detalji zahtjeva za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Za podnesen zahtjev `blockers` navodi uslove koji sada sprečavaju odobravanje, a za odobren uslove koji sprečavaju izdavanje.
+  /api/v1/permit-requests/{id}/approval:
+    post:
+      operationId: approvePermitRequest
+      summary: Odobravanje zahtjeva za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermitRequestConfirm'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, zahtjev nije podnesen, ili uslov nije ispunjen (identitet, nadležnost, zabrana, članstvo, postojeća dozvola, ponuda)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Uslovi se ponovo provjeravaju, uz provjeren identitet osobe. Odobravanjem nastaje obaveza plaćanja cijene iz zahtjeva s rokom od 48 sati, a najkasnije do početka dozvole koja počinje kasnijeg dana. Besplatna dozvola (cijena 0) dobija obavezu oslobođenu po osnovu iz proizvoda i izdaje se u istoj transakciji.
+  /api/v1/permit-requests/{id}/rejection:
+    post:
+      operationId: rejectPermitRequest
+      summary: Odbijanje zahtjeva za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClosePermitRequest'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '400':
+          description: Neispravan zahtjev ili nedostaje razlog
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija ili zahtjev nije podnesen
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Odbija se samo podnesen zahtjev; odbijen zahtjev se ne otvara ponovo.
+  /api/v1/permit-requests/{id}/cancellation:
+    post:
+      operationId: cancelPermitRequest
+      summary: Otkazivanje neplaćenog zahtjeva za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClosePermitRequest'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '400':
+          description: Neispravan zahtjev ili nedostaje razlog
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija, zahtjev je zatvoren ili izdat, ili je za njega evidentirana uplata
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Otkazuje se podnesen zahtjev ili odobren zahtjev bez uplate; obaveza odobrenog zahtjeva se zatvara s istim razlogom.
+  /api/v1/permit-requests/{id}/payments:
+    post:
+      operationId: recordPermitPayment
+      summary: Evidencija uplate za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordPayment'
+      responses:
+        '201':
+          description: Uplata je evidentirana; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '200':
+          description: Isti ključ operacije je već evidentirao ovu uplatu; vraća se postojeće stanje bez nove uplate
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '400':
+          description: Neispravan zahtjev, nedostaje ključ operacije, iznos nije jednak cijeni dozvole ili je dan naplate u budućnosti
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zahtjev nije odobren, dozvola je plaćena ili besplatna, obaveza je zatvorena, ključ operacije je upotrijebljen za drugu uplatu ili je referenca uplate već evidentirana
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Evidentira stvarno primljen novac u punom iznosu dozvole. Uplata za dozvolu se zasad ne stornira; storno i povrat dolaze s poništavanjem dozvole.
+  /api/v1/permit-requests/{id}/permit:
+    post:
+      operationId: issuePermit
+      summary: Izdavanje dozvole
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Dozvola je izdata, sada ili ranije; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermitRequestDetails'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili ne pripada izabranom udruženju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zahtjev nije odobren, uplata nije evidentirana, uslov više nije ispunjen, prvi dan je prošao, ili je istovremeno izdavanje promijenilo stanje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Izdaje dozvolu za odobren, plaćen ili besplatan zahtjev nakon ponovne provjere uslova. Broj je oblika GGGG-NNNNNN po godini izdavanja (Europe/Sarajevo) i dodjeljuje se bez praznina. Ponovljen poziv za izdat zahtjev vraća istu dozvolu. Dozvola za današnji dan važi od trenutka izdavanja, a kasnija od ponoći prvog dana.
   /api/v1/account-invitations/preview:
     post:
       operationId: previewAccountInvitation
@@ -5669,7 +6171,7 @@ components:
         amount:
           type: string
           pattern: '^\d{1,8}(\.\d{1,2})?$'
-          description: Iznos u BAM s decimalnom tačkom; mora biti jednak iznosu članarine.
+          description: Iznos u BAM s decimalnom tačkom; mora biti jednak iznosu obaveze (članarine ili cijeni dozvole).
         collectedOn:
           type: string
           format: date
@@ -6114,6 +6616,415 @@ components:
           type: integer
           format: int64
           description: Verzija zabrane iz posljednjeg pregleda.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    PermitRequestStatus:
+      type: string
+      enum:
+      - SUBMITTED
+      - APPROVED
+      - ISSUED
+      - REJECTED
+      - CANCELLED
+      description: SUBMITTED prelazi u APPROVED, REJECTED ili CANCELLED; APPROVED u ISSUED ili, bez uplate, u CANCELLED. Zahtjev ne ističe sam; rok plaćanja je informativan.
+    PermitStartMode:
+      type: string
+      enum:
+      - ON_DATE
+      - AT_ISSUE
+      description: ON_DATE počinje u ponoć prvog dana (Europe/Sarajevo); AT_ISSUE, za dozvolu od današnjeg dana, u trenutku izdavanja.
+    PermitRequestPerson:
+      type: object
+      required:
+      - id
+      - firstName
+      - lastName
+      - birthDate
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        birthDate:
+          type: string
+          format: date
+    PermitRequestProduct:
+      type: object
+      required:
+      - id
+      - versionId
+      - name
+      - purpose
+      - duration
+      - membershipRequired
+      - areas
+      properties:
+        id:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+          description: Objavljena verzija proizvoda pod kojom je zahtjev unesen.
+        name:
+          type: string
+        purpose:
+          $ref: '#/components/schemas/PermitPurpose'
+        duration:
+          $ref: '#/components/schemas/PermitDuration'
+        membershipRequired:
+          type: boolean
+        areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/AreaSummary'
+    PermitRequest:
+      type: object
+      required:
+      - id
+      - version
+      - person
+      - product
+      - status
+      - startMode
+      - firstDay
+      - lastDay
+      - endsAt
+      - amount
+      - payment
+      - paymentDueAt
+      - permitNumber
+      - submittedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+        person:
+          $ref: '#/components/schemas/PermitRequestPerson'
+        product:
+          $ref: '#/components/schemas/PermitRequestProduct'
+        status:
+          $ref: '#/components/schemas/PermitRequestStatus'
+        startMode:
+          $ref: '#/components/schemas/PermitStartMode'
+        firstDay:
+          type: string
+          format: date
+        lastDay:
+          type: string
+          format: date
+          description: Posljednji dan važenja, uključen.
+        endsAt:
+          type: string
+          format: date-time
+          description: Ponoć poslije posljednjeg dana (Europe/Sarajevo), isključena.
+        amount:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+          description: Cijena u BAM iz verzije proizvoda pod kojom je zahtjev unesen; ne mijenja se.
+        payment:
+          oneOf:
+          - $ref: '#/components/schemas/ObligationState'
+          - type: 'null'
+          description: Stanje obaveze plaćanja; null prije odobravanja.
+        paymentDueAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Rok za uplatu, postavljen pri odobravanju; informativan.
+        permitNumber:
+          type:
+          - string
+          - 'null'
+          pattern: '^\d{4}-\d{6}$'
+        submittedAt:
+          type: string
+          format: date-time
+    PermitRequestPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PermitRequest'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    PermitPayment:
+      type: object
+      required:
+      - id
+      - method
+      - amount
+      - collectedOn
+      - reference
+      - note
+      - recordedBy
+      - recordedAt
+      - reversedAt
+      - reversedBy
+      - reversalReason
+      properties:
+        id:
+          type: string
+          format: uuid
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        amount:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+        collectedOn:
+          type: string
+          format: date
+        reference:
+          type: string
+          maxLength: 100
+        note:
+          type:
+          - string
+          - 'null'
+        recordedBy:
+          type: string
+        recordedAt:
+          type: string
+          format: date-time
+        reversedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Uplata za dozvolu se zasad ne stornira, pa je uvijek null.
+        reversedBy:
+          type:
+          - string
+          - 'null'
+        reversalReason:
+          type:
+          - string
+          - 'null'
+    PermitSettlement:
+      type: object
+      required:
+      - state
+      - dueDate
+      - decisionReason
+      - payments
+      properties:
+        state:
+          $ref: '#/components/schemas/ObligationState'
+        dueDate:
+          type: string
+          format: date
+          description: Dan roka za uplatu (Europe/Sarajevo).
+        decisionReason:
+          type:
+          - string
+          - 'null'
+          description: Osnov oslobađanja besplatne dozvole ili razlog zatvaranja obaveze otkazanog zahtjeva.
+        payments:
+          type: array
+          maxItems: 200
+          description: Uplate, od najstarije.
+          items:
+            $ref: '#/components/schemas/PermitPayment'
+    IssuedPermit:
+      type: object
+      required:
+      - id
+      - number
+      - holder
+      - startsAt
+      - endsAt
+      - issuedAt
+      - issuedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^\d{4}-\d{6}$'
+          description: Godina izdavanja i redni broj u toj godini.
+        holder:
+          type: string
+          description: Ime i prezime nosioca u trenutku izdavanja.
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+          description: Kraj važenja, isključen.
+        issuedAt:
+          type: string
+          format: date-time
+        issuedBy:
+          type: string
+    PermitRequestDetails:
+      type: object
+      required:
+      - request
+      - submittedBy
+      - approvedBy
+      - approvedAt
+      - closedBy
+      - closedAt
+      - closeReason
+      - exemptionBasis
+      - terms
+      - settlement
+      - permit
+      - blockers
+      properties:
+        request:
+          $ref: '#/components/schemas/PermitRequest'
+        submittedBy:
+          type: string
+        approvedBy:
+          type:
+          - string
+          - 'null'
+        approvedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        closedBy:
+          type:
+          - string
+          - 'null'
+          description: Ko je odbio ili otkazao zahtjev.
+        closedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        closeReason:
+          type:
+          - string
+          - 'null'
+        exemptionBasis:
+          type:
+          - string
+          - 'null'
+          description: Osnov oslobađanja besplatne dozvole iz verzije proizvoda.
+        terms:
+          type:
+          - string
+          - 'null'
+        settlement:
+          oneOf:
+          - $ref: '#/components/schemas/PermitSettlement'
+          - type: 'null'
+          description: Obaveza plaćanja; null prije odobravanja.
+        permit:
+          oneOf:
+          - $ref: '#/components/schemas/IssuedPermit'
+          - type: 'null'
+        blockers:
+          type: array
+          items:
+            type: string
+          description: Za podnesen zahtjev uslovi koji sada sprečavaju odobravanje, za odobren uslovi koji sprečavaju izdavanje; inače prazno.
+    PermitQuote:
+      type: object
+      required:
+      - person
+      - product
+      - startMode
+      - firstDay
+      - lastDay
+      - endsAt
+      - amount
+      - exemptionBasis
+      - terms
+      properties:
+        person:
+          $ref: '#/components/schemas/PermitRequestPerson'
+        product:
+          $ref: '#/components/schemas/PermitRequestProduct'
+        startMode:
+          $ref: '#/components/schemas/PermitStartMode'
+        firstDay:
+          type: string
+          format: date
+        lastDay:
+          type: string
+          format: date
+        endsAt:
+          type: string
+          format: date-time
+        amount:
+          type: string
+          pattern: '^\d{1,8}\.\d{2}$'
+        exemptionBasis:
+          type:
+          - string
+          - 'null'
+        terms:
+          type:
+          - string
+          - 'null'
+    SubmitPermitRequest:
+      type: object
+      required:
+      - personId
+      - productId
+      - firstDay
+      properties:
+        personId:
+          type: string
+          format: uuid
+          description: Osoba iz evidencije izabranog udruženja.
+        productId:
+          type: string
+          format: uuid
+          description: Proizvod izabranog udruženja; koristi se verzija u ponudi na prvi dan.
+        firstDay:
+          type: string
+          format: date
+          description: Prvi dan (Europe/Sarajevo), ne prije današnjeg. Za godišnju dozvolu današnji dan ili 1. januar sljedeće godine.
+        lastDay:
+          type:
+          - string
+          - 'null'
+          format: date
+          description: Posljednji dan, uključen; obavezan samo za raspon datuma, najviše onoliko dana koliko dozvoljava proizvod. Za dnevnu dozvolu jednak prvom danu ili null, za godišnju 31. decembar te godine ili null.
+    PermitRequestConfirm:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija zahtjeva iz posljednjeg pregleda.
+    ClosePermitRequest:
+      type: object
+      required:
+      - version
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: Verzija zahtjeva iz posljednjeg pregleda.
         reason:
           type: string
           minLength: 1

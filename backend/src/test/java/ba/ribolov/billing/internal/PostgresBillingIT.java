@@ -5,7 +5,7 @@ import ba.ribolov.billing.internal.application.FeeLedger;
 import ba.ribolov.billing.internal.application.FeeLedger.Decide;
 import ba.ribolov.billing.internal.application.FeeLedger.RecordPayment;
 import ba.ribolov.billing.internal.application.FeeLedger.Reverse;
-import ba.ribolov.billing.internal.domain.Obligation.State;
+import ba.ribolov.billing.model.Obligation.State;
 import ba.ribolov.membership.internal.application.MembershipCatalog;
 import ba.ribolov.membership.internal.application.MembershipCatalog.CreateCategory;
 import ba.ribolov.membership.internal.application.MembershipCatalog.SetFee;
@@ -26,8 +26,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
-import static ba.ribolov.billing.internal.domain.Payment.Method.BANK_TRANSFER;
-import static ba.ribolov.billing.internal.domain.Payment.Method.CASH;
+import static ba.ribolov.billing.model.Payment.Method.BANK_TRANSFER;
+import static ba.ribolov.billing.model.Payment.Method.CASH;
 import static ba.ribolov.membership.model.MembershipStatus.APPROVED;
 import static org.assertj.core.api.Assertions.*;
 
@@ -225,8 +225,8 @@ class PostgresBillingIT {
                     insert.formatted(unpaid, "100", TODAY, adminARole),
                     decide.formatted("CLOSED", operatorARole, unpaid),
                     decide.formatted("EXEMPTED", operatorARole, honoraryFee),
-                    "INSERT INTO billing.obligation(id,organization_id,membership_id,amount,created_at,due_date,outcome,decided_at,decided_by_id,decision_reason)"
-                            + " SELECT '" + UUID.randomUUID() + "',organization_id,membership_id,amount,created_at,due_date,'EXEMPTED',CURRENT_TIMESTAMP,'"
+                    "INSERT INTO billing.obligation(id,organization_id,kind,person_id,membership_id,amount,created_at,due_date,outcome,decided_at,decided_by_id,decision_reason)"
+                            + " SELECT '" + UUID.randomUUID() + "',organization_id,kind,person_id,membership_id,amount,created_at,due_date,'EXEMPTED',CURRENT_TIMESTAMP,'"
                             + operatorARole + "','Odluka' FROM billing.obligation WHERE id = '" + unpaid + "'",
                     "UPDATE billing.obligation SET amount = 1", "UPDATE billing.obligation SET due_date = '2030-01-01'",
                     "UPDATE billing.payment SET amount = 1", "UPDATE billing.payment SET reference = 'B-2'", "UPDATE billing.payment SET collected_on = '2020-01-01'",
@@ -298,17 +298,18 @@ class PostgresBillingIT {
         UUID membership = membershipOf(obligation);
         UUID request = registry.request(caller(operatorA), operatorARole, new Request(person, category, SEASON.plusYears(2), SEASON.plusYears(3), null)).membership().id();
 
-        String open = "INSERT INTO billing.obligation(id,organization_id,membership_id,amount,created_at,due_date) VALUES (?,?,?,?,CURRENT_TIMESTAMP,?::date)";
+        String open = "INSERT INTO billing.obligation(id,organization_id,kind,person_id,membership_id,amount,created_at,due_date)"
+                + " SELECT ?,?,'MEMBERSHIP_FEE',m.person_id,m.id,?,CURRENT_TIMESTAMP,?::date FROM membership.membership m WHERE m.id = ?";
         // An obligation belongs to an approved membership of its association and keeps the amount of its price.
-        assertSqlState("23514", () -> execute(open, UUID.randomUUID(), a, request, 100, SEASON.toString()));
-        assertSqlState("23514", () -> execute(open, UUID.randomUUID(), b, membership, 100, SEASON.toString()));
-        assertSqlState("23505", () -> execute(open, UUID.randomUUID(), a, membership, 100, SEASON.toString()));
+        assertSqlState("23514", () -> execute(open, UUID.randomUUID(), a, 100, SEASON.toString(), request));
+        assertSqlState("23514", () -> execute(open, UUID.randomUUID(), b, 100, SEASON.toString(), membership));
+        assertSqlState("23505", () -> execute(open, UUID.randomUUID(), a, 100, SEASON.toString(), membership));
         // The migration account may open an obligation for an approved membership, as the migration does for earlier approvals.
         UUID thirdMembership = membershipOf(third);
         execute("DELETE FROM billing.obligation WHERE id = ?", third);
-        assertSqlState("23514", () -> execute(open, UUID.randomUUID(), a, thirdMembership, 90, SEASON.toString()));
+        assertSqlState("23514", () -> execute(open, UUID.randomUUID(), a, 90, SEASON.toString(), thirdMembership));
         UUID reopened = UUID.randomUUID();
-        execute(open, reopened, a, thirdMembership, 100, SEASON.toString());
+        execute(open, reopened, a, 100, SEASON.toString(), thirdMembership);
         assertSqlState("23514", () -> execute("UPDATE billing.obligation SET outcome = 'CLOSED' WHERE id = ?", other));
 
         // A full payment of an undecided obligation, by staff of the association, collected by today.

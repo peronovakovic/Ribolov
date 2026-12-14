@@ -1,4 +1,4 @@
-package ba.ribolov.billing.internal.domain;
+package ba.ribolov.billing.model;
 
 import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.organizations.model.Organization;
@@ -73,7 +73,7 @@ public class Payment {
         if (method == null) throw new IllegalArgumentException("Izaberite način plaćanja.");
         this.method = method;
         this.amount = parse(amount);
-        if (this.amount.compareTo(obligation.getAmount()) != 0) throw new IllegalArgumentException("Iznos uplate mora biti jednak iznosu članarine ("
+        if (this.amount.compareTo(obligation.getAmount()) != 0) throw new IllegalArgumentException("Iznos uplate mora biti jednak iznosu " + (obligation.getKind() == Obligation.Kind.PERMIT ? "dozvole" : "članarine") + " ("
                 + obligation.getAmount().toPlainString().replace('.', ',') + " KM). Djelimične i neraspoređene uplate se još ne evidentiraju.");
         if (collectedOn == null) throw new IllegalArgumentException("Unesite datum naplate.");
         if (collectedOn.isAfter(today)) throw new IllegalArgumentException("Datum naplate ne može biti u budućnosti.");

@@ -68,7 +68,7 @@ erDiagram
     ROLE_ASSIGNMENT ||--o{ MEMBERSHIP_EVENT : autor
 ```
 
-Sve pripada modulu `membership`, koji ima vlastite HTTP rute i historiju promjena. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `people :: model`. Izlaže `membership :: model` za veze naplate i budućih dozvola; to drugim modulima ne daje pravo upisa. Pri odobravanju zahtjeva objavljuje događaj `MembershipApproved` iz `membership :: api`, na koji modul `billing` u istoj transakciji otvara obavezu članarine.
+Sve pripada modulu `membership`, koji ima vlastite HTTP rute i historiju promjena. Zavisi od `access :: api`, `access :: model`, `organizations :: model` i `people :: model`. Izlaže `membership :: model` za veze naplate; to drugim modulima ne daje pravo upisa. Pri odobravanju zahtjeva objavljuje događaj `MembershipApproved` iz `membership :: api`, na koji modul `billing` u istoj transakciji otvara obavezu članarine.
 
 Veze su JPA relacije sa stranim ključevima. Nema kolone `code` ni skalarnih referenci u entitetima. Stanje članstva je enum. Autor zahtjeva, cijene i svake promjene je dodjela uloge, pa historija nosi i korisnika i ulogu u kojoj je radio.
 
@@ -112,7 +112,7 @@ Web ima karticu „Članstvo” za administratora i operatera udruženja. Lista 
 ## Šta nije obuhvaćeno
 
 - Članski broj i članska kartica (CLA-04).
-- Lista povezanih dozvola pri suspenziji ili prekidu (CLA-05), jer dozvole još ne postoje.
+- Lista povezanih dozvola pri suspenziji ili prekidu (CLA-05). Dozvole postoje od V013, ali ih suspenzija i prekid članstva još ne prikazuju.
 - Zahtjev i otkazivanje iz portala ribolovca te prikaz vlastitih članstava ribolovcu.
 - Članstvo osobe koju vodi samo drugo udruženje (OSO-06) i uvoz postojećih članstava.
 - Suspenzija s odgođenim početkom, preimenovanje kategorije i ekran historije cjenovnika.

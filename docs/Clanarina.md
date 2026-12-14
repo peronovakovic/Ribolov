@@ -48,7 +48,7 @@ Oznaku kategorije administrator zadaje pri unosu kategorije i može je kasnije p
 
 Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nastavka:
 
-- **Obaveza pripada modulu `billing`.** Specifikacija uplate i ispravke stavlja u cjelinu „Uplate”, a ista obaveza će kasnije služiti i zahtjevima za dozvolu (UPL-01). Članstvo samo objavljuje da je zahtjev odobren.
+- **Obaveza pripada modulu `billing`.** Specifikacija uplate i ispravke stavlja u cjelinu „Uplate”, a od migracije V013 isti registar obaveza i uplata služi i zahtjevima za dozvole (UPL-01); vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md). Članstvo samo objavljuje da je zahtjev odobren.
 - **Rok plaćanja** je prvi dan perioda ili dan odobravanja, ako je kasniji. Udruženje još ne zadaje poseban rok.
 - **Samo puna uplata.** Neraspoređena uplata s razlogom odstupanja i njeno razrješenje (UPL-03) dolaze kasnije. Do tada se odstupajući iznos ne evidentira.
 - **Jedinstvenost bankovne reference** važi unutar udruženja, jer sistem još ne vodi račune primaoca. Kada računi postoje, granica postaje račun (UPL-04).
@@ -75,7 +75,7 @@ erDiagram
     ROLE_ASSIGNMENT ||--o{ PAYMENT : stornirao
 ```
 
-Obaveza i uplata pripadaju modulu `billing`. Zavisi od `access :: api`, `access :: model`, `organizations :: model`, `people :: model`, `membership :: api` i `membership :: model`.
+Obaveza i uplata pripadaju modulu `billing`. Zavisi od `access :: api`, `access :: model`, `organizations :: model`, `people :: model`, `membership :: api` i `membership :: model`. Za zahtjeve za dozvole izlaže `billing :: model` (obaveza, uplata i službenik) i, u `billing :: api`, ugovore `PermitCharges` i `MembershipStanding`; `billing` ne zavisi od modula `permits`.
 
 Modul `membership` pri odobravanju zahtjeva objavljuje događaj `MembershipApproved` iz `membership :: api`. `billing` ga prima sinhrono, u transakciji odobravanja, i otvara obavezu. Ako otvaranje ne uspije, ni odobravanje se ne upisuje. `billing` ne mijenja članstvo; oznaku kategorije za oslobađanje mijenja `membership`.
 
@@ -85,7 +85,7 @@ Uplata, storno i odluka prije čitanja zaključavaju obavezu. Zato se istovremen
 
 ## Baza i RLS
 
-Migracija V010 dodaje oznaku `exemption_allowed` kategoriji članstva i tabele `billing.obligation` i `billing.payment`. Članstvima koja su već odobrena, suspendovana ili prekinuta dodaje obavezu.
+Migracija V010 dodaje oznaku `exemption_allowed` kategoriji članstva i tabele `billing.obligation` i `billing.payment`. Članstvima koja su već odobrena, suspendovana ili prekinuta dodaje obavezu. Migracija V013 obavezi dodaje vrstu (članarina ili dozvola) i osobu; pravila za obavezu i uplatu dozvole su u dokumentu [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md#baza-i-rls).
 
 - Službenik udruženja čita obaveze i uplate samo svog udruženja. Bez provjerenog identiteta i operativnog konteksta nije vidljiv nijedan red. Administrator sistema, ribočuvar i administrativni kontekst ne vide ništa.
 - Okidač pri upisu obaveze provjerava da članstvo pripada istom udruženju, da je odobreno i da je iznos upravo cijena članstva. Obaveza počinje bez odluke.
@@ -106,6 +106,7 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 - `POST /{id}/payments/{paymentId}/reversal` za storno;
 - `POST /{id}/exemption` i `POST /{id}/closure` za odluku administratora.
 
+Ove rute i kartica 
 U `/api/v1/membership-categories` dodani su polje `exemptionAllowed` i `PUT /{id}/exemption` za promjenu oznake.
 
 Iznosi se razmjenjuju kao tekst s decimalnom tačkom, a datumi kao kalendarski datumi. Izmirena ili odlučena obaveza, zauzeta potvrda ili referenca, ključ operacije upotrijebljen za drugu uplatu i zastarjela verzija daju 409. Radnja rezervisana za administratora daje 403. Tuđa obaveza ili uplata daju 404, isto kao nepostojeći zapis. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
@@ -119,7 +120,7 @@ Web ima karticu „Članarine” za administratora i operatera udruženja. Lista
 - Neraspoređena uplata s pogrešnim iznosom i njeno razrješenje (UPL-03).
 - Povrat novca (UPL-07) i korektivni zapis s iznosom (UPL-06).
 - Računi primaoca, instrukcije za uplatu i poziv na broj.
-- Obaveza za zahtjev za dozvolu, ponovno izdavanje (UPL-05) i provjera dozvola pri stornu (UPL-08), jer dozvole još ne postoje.
+- Lista plaćenih, a neizdatih dozvola (UPL-05) i prikaz dozvola koje zavise od članarine pri njenom stornu (UPL-08). Obaveza dozvole postoji od V013; vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md).
 - Izvoz i izvještaj o naplati (UPL-09) i broj aktivnih članova.
 - Pregled vlastite članarine u portalu ribolovca.
 - Poništavanje oslobađanja ili zatvaranja.

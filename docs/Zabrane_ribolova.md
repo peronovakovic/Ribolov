@@ -1,6 +1,6 @@
 # Zabrane ribolova
 
-Implementirano 10.12.2026. Ovo je prvi dio cjeline „Područja i pravila”: potpune zabrane ribolova koje udruženje objavljuje za područja kojima upravlja (POD-06). Blokada novih zahtjeva za dozvole doći će sa zahtjevima, a prikaz pri kontroli s provjerom dozvole. Za oboje je spreman ugovor `FishingBans`. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 10.12.2026. Ovo je prvi dio cjeline „Područja i pravila”: potpune zabrane ribolova koje udruženje objavljuje za područja kojima upravlja (POD-06). Od zahtjeva za dozvole zabrana blokira unos, odobravanje i izdavanje dozvole čiji obuhvat i period pogađa; vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md). Prikaz pri kontroli dolazi s provjerom dozvole, preko istog ugovora `FishingBans`. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Zabrana
 
@@ -103,6 +103,8 @@ Migracija V012 dodaje šemu `rules` i tabelu `rules.fishing_ban`.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a. Ukidanje zaključava red zabrane.
 
+Od migracije V013 okidač izdate dozvole odbija dozvolu u čijem obuhvatu i periodu djeluje zabrana udruženja izdavaoca.
+
 ## API i web
 
 `/api/v1/fishing-bans` sadrži:
@@ -129,7 +131,6 @@ Web ima karticu „Zabrane ribolova” za administratora i operatera udruženja.
 
 ## Šta nije obuhvaćeno
 
-- Blokada novih zahtjeva za dozvole i ponovna provjera pri izdavanju (POD-06, DOZ-06, DOZ-07, KP-15). Dolaze sa zahtjevima, preko `FishingBans.blocking`.
 - Prikaz zabrane pri kontroli, rezultat „Ribolov je zabranjen na ovoj lokaciji” i terenski paket (PRO-01, OFF-05, KP-19).
 - Javni prikaz aktuelnih zabrana (POD-07) i pregled za savez i ministarstvo.
 - Verzije pravila i uslova, reviri i dijelovi područja (POD-04, POD-05).

@@ -10,7 +10,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = PermitProductController.class)
+@RestControllerAdvice(assignableTypes = {PermitProductController.class, PermitRequestController.class})
 class PermitErrors {
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ProblemDetail> denied(AccessDeniedException error) { return problem(HttpStatus.FORBIDDEN, error.getMessage()); }
@@ -22,15 +22,20 @@ class PermitErrors {
     @ExceptionHandler({OptimisticLockException.class, org.springframework.orm.ObjectOptimisticLockingFailureException.class})
     ResponseEntity<ProblemDetail> stale(Exception error) { return problem(HttpStatus.CONFLICT, "Podaci su promijenjeni. Osvježite pregled i ponovite izmjenu."); }
     @ExceptionHandler({DataIntegrityViolationException.class, org.hibernate.exception.ConstraintViolationException.class})
-    ResponseEntity<ProblemDetail> conflict(Exception error) {
-        return problem(HttpStatus.CONFLICT, "Katalog je u međuvremenu promijenjen ili ponuda nije u skladu s nadležnošću udruženja. Osvježite pregled.");
+    ResponseEntity<ProblemDetail> conflict(Exception error, org.springframework.web.method.HandlerMethod handler) {
+        return problem(HttpStatus.CONFLICT, handler != null && handler.getBeanType() == PermitRequestController.class
+                ? "Zahtjev ili dozvola su u međuvremenu promijenjeni, ili uslovi za dozvolu više nisu ispunjeni. Osvježite pregled."
+                : "Katalog je u međuvremenu promijenjen ili ponuda nije u skladu s nadležnošću udruženja. Osvježite pregled.");
     }
     @ExceptionHandler(IllegalStateException.class)
     ResponseEntity<ProblemDetail> state(IllegalStateException error) { return problem(HttpStatus.CONFLICT, error.getMessage()); }
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<ProblemDetail> invalid(IllegalArgumentException error) { return problem(HttpStatus.BAD_REQUEST, error.getMessage()); }
     @ExceptionHandler(MissingRequestHeaderException.class)
-    ResponseEntity<ProblemDetail> header(MissingRequestHeaderException error) { return problem(HttpStatus.BAD_REQUEST, "Odaberite aktivnu ulogu."); }
+    ResponseEntity<ProblemDetail> header(MissingRequestHeaderException error) {
+        return problem(HttpStatus.BAD_REQUEST, "Idempotency-Key".equalsIgnoreCase(error.getHeaderName())
+                ? "Nedostaje ključ operacije. Osvježite stranicu i ponovite unos." : "Odaberite aktivnu ulogu.");
+    }
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ResponseEntity<ProblemDetail> unreadable(Exception error) {
         return problem(HttpStatus.BAD_REQUEST, "Podaci nisu ispravno uneseni. Provjerite datume, namjenu, trajanje i obavezna polja.");

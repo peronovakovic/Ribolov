@@ -1,4 +1,4 @@
-package ba.ribolov.billing.internal.domain;
+package ba.ribolov.billing.model;
 
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
@@ -13,7 +13,7 @@ final class Staff {
         Objects.requireNonNull(assignment);
         if ((assignment.getRole() != Role.ASSOCIATION_ADMIN && assignment.getRole() != Role.OPERATOR)
                 || assignment.getOrganization() == null || !assignment.getOrganization().getId().equals(organization.getId()))
-            throw new IllegalArgumentException("Uplate vodi administrator ili operater udruženja kojem je članarina dugovana.");
+            throw new IllegalArgumentException("Uplate vodi administrator ili operater udruženja kojem se iznos duguje.");
         return assignment;
     }
 
