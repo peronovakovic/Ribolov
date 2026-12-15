@@ -81,7 +81,7 @@ Za provjeru prijave:
 3. Otvori web na portu 5174 i odaberi „Prijavite se”.
 4. Provjeri da se nakon prijave prikazuje identitet korisnika i da odjava završava na početnom ekranu.
 
-Testni korisnik nema poslovna ovlaštenja. Nisu kreirani demo članovi, dozvole ili uplate. Keycloak administratorski nalog nije aplikacijski korisnik.
+Testni korisnik nema poslovna ovlaštenja. Keycloak administratorski nalog nije aplikacijski korisnik. Izmišljeno demo udruženje s nalozima, osobama i dozvolama pravi `infra/demo/seed-demo.sh`; vidi [demo podatke](../infra/vps/README.md#demo-podaci).
 
 Liveness je na `/actuator/health/liveness`, readiness na `/actuator/health/readiness`, a ukupno stanje na `/actuator/health`. Health detalji nisu javni.
 
