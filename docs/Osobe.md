@@ -130,7 +130,7 @@ Veza iz poruke koristi dio adrese `#account=...`, koji se ne šalje serveru kao 
 
 ## Šta nije obuhvaćeno
 
-- Prikaz vlastitog profila, članstava i dozvola ribolovcu u portalu. Povezani nalog za sada dobija samo ulogu ribolovca.
+- Prikaz vlastitog profila i članstava ribolovcu u portalu. Vlastite dozvole ribolovac vidi od 15.12.2026., kroz [portal ribolovca](Portal_ribolovca.md).
 - Samostalna registracija bez poziva (OSO-02) i izmjene iz korisničkog portala (OSO-09).
 - Fotografija osobe (OSO-01, OSO-04), jer privatna pohrana dokumenata još ne postoji.
 - Povezivanje osobe s drugim udruženjem (OSO-06), spajanje duplikata (OSO-08) i uvoz postojećih evidencija.

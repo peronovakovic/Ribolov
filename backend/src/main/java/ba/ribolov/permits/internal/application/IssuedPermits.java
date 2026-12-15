@@ -278,8 +278,8 @@ public class IssuedPermits {
         return em.createQuery("select p from Permit p where p.replaces = :permit", Permit.class).setParameter("permit", permit)
                 .getResultStream().findFirst().map(IssuedPermits::link).orElse(null);
     }
-    private static PermitLink link(Permit permit) { return new PermitLink(permit.getId(), permit.getNumber()); }
-    private static PermitView view(Permit permit, Instant now) {
+    static PermitLink link(Permit permit) { return new PermitLink(permit.getId(), permit.getNumber()); }
+    static PermitView view(Permit permit, Instant now) {
         var person = permit.getPerson();
         var version = permit.getProductVersion();
         var product = new ProductView(permit.getProduct().getId(), version.getId(), version.getName(), version.getDuration(),
@@ -292,7 +292,7 @@ public class IssuedPermits {
         return "Zabrana na području „" + ban.area().name() + "” važi od " + MOMENT.format(ban.from())
                 + (ban.until() == null ? " do daljnjeg" : " do " + MOMENT.format(ban.until())) + ". Razlog: " + ban.reason();
     }
-    private static AreaView area(FishingArea area) { return new AreaView(area.getId(), area.getName()); }
+    static AreaView area(FishingArea area) { return new AreaView(area.getId(), area.getName()); }
     private static String name(RoleAssignment assignment) { return assignment == null ? null : assignment.getUser().getDisplayName(); }
     private static String money(BigDecimal amount) { return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString(); }
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }

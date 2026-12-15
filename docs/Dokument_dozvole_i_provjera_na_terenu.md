@@ -142,7 +142,7 @@ Demo podaci za probu ovog toka opisani su u [VPS uputstvu](../infra/vps/README.m
 - Zapis kontrole i nalaza (PRO-03, korak 5).
 - Fotografija nosioca (PRO-01, DOZ-13).
 - PDF dozvole, preuzimanje iz portala i slanje e-poštom (DOZ-13, KP-34).
-- Ribolovac koji sam vidi i pokazuje svoju dozvolu u portalu.
+- Ribolovac koji sam vidi i pokazuje svoju dozvolu u portalu. Urađeno 15.12.2026. kao [portal ribolovca](Portal_ribolovca.md).
 
 ## Provjera
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { dateLabel } from '../../shared/api/admin'
-import type { PermitView } from '../../shared/api/issuedPermits'
-import { amountLabel } from '../../shared/api/membership'
-import { durations } from '../../shared/api/permits'
-import { permitQrSvg } from '../../shared/permitQr'
+import { dateLabel } from '../shared/api/admin'
+import type { PermitView } from '../shared/api/issuedPermits'
+import { amountLabel } from '../shared/api/membership'
+import { durations } from '../shared/api/permits'
+import { permitQrSvg } from '../shared/permitQr'
 
 // DOZ-13: the printed copy of a permit. It carries no date of birth; the state comes from the check, not from the paper.
 const props = defineProps<{ permit: PermitView; issuer: string; terms: string | null }>()

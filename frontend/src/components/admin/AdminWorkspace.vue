@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
+import AnglerPermits from '../AnglerPermits.vue'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
 const contexts = ref<AccessContext[]>([])
@@ -9,10 +10,13 @@ const selectedId = ref('')
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
-// Roles that work in this portal: staff with the records, a warden with the check of permits on the water.
-// Every other role only sees its own authorizations.
+// Roles that work in this portal: staff with the records, a warden with the check of permits on the water. An angler sees
+// their own permits apart from any role in an association. Every other role only sees its own authorizations.
 const workspaceRoles: Role[] = ['SYSTEM_ADMIN', 'ASSOCIATION_ADMIN', 'OPERATOR', 'WARDEN']
 const administrative = computed(() => contexts.value.filter(c => workspaceRoles.includes(c.role)))
+const angler = computed(() => contexts.value.find(c => c.role === 'ANGLER'))
+const others = computed(() => contexts.value.filter(c => !workspaceRoles.includes(c.role) && c.role !== 'ANGLER'))
+const workspace = computed(() => loading.value || !!error.value || administrative.value.length > 0 || others.value.length > 0 || !angler.value)
 const heading = computed(() => !administrative.value.length ? 'Vaša ovlaštenja'
   : administrative.value.every(c => c.role === 'WARDEN') ? 'Provjera dozvola'
   : administrative.value.some(c => c.role !== 'OPERATOR' && c.role !== 'WARDEN') ? 'Administracija' : 'Evidencije udruženja')
@@ -33,7 +37,8 @@ async function refresh() {
 onMounted(refresh)
 </script>
 <template>
-  <section class="workspace" aria-labelledby="workspace-heading">
+  <AnglerPermits v-if="angler && !loading" :key="angler.id" :context="angler" />
+  <section v-if="workspace" class="workspace" aria-labelledby="workspace-heading">
     <div class="section-heading"><h2 id="workspace-heading">{{ heading }}</h2>
       <button class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
     </div>
@@ -49,9 +54,8 @@ onMounted(refresh)
       <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" />
       <p v-else>Odaberite ulogu za rad s evidencijama.</p>
     </template>
-    <ul v-else-if="contexts.length" class="context-list">
-      <li v-for="context in contexts" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Vlastiti profil' }}</span>
-        <span v-if="context.role === 'WARDEN'">{{ context.areas.length ? 'Područja: ' + context.areas.map(area => area.name).join(', ') : 'Trenutno nemate dodijeljeno područje.' }}</span></li>
+    <ul v-else-if="others.length" class="context-list">
+      <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
     </ul>
     <p v-else>Vaš nalog još nema aktivna poslovna ovlaštenja. Obratite se administratoru.</p>
   </section>

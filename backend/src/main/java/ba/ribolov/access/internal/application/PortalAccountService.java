@@ -7,6 +7,7 @@ import ba.ribolov.access.model.ApplicationUser;
 import ba.ribolov.access.model.RoleAssignment;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
@@ -17,9 +18,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY)
 class PortalAccountService implements PortalAccounts {
     private final EntityManager em;
+    private final AccessContextService contexts;
     private final boolean databaseContext;
-    PortalAccountService(EntityManager em, @Value("${ribolov.database.identity-context:true}") boolean databaseContext) {
-        this.em = em; this.databaseContext = databaseContext;
+    PortalAccountService(EntityManager em, AccessContextService contexts,
+            @Value("${ribolov.database.identity-context:true}") boolean databaseContext) {
+        this.em = em; this.contexts = contexts; this.databaseContext = databaseContext;
+    }
+
+    public RoleAssignment requireAngler(Caller caller, UUID contextId) {
+        if (caller == null || contextId == null) throw new AccessDeniedException("Odaberite aktivnu ulogu.");
+        var context = contexts.require(caller.issuer(), caller.subject(), contextId);
+        if (context.role() != Role.ANGLER) throw new AccessDeniedException("Izabrana uloga nema pristup ovoj evidenciji.");
+        if (databaseContext) {
+            // The angler role is the operation of this transaction; no administrative role, address or link counts.
+            em.createNativeQuery("""
+                    select set_config('ribolov.operation_assignment_id', :id, true), set_config('ribolov.assignment_id', '', true),
+                           set_config('ribolov.verified_email', '', true), set_config('ribolov.auth_time', '', true),
+                           set_config('ribolov.invitation_hash', '', true), set_config('ribolov.account_invitation_hash', '', true)
+                    """).setParameter("id", contextId.toString()).getSingleResult();
+        }
+        return em.find(RoleAssignment.class, contextId);
     }
 
     public String requireVerified(Caller caller) {

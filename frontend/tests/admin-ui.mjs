@@ -21,6 +21,20 @@ const wardenPermit = { id: uuid(700), number: '2026-000777', state: 'VALID', hol
   person: { id: uuid(701), firstName: 'Jelena', lastName: 'Kovačević', birthDate: '1992-01-27', identityStatus: 'VERIFIED' },
   product: { id: uuid(702), versionId: uuid(703), name: 'Godišnja dozvola', duration: 'CALENDAR_YEAR', areas: [{ id: areaId, name: 'Vrbas – gornji tok' }] },
   startsAt: date, endsAt: '2026-12-31T23:00:00Z', amount: '120.00', issuedAt: date, revokedAt: null }
+// The angler's own permits in the portal: before the account is linked to a person, and after it, with a current permit
+// under a ban and an earlier one replaced under a corrected name.
+const anglerRole = uuid(710)
+const anglerContexts = [{ id: anglerRole, role: 'ANGLER', organization: null, validFrom: date, validUntil: null, areas: [] }]
+let anglerLinked = false
+const ownPermits = () => anglerLinked ? {
+  holder: { firstName: 'Jelena', lastName: 'Kovačević', birthDate: '1992-01-27', identityStatus: 'VERIFIED' },
+  permits: [
+    { permit: wardenPermit, issuer: org.name, terms: 'Ribolov s obale.', revocationReason: null, replaces: { id: uuid(711), number: '2026-000700' },
+      replacedBy: null, bans: [{ area: { id: areaId, name: 'Vrbas – gornji tok' }, from: date, until: null, reason: 'Mrijest mladice' }] },
+    { permit: { ...wardenPermit, id: uuid(711), number: '2026-000700', state: 'REVOKED', holder: 'Jelena Kovač', revokedAt: date },
+      issuer: org.name, terms: 'Ribolov s obale.', revocationReason: 'Ispravka prezimena', replaces: null,
+      replacedBy: { id: uuid(700), number: wardenPermit.number }, bans: [] }],
+  checkedAt: date } : { holder: null, permits: [], checkedAt: date }
 const decodeQr = jsQRModule.default ?? jsQRModule
 /** Draws the QR shown on the page, as a camera would see it, and decodes it here. */
 const readQr = async (page, selector) => {
@@ -189,7 +203,14 @@ try {
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
     if (path === '/api/v1/session') return respond({ subject: 'admin', displayName: 'Test administrator' })
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
-    if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contexts)
+    if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts : contexts)
+    if (path === '/api/v1/portal/permits') {
+      // DOZ-13: the angler reads their own permits in their own angler role, and changes nothing.
+      assert.equal(req.method(), 'GET')
+      assert.equal(req.headers()['x-access-context'], anglerRole, 'The portal acts in the angler role')
+      calls.push({ method: 'GET', resource: 'portal/permits', context: anglerRole })
+      return respond(ownPermits())
+    }
     if(path.startsWith('/api/v1/invitations/')) {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       assert.equal(req.postDataJSON().token, uuid(20)+'.'+'A'.repeat(43))
@@ -1604,8 +1625,41 @@ try {
   assert.equal(await page.locator('video').count(), 0, 'The camera is released after the scan')
   await page.screenshot({ path: '../.cache/warden-check-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The warden check fits a phone')
+
+  // DOZ-13 in the portal, on a phone: an angler whose account represents no person is told how it gets linked.
+  contextMode = 'angler'
+  await page.reload()
+  await checkText(page, 'Moje dozvole')
+  await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
+  assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'An angler has no role of an association to choose')
+  assert.equal(await page.locator('#workspace-heading').count(), 0, 'An angler has no workspace of an association')
+  // Once linked, a current permit shows its QR for the warden, the bans in its coverage and the earlier permits apart.
+  anglerLinked = true
+  await page.getByRole('button', { name: 'Osvježi', exact: true }).click()
+  const own = page.getByRole('article', { name: 'Dozvola broj ' + wardenPermit.number })
+  await own.waitFor()
+  assert.equal(await readQr(page, '.angler-qr svg'), 'RIBOLOV:DOZ:1:' + wardenPermit.number, 'The QR on the phone is the one a warden scans')
+  const card = await own.textContent()
+  for (const text of ['Važeća', 'Godišnja dozvola', org.name, wardenPermit.number, 'Jelena Kovačević', 'Vrbas – gornji tok', 'Zabrana ribolova', 'Mrijest mladice'])
+    assert.ok(card.includes(text), 'The permit card shows ' + text)
+  await checkText(page, 'Jelena Kovačević · rođen/a 27.01.1992.')
+  assert.equal(await page.getByText('Zamijenjena dozvolom ' + wardenPermit.number).isVisible(), false, 'Earlier permits stay folded')
+  await page.getByText('Ranije dozvole (1)', { exact: true }).click()
+  await checkText(page, 'Zamijenjena dozvolom ' + wardenPermit.number)
+  await page.getByText('Razlog: Ispravka prezimena', { exact: false }).waitFor()
+  assert.equal(await page.locator('.angler-qr').count(), 1, 'An earlier permit has no QR to show')
+  // Printing shows the permit document alone.
+  await page.evaluate(() => { window.print = () => {} })
+  await own.getByRole('button', { name: 'Štampaj dokument', exact: true }).click()
+  await page.emulateMedia({ media: 'print' })
+  assert.equal(await page.locator('#app').isVisible(), false, 'Printing shows the document alone')
+  assert.ok((await page.locator('.print-sheet .permit-document').innerText()).includes(wardenPermit.number))
+  await page.emulateMedia({ media: 'screen' })
+  assert.ok(calls.filter(call => call.resource === 'portal/permits').every(call => call.context === anglerRole))
+  await page.screenshot({ path: '../.cache/angler-permits-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The angler portal fits a phone')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a printable permit document with a QR of its number alone, a warden check on a phone by a typed number and by the camera, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a printable permit document with a QR of its number alone, a warden check on a phone by a typed number and by the camera, own permits of an angler with their QR, bans and earlier permits on a phone, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()
