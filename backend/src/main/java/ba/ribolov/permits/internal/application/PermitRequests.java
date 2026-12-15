@@ -9,7 +9,7 @@ import ba.ribolov.billing.model.Obligation;
 import ba.ribolov.billing.model.Refund;
 import ba.ribolov.people.model.IdentityStatus;
 import ba.ribolov.people.model.Person;
-import ba.ribolov.permits.internal.domain.Permit;
+import ba.ribolov.permits.model.Permit;
 import ba.ribolov.permits.internal.domain.PermitProduct;
 import ba.ribolov.permits.internal.domain.PermitRequest;
 import ba.ribolov.permits.internal.domain.PermitRequest.StartMode;

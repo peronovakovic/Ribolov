@@ -1,6 +1,7 @@
 package ba.ribolov.access.api;
 
 import ba.ribolov.access.model.RoleAssignment;
+import ba.ribolov.access.model.TerritorialAuthorization;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
@@ -37,4 +38,12 @@ public interface OperationalAccess {
 
     /** Like {@link #require}, and also returns where the assignment may work right now. */
     Scope requireScope(Caller caller, UUID contextId, Set<Role> allowedRoles);
+
+    /**
+     * The authorization that lets a warden assignment, returned by this interface in the same transaction, work in the
+     * area right now, for a record that must name it.
+     *
+     * @throws AccessDeniedException when the area is not assigned to the warden now
+     */
+    TerritorialAuthorization requireArea(Scope scope, UUID areaId);
 }

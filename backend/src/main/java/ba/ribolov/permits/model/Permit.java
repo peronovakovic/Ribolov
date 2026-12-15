@@ -1,9 +1,12 @@
-package ba.ribolov.permits.internal.domain;
+package ba.ribolov.permits.model;
 
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.people.model.Person;
+import ba.ribolov.permits.internal.domain.PermitProduct;
+import ba.ribolov.permits.internal.domain.PermitRequest;
+import ba.ribolov.permits.internal.domain.ProductVersion;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;

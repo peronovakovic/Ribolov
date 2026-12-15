@@ -135,7 +135,7 @@ public class PermitRequest {
     }
 
     /** Marks the request fulfilled by the permit that was issued for it. */
-    void issued() {
+    public void issued() {
         if (status != Status.APPROVED) throw new IllegalStateException("Dozvola se izdaje za odobren zahtjev. Osvježite pregled.");
         this.status = Status.ISSUED;
     }

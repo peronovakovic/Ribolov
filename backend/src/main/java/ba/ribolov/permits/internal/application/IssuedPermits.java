@@ -5,13 +5,15 @@ import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.billing.api.PermitCharges;
 import ba.ribolov.billing.model.Obligation;
+import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.people.model.IdentityStatus;
 import ba.ribolov.people.model.Person;
-import ba.ribolov.permits.internal.domain.Permit;
-import ba.ribolov.permits.internal.domain.Permit.State;
+import ba.ribolov.permits.api.PermitChecks;
 import ba.ribolov.permits.internal.domain.PermitRequest;
 import ba.ribolov.permits.internal.domain.ProductVersion;
 import ba.ribolov.permits.internal.domain.ProductVersion.Duration;
+import ba.ribolov.permits.model.Permit;
+import ba.ribolov.permits.model.Permit.State;
 import ba.ribolov.rules.api.FishingBans;
 import ba.ribolov.waters.model.FishingArea;
 import jakarta.persistence.EntityManager;
@@ -27,11 +29,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -42,19 +46,13 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
-public class IssuedPermits {
+public class IssuedPermits implements PermitChecks {
     private static final Set<Role> STAFF = Set.of(Role.ASSOCIATION_ADMIN, Role.OPERATOR);
     private static final Set<Role> CHECKERS = Set.of(Role.ASSOCIATION_ADMIN, Role.OPERATOR, Role.WARDEN);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("dd.MM.yyyy. 'u' HH:mm").withZone(PermitRequest.BUSINESS_ZONE);
     private static final Pattern NUMBER = Pattern.compile("\\d{4}-\\d{6}");
     private static final int PAGE = 50;
 
-    /**
-     * PRO-01: the outcome of a check for the chosen area and moment. A permit that is revoked, not yet valid or expired at
-     * the moment is not valid anywhere; otherwise the coverage and the bans in the chosen area decide.
-     * VALID_AREA_NOT_CHOSEN means that the permit is valid at the moment, but no area was chosen.
-     */
-    public enum Verdict { VALID, VALID_AREA_NOT_CHOSEN, NOT_COVERED, FISHING_BANNED, NOT_YET_VALID, EXPIRED, REVOKED }
     /** Whether the coverage of the permit includes the chosen area. */
     public enum Coverage { COVERED, NOT_COVERED, NOT_CHOSEN }
 
@@ -149,17 +147,14 @@ public class IssuedPermits {
         var scope = access.requireScope(caller, contextId, CHECKERS);
         var context = scope.assignment();
         boolean warden = context.getRole() == Role.WARDEN;
-        String wanted = number == null ? "" : number.strip();
-        if (!NUMBER.matcher(wanted).matches()) throw new IllegalArgumentException("Unesite broj dozvole u obliku GGGG-NNNNNN, na primjer 2026-000123.");
+        String wanted = number(number);
         if (warden) {
             if (areaId == null) throw new IllegalArgumentException("Izaberite područje na kojem provjeravate dozvolu.");
             if (at != null) throw new IllegalArgumentException("Ribočuvar provjerava dozvolu za trenutak provjere.");
             if (!scope.areaIds().contains(areaId)) throw new AccessDeniedException("Ovo područje vam trenutno nije dodijeljeno za provjeru dozvola.");
         }
         // A permit of another association is reported exactly like a missing one.
-        var permit = em.createQuery("select p from Permit p join fetch p.person join fetch p.productVersion where p.number = :number"
-                        + " and p.organization = :organization", Permit.class)
-                .setParameter("number", wanted).setParameter("organization", context.getOrganization()).getResultStream().findFirst()
+        var permit = numbered(context.getOrganization(), wanted)
                 .orElseThrow(() -> new EntityNotFoundException("Dozvola s tim brojem nije pronađena među dozvolama udruženja."));
         FishingArea area = null;
         if (areaId != null) area = em.createQuery("select distinct a from AreaJurisdiction j join j.area a where j.organization = :organization"
@@ -168,19 +163,9 @@ public class IssuedPermits {
                 .orElseThrow(() -> new EntityNotFoundException("Područje nije dostupno."));
         var checkedAt = now();
         var moment = at == null ? checkedAt : at.truncatedTo(ChronoUnit.MICROS);
-        var coverageAreas = permit.getProductVersion().getAreas();
-        var coverage = area == null ? Coverage.NOT_CHOSEN
-                : coverageAreas.stream().anyMatch(item -> item.getId().equals(areaId)) ? Coverage.COVERED : Coverage.NOT_COVERED;
-        // Bans in effect at the moment in the chosen area, or anywhere in the coverage when no area was chosen.
-        var inEffect = bans.blocking(area == null ? coverageAreas : List.of(area), moment, moment.plus(1, ChronoUnit.MICROS)).stream()
-                .map(ban -> new BanView(new AreaView(ban.areaId(), ban.areaName()), ban.from(), ban.until(), ban.reason())).toList();
-        var verdict = switch (permit.stateAt(moment)) {
-            case REVOKED -> Verdict.REVOKED;
-            case UPCOMING -> Verdict.NOT_YET_VALID;
-            case EXPIRED -> Verdict.EXPIRED;
-            case VALID -> coverage == Coverage.NOT_COVERED ? Verdict.NOT_COVERED : coverage == Coverage.NOT_CHOSEN ? Verdict.VALID_AREA_NOT_CHOSEN
-                    : inEffect.isEmpty() ? Verdict.VALID : Verdict.FISHING_BANNED;
-        };
+        var assessment = assess(permit, area, moment);
+        var verdict = assessment.verdict();
+        var inEffect = assessment.bans();
         String message = switch (verdict) {
             case REVOKED -> "Dozvola je opozvana " + MOMENT.format(permit.getRevokedAt()) + ". Razlog: " + permit.getRevocationReason();
             case NOT_YET_VALID -> "Dozvola još ne važi. Važi od " + MOMENT.format(permit.getStartsAt()) + " do " + MOMENT.format(permit.getEndsAt()) + ".";
@@ -199,7 +184,43 @@ public class IssuedPermits {
             message += (message.endsWith(".") ? "" : ".") + " Zamijenjena je dozvolom " + replacedBy.number() + ".";
         // Staff accounts of the association stay hidden from a warden, also by the row policies.
         return new Check(view(permit, checkedAt), warden ? null : name(permit.getRevokedBy()), permit.getRevocationReason(), moment,
-                area == null ? null : area(area), verdict, message, coverage, inEffect, checkedAt);
+                area == null ? null : area(area), verdict, message, assessment.coverage(), inEffect, checkedAt);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public Optional<Checked> checkAt(Organization issuer, String number, FishingArea area, Instant moment) {
+        return numbered(issuer, number(number)).filter(permit -> !moment.isBefore(permit.getIssuedAt()))
+                .map(permit -> new Checked(permit, assess(permit, area, moment).verdict()));
+    }
+
+    private record Assessment(Verdict verdict, Coverage coverage, List<BanView> bans) {}
+    /** The outcome for the area, or for the coverage of the permit when no area was chosen, at the moment. */
+    private Assessment assess(Permit permit, FishingArea area, Instant moment) {
+        var coverageAreas = permit.getProductVersion().getAreas();
+        var coverage = area == null ? Coverage.NOT_CHOSEN
+                : coverageAreas.stream().anyMatch(item -> item.getId().equals(area.getId())) ? Coverage.COVERED : Coverage.NOT_COVERED;
+        // Bans in effect at the moment in the chosen area, or anywhere in the coverage when no area was chosen.
+        var inEffect = bans.blocking(area == null ? coverageAreas : List.of(area), moment, moment.plus(1, ChronoUnit.MICROS)).stream()
+                .map(ban -> new BanView(new AreaView(ban.areaId(), ban.areaName()), ban.from(), ban.until(), ban.reason())).toList();
+        var verdict = switch (permit.stateAt(moment)) {
+            case REVOKED -> Verdict.REVOKED;
+            case UPCOMING -> Verdict.NOT_YET_VALID;
+            case EXPIRED -> Verdict.EXPIRED;
+            case VALID -> coverage == Coverage.NOT_COVERED ? Verdict.NOT_COVERED : coverage == Coverage.NOT_CHOSEN ? Verdict.VALID_AREA_NOT_CHOSEN
+                    : inEffect.isEmpty() ? Verdict.VALID : Verdict.FISHING_BANNED;
+        };
+        return new Assessment(verdict, coverage, inEffect);
+    }
+    private Optional<Permit> numbered(Organization issuer, String number) {
+        return em.createQuery("select p from Permit p join fetch p.person join fetch p.productVersion where p.number = :number"
+                        + " and p.organization = :organization", Permit.class)
+                .setParameter("number", number).setParameter("organization", issuer).getResultStream().findFirst();
+    }
+    private static String number(String value) {
+        String number = value == null ? "" : value.strip();
+        if (!NUMBER.matcher(number).matches()) throw new IllegalArgumentException("Unesite broj dozvole u obliku GGGG-NNNNNN, na primjer 2026-000123.");
+        return number;
     }
 
     /** DOZ-10 and DOZ-11: the administrator of the issuer revokes a permit that has not ended; it is never undone. */

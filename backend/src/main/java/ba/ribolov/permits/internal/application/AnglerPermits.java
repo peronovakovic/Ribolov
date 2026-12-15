@@ -6,7 +6,7 @@ import ba.ribolov.people.model.Person;
 import ba.ribolov.permits.internal.application.IssuedPermits.BanView;
 import ba.ribolov.permits.internal.application.IssuedPermits.PermitLink;
 import ba.ribolov.permits.internal.application.IssuedPermits.PermitView;
-import ba.ribolov.permits.internal.domain.Permit;
+import ba.ribolov.permits.model.Permit;
 import ba.ribolov.permits.internal.domain.ProductVersion;
 import ba.ribolov.rules.api.FishingBans;
 import jakarta.persistence.EntityManager;

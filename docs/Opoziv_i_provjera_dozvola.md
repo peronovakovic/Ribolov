@@ -81,7 +81,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 - **Provjeravaju službenici udruženja.** Ribočuvar u dodijeljenim područjima dodan je 15.12.2026., zajedno s QR-om na dokumentu dozvole; vidi [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md). Ribolovac za vlastite dozvole, offline paket i ograničenje ručnog unosa broja (API-02) i dalje dolaze kasnije. Službenik i inače vidi sve dozvole svog udruženja, pa za njega ograničenje nije uvedeno.
 - **Bez fotografije.** Fotografija nosioca još ne postoji. Web traži da službenik uporedi ime i datum rođenja s ličnim dokumentom.
 - **Ime nosioca je ime pri izdavanju.** Detalji pokazuju i sadašnje ime iz evidencije kada se razlikuje.
-- **Provjera nije kontrola.** Provjera se ne evidentira; zapis kontrole dolazi s terenskim radom.
+- **Provjera nije kontrola.** Provjera se ne evidentira. Ribočuvar kontrolu čuva zasebno; vidi [Zapis kontrole](Zapis_kontrole.md).
 - **Autor i vrijeme su na zapisu.** Opoziv se ne upisuje u administrativni audit.
 
 ## Model i granice modula

@@ -2,7 +2,7 @@ package ba.ribolov.permits.internal.web;
 
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.permits.internal.application.IssuedPermits;
-import ba.ribolov.permits.internal.domain.Permit;
+import ba.ribolov.permits.model.Permit;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;

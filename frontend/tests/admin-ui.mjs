@@ -64,6 +64,9 @@ const writeQrVideo = async (path, text) => {
   await writeFile(path, Buffer.concat([Buffer.from(`YUV4MPEG2 W${width} H${height} F10:1 Ip A1:1 C420jpeg\n`), frame, frame]))
 }
 let areas = [], territories = [], contextMode = 'admin'
+// Inspections saved by the warden, the latest first; the first attempt to save one may lose its answer on the way.
+const inspections = []
+let loseAnswer = false
 const operator = uuid(9)
 contexts.push({ id: operator, role: 'OPERATOR', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null, areas: [] })
 let people = [], personEvents = []
@@ -606,6 +609,41 @@ try {
       Object.assign(item, { status: rest.endsWith('/rejection') ? 'REJECTED' : 'CANCELLED', version: item.version + 1, closedBy: actor, closedAt: now,
         closeReason: body.reason.trim(), payment: item.payment && 'CLOSED' })
       return respond(requestDetails(item))
+    }
+    if (path === '/api/v1/inspections' || path.startsWith('/api/v1/inspections/')) {
+      const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/inspections'.length), now = new Date().toISOString(), warden = staff === wardenRole
+      assert.ok(warden || staff === association, 'Inspections are open to their warden and to the administrator of the association')
+      // A warden does not see the accounts of the association's staff.
+      const seen = item => ({ ...item, supplements: item.supplements.map(entry => ({ ...entry, author: warden ? null : entry.author })) })
+      if (req.method() === 'GET') {
+        calls.push({ method: 'GET', resource: 'inspections', context: staff, body: Object.fromEntries(url.searchParams) })
+        const wanted = url.searchParams.get('finding')
+        return respond({ items: inspections.filter(item => !wanted || item.finding === wanted).map(seen), page: 0, hasNext: false })
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = JSON.parse(req.postData())
+      calls.push({ method: req.method(), resource: 'inspections' + rest, context: staff, body })
+      assert.match(body.id, /^[0-9a-f-]{36}$/)
+      if (rest === '') {
+        assert.ok(warden, 'Only a warden saves an inspection')
+        assert.equal(body.areaId, areaId)
+        const earlier = inspections.find(item => item.id === body.id)
+        if (earlier) return respond(seen(earlier))
+        assert.ok(body.note || (body.finding === 'NO_IRREGULARITY' && body.verdict === 'VALID'), 'Everything but a valid permit is explained')
+        assert.equal(body.finding === 'IRREGULARITY', body.irregularity !== null)
+        const { id, areaId: _, number, ...data } = body
+        const item = { id, recordedAt: now, inspector: 'Čuvar Marko', area: { id: areaId, name: 'Vrbas – gornji tok' }, locationMethod: 'MANUAL', ...data, number,
+          permit: data.document === 'PERMIT' ? { id: wardenPermit.id, number, holder: wardenPermit.holder } : null,
+          checkedAt: data.document === 'UNKNOWN_NUMBER' ? now : data.checkedAt, supplements: [] }
+        inspections.unshift(item)
+        if (loseAnswer) { loseAnswer = false; return route.abort('connectionreset') }
+        return respond(seen(item), 201)
+      }
+      const item = inspections.find(candidate => rest === '/' + candidate.id + '/supplements')
+      assert.ok(item && body.text.trim())
+      item.supplements.push({ id: body.id, kind: warden ? 'SUPPLEMENT' : 'ADMINISTRATIVE_NOTE', author: warden ? 'Čuvar Marko' : 'Test administrator',
+        text: body.text.trim(), addedAt: now })
+      return respond(seen(item), 201)
     }
     if (path === '/api/v1/permits' || path.startsWith('/api/v1/permits/')) {
       const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/permits'.length), now = new Date().toISOString()
@@ -1625,6 +1663,80 @@ try {
   assert.equal(await page.locator('video').count(), 0, 'The camera is released after the scan')
   await page.screenshot({ path: '../.cache/warden-check-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The warden check fits a phone')
+  // UI-03 and SIN-02: a valid permit without an irregularity is saved with one click, and a lost answer makes no second one.
+  const shownCheck = calls.length
+  loseAnswer = true
+  await page.getByRole('button', { name: 'Sačuvaj kontrolu', exact: true }).click()
+  await checkText(page, 'Veza sa serverom nije uspjela. Provjerite mrežu i pokušajte ponovo.')
+  await page.getByRole('button', { name: 'Sačuvaj kontrolu', exact: true }).click()
+  await page.getByText('Pronaći ćete je među svojim kontrolama.', { exact: false }).waitFor()
+  assert.equal(calls.length, shownCheck + 2)
+  assert.deepEqual(calls.at(-1), calls.at(-2), 'The second attempt repeats the same inspection')
+  assert.equal(inspections.length, 1)
+  const { id: _id, checkedAt: checkedMoment, ...savedCheck } = calls.at(-1).body
+  assert.deepEqual(savedCheck, { areaId, document: 'PERMIT', number: wardenPermit.number, numberSource: 'QR', verdict: 'VALID', finding: 'NO_IRREGULARITY',
+    irregularity: null, note: null })
+  assert.ok(Date.parse(checkedMoment), 'The inspection names the time of the check')
+  assert.equal(await page.getByRole('button', { name: 'Sačuvaj kontrolu', exact: true }).count(), 0, 'A saved inspection is not saved again')
+  // A number that was not found keeps its own record, whatever is typed afterwards.
+  await page.getByLabel('Broj dozvole').fill('2026-000999')
+  await page.getByRole('button', { name: 'Provjeri broj', exact: true }).click()
+  await page.locator('.warden-result.negative').waitFor()
+  assert.ok(await page.getByRole('button', { name: 'Sačuvaj kontrolu', exact: true }).isDisabled(), 'The warden chooses the finding')
+  await page.getByLabel('Nije moguće potvrditi').check()
+  await page.getByLabel('Zašto nalaz nije moguće potvrditi').fill('Broj je nečitak')
+  await page.getByLabel('Broj dozvole').fill('2026-0009')
+  await page.getByRole('button', { name: 'Sačuvaj kontrolu', exact: true }).click()
+  await page.getByText('Pronaći ćete je među svojim kontrolama.', { exact: false }).waitFor()
+  assert.equal(inspections[0].number, '2026-000999')
+  assert.equal(inspections[0].numberSource, 'TYPED')
+  // KON-03: without a permit the finding is recorded and no person is named.
+  await page.reload()
+  await page.getByRole('button', { name: 'Kontrola bez dozvole ili sa starim dokumentom', exact: true }).click()
+  await page.getByLabel('Uočena nepravilnost').check()
+  await page.getByLabel('Vrsta nepravilnosti').selectOption('NO_VALID_PERMIT')
+  await page.getByLabel('Opis nepravilnosti').fill('Nije imao dozvolu kod sebe')
+  await checkText(page, 'Ne upisujte ime, broj ličnog dokumenta ni druge lične podatke osobe.')
+  await page.screenshot({ path: '../.cache/warden-inspection-mobile.png', fullPage: true })
+  await page.getByRole('button', { name: 'Sačuvaj kontrolu', exact: true }).click()
+  await page.getByText('Pronaći ćete je među svojim kontrolama.', { exact: false }).waitFor()
+  assert.deepEqual({ ...calls.at(-1).body, id: null }, { id: null, areaId, document: 'NOT_PRESENTED', number: null, numberSource: null, checkedAt: null,
+    verdict: null, finding: 'IRREGULARITY', irregularity: 'NO_VALID_PERMIT', note: 'Nije imao dozvolu kod sebe' })
+  // KON-04: the warden reads its inspections and adds to one; the finding stays.
+  await page.getByRole('button', { name: 'Moje kontrole', exact: true }).click()
+  await checkText(page, 'Ribolov bez važeće dozvole')
+  assert.equal(await page.locator('.inspection').count(), 3)
+  await page.locator('.inspection').first().getByRole('button', { name: 'Dodaj dopunu', exact: true }).click()
+  await page.getByLabel('Šta ispravljate ili dopunjavate i zašto').fill('Dozvolu je naknadno pokazao')
+  await page.getByRole('button', { name: 'Sačuvaj dopunu', exact: true }).click()
+  await checkText(page, 'Dopuna je sačuvana uz kontrolu.')
+  await checkText(page, 'Dozvolu je naknadno pokazao')
+  await page.screenshot({ path: '../.cache/warden-inspections-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Inspections fit a phone')
+
+  // The administrator of the association reads them all and adds a note; the other roles have no such record.
+  contextMode = 'admin'
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.reload()
+  for (const other of [sys, operator]) {
+    await page.getByLabel('Aktivna uloga').selectOption(other)
+    await page.locator('.admin-tabs button').first().waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Kontrole', exact: true }).count(), 0, 'Only the administrator of the association reads inspections')
+  }
+  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await page.getByRole('button', { name: 'Kontrole', exact: true }).click()
+  await page.locator('.inspection').nth(2).waitFor()
+  await page.locator('.inspections .admin-toolbar select').selectOption('IRREGULARITY')
+  await page.waitForFunction(() => document.querySelectorAll('.inspection').length === 1)
+  assert.deepEqual(calls.at(-1).body, { page: '0', finding: 'IRREGULARITY' })
+  await page.getByRole('button', { name: 'Dodaj napomenu', exact: true }).click()
+  await page.getByLabel('Napomena administratora').fill('Upozoren pismeno')
+  await page.getByRole('button', { name: 'Sačuvaj napomenu', exact: true }).click()
+  await checkText(page, 'Napomena je sačuvana uz kontrolu.')
+  assert.equal(calls.at(-1).resource, 'inspections/' + inspections[0].id + '/supplements')
+  for (const text of ['Dopuna ribočuvara', 'Napomena administratora', 'Upozoren pismeno']) await checkText(page, text)
+  await page.screenshot({ path: '../.cache/admin-inspections.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
 
   // DOZ-13 in the portal, on a phone: an angler whose account represents no person is told how it gets linked.
   contextMode = 'angler'
@@ -1659,7 +1771,7 @@ try {
   await page.screenshot({ path: '../.cache/angler-permits-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The angler portal fits a phone')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a printable permit document with a QR of its number alone, a warden check on a phone by a typed number and by the camera, own permits of an angler with their QR, bans and earlier permits on a phone, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a printable permit document with a QR of its number alone, a warden check on a phone by a typed number and by the camera, inspections saved once with their findings and supplements, own permits of an angler with their QR, bans and earlier permits on a phone, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

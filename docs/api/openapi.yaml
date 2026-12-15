@@ -3427,6 +3427,183 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo administratoru udruženja, za zabrane njegovog udruženja koje važe ili su zakazane. Svježa prijava unutar 5 minuta se ne traži. Ukidanje važi odmah i događa se jednom. Zakazana zabrana ukinuta prije početka je povučena (WITHDRAWN) i nikad ne važi.
+  /api/v1/inspections:
+    get:
+      operationId: listInspections
+      summary: Kontrole ribočuvara, ili svih ribočuvara udruženja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/InspectionContext'
+      - name: finding
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/InspectionFinding'
+        description: Samo kontrole s ovim nalazom.
+      - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InspectionPage'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga, ili ribočuvar bez važećeg područja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Ribočuvar dobija vlastite kontrole u udruženju, a administrator udruženja sve kontrole udruženja, najnovije prvo, po 50 na stranici. Operater nema pristup.
+    post:
+      operationId: saveInspection
+      summary: Čuvanje potvrđene kontrole
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/InspectionContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveInspection'
+      responses:
+        '200':
+          description: Ista kontrola je već sačuvana; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+        '201':
+          description: Kontrola je sačuvana; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+        '400':
+          description: Neispravan zahtjev, nedostaje nalaz, vrsta nepravilnosti ili napomena, ili je broj neispravan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF, ili područje ribočuvaru sada nije dodijeljeno
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Dozvola s tim brojem ne postoji među dozvolama udruženja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Isti identifikator s drugim sadržajem, promijenjena presuda, provjera starija od jednog sata ili nepoznat broj koji sada postoji
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Samo ribočuvar, na području koje mu je sada dodijeljeno. Sačuvana kontrola se ne mijenja i ne briše. Ponovljeno slanje s istim id i istim sadržajem vraća već sačuvanu kontrolu.
+  /api/v1/inspections/{id}/supplements:
+    post:
+      operationId: supplementInspection
+      summary: Dopuna kontrole ili administrativna napomena
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/InspectionContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplementInspection'
+      responses:
+        '200':
+          description: Ista dopuna je već sačuvana; kontrola sa svim dopunama, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+        '201':
+          description: Dopuna je sačuvana; kontrola sa svim dopunama, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+        '400':
+          description: Neispravan zahtjev ili nedostaje tekst
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga ili CSRF, ili ribočuvar bez važećeg područja
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Kontrola ne postoji ili nije dostupna ovoj ulozi
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Isti identifikator s drugim sadržajem
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Ribočuvar dopunjuje vlastitu kontrolu, a administrator udruženja dodaje administrativnu napomenu. Izvorni nalaz se ne mijenja.
   /api/v1/permit-requests:
     get:
       operationId: listPermitRequests
@@ -7772,6 +7949,244 @@ components:
       - EXPIRED
       - REVOKED
       description: Stanje dozvole za trenutak (DOZ-10). REVOKED ima prednost; ostala stanja slijede iz perioda [startsAt, endsAt).
+    InspectionDocument:
+      type: string
+      enum:
+      - PERMIT
+      - UNKNOWN_NUMBER
+      - OLD_DOCUMENT
+      - NOT_PRESENTED
+      description: Šta je predočeno. PERMIT je dozvola iz evidencije udruženja, UNKNOWN_NUMBER broj koji udruženje nije izdalo, OLD_DOCUMENT stari papirni dokument, a NOT_PRESENTED znači da dozvola nije predočena.
+    InspectionNumberSource:
+      type: string
+      enum:
+      - QR
+      - TYPED
+      description: Da li je broj skeniran ili ukucan.
+    InspectionFinding:
+      type: string
+      enum:
+      - NO_IRREGULARITY
+      - IRREGULARITY
+      - INCONCLUSIVE
+      description: Nalaz ribočuvara; nepravilnost nije utvrđen prekršaj.
+    InspectionIrregularity:
+      type: string
+      enum:
+      - NO_VALID_PERMIT
+      - ANOTHERS_PERMIT
+      - PLACE_NOT_ALLOWED
+      - GEAR_OR_METHOD
+      - CATCH
+      - OTHER
+      description: Vrsta uočene nepravilnosti.
+    InspectionPermit:
+      type: object
+      required:
+      - id
+      - number
+      - holder
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        holder:
+          type: string
+          description: Ime i prezime nosioca u trenutku izdavanja.
+    InspectionSupplement:
+      type: object
+      required:
+      - id
+      - kind
+      - author
+      - text
+      - addedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - SUPPLEMENT
+          - ADMINISTRATIVE_NOTE
+          description: Dopuna ribočuvara ili napomena administratora udruženja.
+        author:
+          type:
+          - string
+          - 'null'
+          description: Ime autora; uvijek null za ribočuvara.
+        text:
+          type: string
+          maxLength: 1000
+        addedAt:
+          type: string
+          format: date-time
+    Inspection:
+      type: object
+      required:
+      - id
+      - recordedAt
+      - inspector
+      - area
+      - locationMethod
+      - document
+      - number
+      - numberSource
+      - permit
+      - verdict
+      - checkedAt
+      - finding
+      - irregularity
+      - note
+      - supplements
+      properties:
+        id:
+          type: string
+          format: uuid
+        recordedAt:
+          type: string
+          format: date-time
+        inspector:
+          type: string
+        area:
+          $ref: '#/components/schemas/AreaSummary'
+        locationMethod:
+          type: string
+          enum:
+          - MANUAL
+          description: Za sada područje uvijek bira ribočuvar.
+        document:
+          $ref: '#/components/schemas/InspectionDocument'
+        number:
+          type:
+          - string
+          - 'null'
+          description: Predočeni broj, i kada ga udruženje nije izdalo.
+        numberSource:
+          oneOf:
+          - $ref: '#/components/schemas/InspectionNumberSource'
+          - type: 'null'
+          description: null kada nije bilo broja.
+        permit:
+          oneOf:
+          - $ref: '#/components/schemas/InspectionPermit'
+          - type: 'null'
+          description: Samo za PERMIT.
+        verdict:
+          oneOf:
+          - $ref: '#/components/schemas/PermitVerdict'
+          - type: 'null'
+          description: Presuda koju je ribočuvar vidio; samo za PERMIT.
+        checkedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Trenutak podataka servera na kojima je provjera zasnovana; null bez broja.
+        finding:
+          $ref: '#/components/schemas/InspectionFinding'
+        irregularity:
+          oneOf:
+          - $ref: '#/components/schemas/InspectionIrregularity'
+          - type: 'null'
+          description: Samo za nalaz IRREGULARITY.
+        note:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+        supplements:
+          type: array
+          description: Dopune od najstarije.
+          items:
+            $ref: '#/components/schemas/InspectionSupplement'
+    InspectionPage:
+      type: object
+      required:
+      - items
+      - page
+      - hasNext
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Inspection'
+        page:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+    SaveInspection:
+      type: object
+      required:
+      - id
+      - areaId
+      - document
+      - finding
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifikator koji klijent bira prije prvog slanja i ponavlja pri ponovnom slanju iste kontrole.
+        areaId:
+          type: string
+          format: uuid
+          description: Područje koje je ribočuvaru sada dodijeljeno.
+        document:
+          $ref: '#/components/schemas/InspectionDocument'
+        number:
+          type:
+          - string
+          - 'null'
+          maxLength: 20
+          description: Broj oblika GGGG-NNNNNN; obavezan za PERMIT i UNKNOWN_NUMBER, inače se ne šalje.
+        numberSource:
+          oneOf:
+          - $ref: '#/components/schemas/InspectionNumberSource'
+          - type: 'null'
+          description: Obavezan uz broj, inače se ne šalje.
+        checkedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Za PERMIT obavezan; checkedAt iz provjere, najviše jedan sat star.
+        verdict:
+          oneOf:
+          - $ref: '#/components/schemas/PermitVerdict'
+          - type: 'null'
+          description: Za PERMIT obavezan; presuda iz provjere, koju server računa ponovo.
+        finding:
+          $ref: '#/components/schemas/InspectionFinding'
+        irregularity:
+          oneOf:
+          - $ref: '#/components/schemas/InspectionIrregularity'
+          - type: 'null'
+          description: Obavezna za nalaz IRREGULARITY, inače se ne šalje.
+        note:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+          description: Obavezna, osim za nalaz NO_IRREGULARITY uz presudu VALID.
+    SupplementInspection:
+      type: object
+      required:
+      - id
+      - text
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifikator koji klijent bira prije prvog slanja i ponavlja pri ponovnom slanju iste dopune.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
     PermitVerdict:
       type: string
       enum:
@@ -8217,6 +8632,14 @@ components:
         type: string
         format: uuid
       description: ID vlastite trenutno važeće dodjele administratora, operatera ili ribočuvara udruženja; ne ID organizacije.
+    InspectionContext:
+      name: X-Access-Context
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID vlastite trenutno važeće dodjele ribočuvara ili administratora udruženja; ne ID organizacije.
     AnglerContext:
       name: X-Access-Context
       in: header
