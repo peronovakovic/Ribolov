@@ -37,12 +37,14 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Permits issued by an association: their register, the check of a permit for a place and a moment (PRO-01, API-02),
  * revocation (DOZ-10, DOZ-11) and administrative replacement (DOZ-12). Staff of the issuer read and check its permits;
- * only its administrator revokes or replaces one.
+ * only its administrator revokes or replaces one. A warden of the issuer checks a permit by its number, in an area
+ * assigned to it and for the moment of the check (PRO-02), and sees nothing else of the register.
  */
 @Service
 @Transactional
 public class IssuedPermits {
     private static final Set<Role> STAFF = Set.of(Role.ASSOCIATION_ADMIN, Role.OPERATOR);
+    private static final Set<Role> CHECKERS = Set.of(Role.ASSOCIATION_ADMIN, Role.OPERATOR, Role.WARDEN);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("dd.MM.yyyy. 'u' HH:mm").withZone(PermitRequest.BUSINESS_ZONE);
     private static final Pattern NUMBER = Pattern.compile("\\d{4}-\\d{6}");
     private static final int PAGE = 50;
@@ -139,13 +141,21 @@ public class IssuedPermits {
 
     /**
      * PRO-01 and API-02: checks a permit of the association, found by its number, for an area and a moment. Without a
-     * moment the check is for now; without an area the location is not confirmed.
+     * moment the check is for now; without an area the location is not confirmed. A warden checks only in an area
+     * assigned to it and only for now, and does not see who in the association revoked the permit.
      */
     @Transactional(readOnly = true)
     public Check check(OperationalAccess.Caller caller, UUID contextId, String number, UUID areaId, Instant at) {
-        var context = access.require(caller, contextId, STAFF);
+        var scope = access.requireScope(caller, contextId, CHECKERS);
+        var context = scope.assignment();
+        boolean warden = context.getRole() == Role.WARDEN;
         String wanted = number == null ? "" : number.strip();
         if (!NUMBER.matcher(wanted).matches()) throw new IllegalArgumentException("Unesite broj dozvole u obliku GGGG-NNNNNN, na primjer 2026-000123.");
+        if (warden) {
+            if (areaId == null) throw new IllegalArgumentException("Izaberite područje na kojem provjeravate dozvolu.");
+            if (at != null) throw new IllegalArgumentException("Ribočuvar provjerava dozvolu za trenutak provjere.");
+            if (!scope.areaIds().contains(areaId)) throw new AccessDeniedException("Ovo područje vam trenutno nije dodijeljeno za provjeru dozvola.");
+        }
         // A permit of another association is reported exactly like a missing one.
         var permit = em.createQuery("select p from Permit p join fetch p.person join fetch p.productVersion where p.number = :number"
                         + " and p.organization = :organization", Permit.class)
@@ -183,12 +193,13 @@ public class IssuedPermits {
         // A permit revoked after the moment was valid then; the check still says that it is revoked now.
         if (verdict != Verdict.REVOKED && permit.getRevokedAt() != null)
             message += " Dozvola je kasnije opozvana, " + MOMENT.format(permit.getRevokedAt()) + ".";
-        var details = details(permit, checkedAt);
         // The holder of a replaced permit has another document, which the check names (DOZ-12).
-        if (details.replacedBy() != null)
-            message += (message.endsWith(".") ? "" : ".") + " Zamijenjena je dozvolom " + details.replacedBy().number() + ".";
-        return new Check(details.permit(), details.revokedBy(), details.revocationReason(), moment, area == null ? null : area(area), verdict,
-                message, coverage, inEffect, checkedAt);
+        var replacedBy = replacedBy(permit);
+        if (replacedBy != null)
+            message += (message.endsWith(".") ? "" : ".") + " Zamijenjena je dozvolom " + replacedBy.number() + ".";
+        // Staff accounts of the association stay hidden from a warden, also by the row policies.
+        return new Check(view(permit, checkedAt), warden ? null : name(permit.getRevokedBy()), permit.getRevocationReason(), moment,
+                area == null ? null : area(area), verdict, message, coverage, inEffect, checkedAt);
     }
 
     /** DOZ-10 and DOZ-11: the administrator of the issuer revokes a permit that has not ended; it is never undone. */
@@ -259,11 +270,13 @@ public class IssuedPermits {
         return permits.stream().map(permit -> view(permit, now)).toList();
     }
     private Details details(Permit permit, Instant now) {
-        var replacedBy = em.createQuery("select p from Permit p where p.replaces = :permit", Permit.class).setParameter("permit", permit)
-                .getResultStream().findFirst().map(IssuedPermits::link).orElse(null);
         return new Details(view(permit, now), permit.getRequest().getId(), name(permit.getIssuedBy()), name(permit.getRevokedBy()),
                 permit.getRevocationReason(), permit.getProductVersion().getTerms(),
-                permit.getReplaces() == null ? null : link(permit.getReplaces()), replacedBy);
+                permit.getReplaces() == null ? null : link(permit.getReplaces()), replacedBy(permit));
+    }
+    private PermitLink replacedBy(Permit permit) {
+        return em.createQuery("select p from Permit p where p.replaces = :permit", Permit.class).setParameter("permit", permit)
+                .getResultStream().findFirst().map(IssuedPermits::link).orElse(null);
     }
     private static PermitLink link(Permit permit) { return new PermitLink(permit.getId(), permit.getNumber()); }
     private static PermitView view(Permit permit, Instant now) {

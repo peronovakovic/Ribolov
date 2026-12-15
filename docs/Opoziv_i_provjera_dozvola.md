@@ -1,6 +1,6 @@
 # Opoziv i provjera dozvola
 
-Implementirano 14.12.2026. Ovo je treći dio cjeline „Dozvole” (korak 3 plana). Administrator udruženja koje je izdalo dozvolu opoziva je uz razlog (DOZ-10, DOZ-11, KP-16). Administrator i operater tog udruženja provjeravaju dozvolu po broju, za izabrano područje i trenutak (PRO-01, API-02). Zamjena dozvole i povrat novca, uvedeni naknadno, opisani su u [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md); provjera na terenu tek slijedi. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 14.12.2026. Ovo je treći dio cjeline „Dozvole” (korak 3 plana). Administrator udruženja koje je izdalo dozvolu opoziva je uz razlog (DOZ-10, DOZ-11, KP-16). Administrator i operater tog udruženja provjeravaju dozvolu po broju, za izabrano područje i trenutak (PRO-01, API-02). Zamjena dozvole i povrat novca, uvedeni naknadno, opisani su u [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md). Dokument dozvole s QR kodom i provjera koju ribočuvar radi telefonom opisani su u [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md). Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
 ## Stanja dozvole
 
@@ -65,7 +65,7 @@ Ko šta smije:
 | Pregled i provjera dozvola udruženja | Da | Da |
 | Opoziv dozvole udruženja | Da | Ne |
 
-Administrator sistema, ribočuvar i analitičari ne vide izdate dozvole ni provjeru u ovom koraku.
+Administrator sistema i analitičari ne vide izdate dozvole ni provjeru. Ribočuvar od 15.12.2026. provjerava dozvolu na području koje mu je dodijeljeno, za sadašnji trenutak; vidi [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md#provjera-na-terenu).
 
 <a id="odluke"></a>
 
@@ -78,7 +78,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 - **Buduća dozvola se može opozvati.** Tako se ispravlja i dozvola koja još nije počela.
 - **Opoziv ne vraća novac.** Zahtjev ostaje izdat, a uplata ostaje. Zamjena s prenosom osnova naplate (DOZ-12, KP-17) i puni povrat (UPL-07, KP-18) dodani su kao zasebni koraci; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md). Storno uplate za dozvolu (UPL-06, UPL-08) i dalje ne postoji.
 - **Ribolovac se ne obavještava.** Obavještenje u portalu i e-poštom iz DOZ-11 dolazi s portalom ribolovca.
-- **Provjeravaju samo službenici udruženja.** Ribočuvar u dodijeljenim područjima i ribolovac za vlastite dozvole dolaze s terenskom aplikacijom i portalom. Isto važi za QR, offline paket i ograničenje ručnog unosa broja (API-02). Službenik i inače vidi sve dozvole svog udruženja, pa za njega ograničenje nije uvedeno.
+- **Provjeravaju službenici udruženja.** Ribočuvar u dodijeljenim područjima dodan je 15.12.2026., zajedno s QR-om na dokumentu dozvole; vidi [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md). Ribolovac za vlastite dozvole, offline paket i ograničenje ručnog unosa broja (API-02) i dalje dolaze kasnije. Službenik i inače vidi sve dozvole svog udruženja, pa za njega ograničenje nije uvedeno.
 - **Bez fotografije.** Fotografija nosioca još ne postoji. Web traži da službenik uporedi ime i datum rođenja s ličnim dokumentom.
 - **Ime nosioca je ime pri izdavanju.** Detalji pokazuju i sadašnje ime iz evidencije kada se razlikuje.
 - **Provjera nije kontrola.** Provjera se ne evidentira; zapis kontrole dolazi s terenskim radom.
@@ -155,9 +155,9 @@ Web ima karticu „Izdate dozvole” za administratora i operatera udruženja.
 
 - Storno uplate za dozvolu (UPL-06, UPL-08). Zamjena dozvole i puni povrat uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
 - Obavještenje ribolovcu o opozivu u portalu i e-poštom (DOZ-11).
-- Provjera koju radi ribočuvar u dodijeljenim područjima ili ribolovac za vlastite dozvole, QR, offline paket i sinhronizacija opoziva (DOZ-11, DOZ-13, SIN-04).
+- Provjera koju radi ribolovac za vlastite dozvole, offline paket i sinhronizacija opoziva (DOZ-11, SIN-04). Online provjera ribočuvara i dokument dozvole s QR-om uvedeni su naknadno; vidi [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md).
 - Ograničenje ručnog unosa broja protiv masovnog pretraživanja (API-02).
-- Fotografija nosioca i dokument dozvole (PRO-01, DOZ-13).
+- Fotografija nosioca (PRO-01, DOZ-13).
 - Evidencija kontrola i opoziva u administrativnom auditu.
 - Pregled dozvola pri stornu ili povratu članarine i pri suspenziji članstva (UPL-08, CLA-05).
 

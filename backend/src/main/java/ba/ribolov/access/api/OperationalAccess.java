@@ -28,4 +28,13 @@ public interface OperationalAccess {
      * @return the assignment, for JPA relations to the acting user, role and association
      */
     RoleAssignment require(Caller caller, UUID contextId, Set<Role> allowedRoles);
+
+    /**
+     * The assignment as {@link #require} gives it, with the areas where it may work right now: for a warden the areas of
+     * its territorial authorizations while its association manages them, for every other role none.
+     */
+    record Scope(RoleAssignment assignment, Set<UUID> areaIds) {}
+
+    /** Like {@link #require}, and also returns where the assignment may work right now. */
+    Scope requireScope(Caller caller, UUID contextId, Set<Role> allowedRoles);
 }

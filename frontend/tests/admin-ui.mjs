@@ -1,7 +1,10 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import jsQRModule from 'jsqr'
+import { encode } from 'uqr'
 
 const uuid = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const sys = uuid(1), association = uuid(2), orgId = uuid(3), userId = uuid(4)
@@ -13,6 +16,39 @@ const areaId = uuid(30), wardenRole = uuid(7)
 const wardenContexts = [{ id: wardenRole, role: 'WARDEN', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null,
   areas: [{ id: areaId, name: 'Vrbas – gornji tok', validUntil: null }] }]
 const wardens = [{ id: wardenRole, version: 0, user: { id: uuid(8), displayName: 'Čuvar Marko' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null }]
+// The permit a warden checks on the water, by its number and by its QR on the fake camera.
+const wardenPermit = { id: uuid(700), number: '2026-000777', state: 'VALID', holder: 'Jelena Kovačević',
+  person: { id: uuid(701), firstName: 'Jelena', lastName: 'Kovačević', birthDate: '1992-01-27', identityStatus: 'VERIFIED' },
+  product: { id: uuid(702), versionId: uuid(703), name: 'Godišnja dozvola', duration: 'CALENDAR_YEAR', areas: [{ id: areaId, name: 'Vrbas – gornji tok' }] },
+  startsAt: date, endsAt: '2026-12-31T23:00:00Z', amount: '120.00', issuedAt: date, revokedAt: null }
+const decodeQr = jsQRModule.default ?? jsQRModule
+/** Draws the QR shown on the page, as a camera would see it, and decodes it here. */
+const readQr = async (page, selector) => {
+  const size = 400
+  const pixels = await page.locator(selector).evaluate(async (svg, size) => {
+    const image = new Image()
+    image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#fff'; context.fillRect(0, 0, size, size); context.drawImage(image, 0, 0, size, size)
+    return Array.from(context.getImageData(0, 0, size, size).data)
+  }, size)
+  return decodeQr(Uint8ClampedArray.from(pixels), size, size)?.data
+}
+/** A Y4M video of a QR code, which Chrome plays as its fake camera. */
+const writeQrVideo = async (path, text) => {
+  const { data, size } = encode(text, { ecc: 'M', border: 0 })
+  const width = 640, height = 480, module = 10, quiet = 4, side = (size + 2 * quiet) * module
+  const left = (width - side) / 2, top = (height - side) / 2, luma = Buffer.alloc(width * height, 235)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (data[y][x]) for (let dy = 0; dy < module; dy++) {
+    const start = (top + (quiet + y) * module + dy) * width + left + (quiet + x) * module
+    luma.fill(16, start, start + module)
+  }
+  const frame = Buffer.concat([Buffer.from('FRAME\n'), luma, Buffer.alloc(width * height / 2, 128)])
+  await writeFile(path, Buffer.concat([Buffer.from(`YUV4MPEG2 W${width} H${height} F10:1 Ip A1:1 C420jpeg\n`), frame, frame]))
+}
 let areas = [], territories = [], contextMode = 'admin'
 const operator = uuid(9)
 contexts.push({ id: operator, role: 'OPERATOR', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null, areas: [] })
@@ -140,8 +176,12 @@ try {
     await new Promise(resolve => setTimeout(resolve, 250))
   }
   assert.ok(ready, serverLog)
-  browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, timezoneId: 'Europe/Sarajevo' })
+  const cameraVideo = resolve('../.cache/warden-qr.y4m')
+  await mkdir(resolve('../.cache'), { recursive: true })
+  await writeQrVideo(cameraVideo, 'RIBOLOV:DOZ:1:' + wardenPermit.number)
+  browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + cameraVideo] })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, timezoneId: 'Europe/Sarajevo', permissions: ['camera'] })
   page.on('pageerror', e => errors.push(e.message))
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     try {
@@ -548,6 +588,17 @@ try {
     }
     if (path === '/api/v1/permits' || path.startsWith('/api/v1/permits/')) {
       const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/permits'.length), now = new Date().toISOString()
+      if (staff === wardenRole) {
+        // PRO-02: a warden only checks a permit, in its own area and for now.
+        const query = Object.fromEntries(url.searchParams)
+        calls.push({ method: req.method(), resource: 'permits' + rest, context: staff, body: query })
+        assert.ok(req.method() === 'GET' && rest === '/check', 'A warden only checks a permit')
+        assert.equal(query.areaId, areaId, 'A warden checks in its own area')
+        assert.ok(!Object.hasOwn(query, 'at'), 'A warden checks for now')
+        if (query.number !== wardenPermit.number) return respond({ detail: 'Dozvola s tim brojem nije pronađena među dozvolama udruženja.' }, 404)
+        return respond({ permit: wardenPermit, revokedBy: null, revocationReason: null, at: now, area: { id: areaId, name: 'Vrbas – gornji tok' },
+          verdict: 'VALID', message: 'Dozvola važi za izabrano područje i vrijeme.', coverage: 'COVERED', bans: [], checkedAt: now })
+      }
       assert.ok([association, operator].includes(staff), 'Issued permits are kept by association staff only')
       if (req.method() === 'GET') {
         if (rest === '') {
@@ -1292,6 +1343,22 @@ try {
   // The administrator revokes the permit with a reason, after a confirmation that names it and its consequence.
   await page.getByRole('button', { name: 'Otvori dozvolu', exact: true }).click()
   await checkText(page, 'Dozvola broj ' + markoPermit + ' · Važeća')
+  // DOZ-13: the document for printing carries the number and a QR of that number alone, without the date of birth;
+  // printing shows the document only.
+  await page.getByRole('button', { name: 'Dokument za štampu', exact: true }).click()
+  await checkText(page, 'Dokument dozvole broj ' + markoPermit)
+  const sheet = page.locator('#app .permit-document')
+  assert.match(await sheet.innerText(), new RegExp(markoPermit + '[\\s\\S]*Marko Šarić-Ilić[\\s\\S]*Vrbas – donji tok'))
+  assert.ok(!/Rođen|1990/.test(await sheet.innerText()), 'The document shows no date of birth')
+  assert.equal(await readQr(page, '#app .permit-qr svg'), 'RIBOLOV:DOZ:1:' + markoPermit, 'The QR holds the kind of document and the number only')
+  await page.emulateMedia({ media: 'print' })
+  assert.equal(await page.locator('#app').isVisible(), false, 'Printing shows the document alone')
+  assert.ok(await page.locator('.print-sheet .permit-document').isVisible())
+  await page.screenshot({ path: '../.cache/permit-document-print.png', fullPage: true })
+  await page.emulateMedia({ media: 'screen' })
+  assert.equal(await page.locator('.print-sheet').isVisible(), false)
+  await page.locator('.editor').getByRole('button', { name: 'Nazad', exact: true }).click()
+  await checkText(page, 'Dozvola broj ' + markoPermit + ' · Važeća')
   await page.getByRole('button', { name: 'Opozovi dozvolu', exact: true }).click()
   await checkText(page, 'Opoziv dozvole broj ' + markoPermit + ' · Marko Šarić-Ilić')
   await page.getByText('Opoziv se ne može poništiti.', { exact: false }).waitFor()
@@ -1506,12 +1573,39 @@ try {
   await page.getByLabel('Razlog prekida').fill('Pogrešan nalog')
   await page.getByRole('button', { name: 'Potvrdi prekid', exact: true }).click()
   await checkText(page, 'Korisnički nalog: nije povezan')
+  // PRO-01 and PRO-02 on a phone: the warden checks in its own area, by a typed number and by the permit's QR on the camera.
   contextMode = 'warden'
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await checkText(page, 'Područja: Vrbas – gornji tok')
-  assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A warden has no administrative workspace')
+  await checkText(page, 'Provjera dozvola')
+  assert.equal(await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).count(), 0, 'A warden has no records of the association')
+  assert.equal(await page.getByLabel('Područje kontrole').inputValue(), areaId, 'The only area is chosen at once')
+  await page.getByLabel('Broj dozvole').fill(wardenPermit.number.replace('-', ''))
+  await page.getByRole('button', { name: 'Provjeri broj', exact: true }).click()
+  await page.locator('.warden-result.positive .check-verdict strong', { hasText: 'Važi' }).waitFor()
+  assert.deepEqual(calls.at(-1), { method: 'GET', resource: 'permits/check', context: wardenRole, body: { number: wardenPermit.number, areaId } })
+  await checkText(page, 'Rođen/a 27.01.1992. · identitet: potvrđen')
+  await checkText(page, 'Uporedite ime i datum rođenja s ličnim dokumentom ribolovca.')
+  // A number of no permit of the association is a finding; a text that is no number is not sent.
+  await page.getByLabel('Broj dozvole').fill('2026-000999')
+  await page.getByRole('button', { name: 'Provjeri broj', exact: true }).click()
+  await page.locator('.warden-result.negative .check-verdict strong', { hasText: 'Nije pronađena' }).waitFor()
+  const sent = calls.length
+  await page.getByLabel('Broj dozvole').fill('Vrbas')
+  await page.getByRole('button', { name: 'Provjeri broj', exact: true }).click()
+  await checkText(page, 'Unesite broj dozvole u obliku GGGG-NNNNNN, na primjer 2026-000123.')
+  assert.equal(calls.length, sent, 'A text that is no permit number is not sent')
+  // The fake camera shows the permit's QR: the scan reads it, releases the camera and checks at once.
+  await page.getByRole('button', { name: 'Skeniraj QR dozvole', exact: true }).click()
+  await page.locator('.warden-result.positive .check-verdict strong', { hasText: 'Važi' }).waitFor({ timeout: 20000 })
+  assert.equal(calls.length, sent + 1)
+  assert.deepEqual(calls.at(-1).body, { number: wardenPermit.number, areaId })
+  assert.equal(await page.getByLabel('Broj dozvole').inputValue(), wardenPermit.number)
+  assert.equal(await page.locator('video').count(), 0, 'The camera is released after the scan')
+  await page.screenshot({ path: '../.cache/warden-check-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The warden check fits a phone')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a printable permit document with a QR of its number alone, a warden check on a phone by a typed number and by the camera, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()
