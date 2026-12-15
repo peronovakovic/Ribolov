@@ -22,6 +22,7 @@ foreach ($file in 'init.sh', 'bootstrap-admin.sql') {
     Copy-Item -LiteralPath (Join-Path $projectRoot "infra/postgres/$file") -Destination (Join-Path $stage 'postgres')
 }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'infra/keycloak/themes') -Destination (Join-Path $stage 'keycloak') -Recurse
+Copy-Item -LiteralPath (Join-Path $projectRoot 'infra/demo') -Destination (Join-Path $stage 'demo') -Recurse
 Copy-Item -LiteralPath $jar -Destination (Join-Path $stage 'ribolov.jar')
 Copy-Item -LiteralPath $web -Destination (Join-Path $stage 'web') -Recurse
 

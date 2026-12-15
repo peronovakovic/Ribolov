@@ -3,16 +3,19 @@ import { computed, onMounted, ref } from 'vue'
 import { loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AdminConsole from './AdminConsole.vue'
+import WardenCheck from './WardenCheck.vue'
 const contexts = ref<AccessContext[]>([])
 const selectedId = ref('')
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
-// Roles that work with records in this portal; every other role only sees its own authorizations.
-const workspaceRoles: Role[] = ['SYSTEM_ADMIN', 'ASSOCIATION_ADMIN', 'OPERATOR']
+// Roles that work in this portal: staff with the records, a warden with the check of permits on the water.
+// Every other role only sees its own authorizations.
+const workspaceRoles: Role[] = ['SYSTEM_ADMIN', 'ASSOCIATION_ADMIN', 'OPERATOR', 'WARDEN']
 const administrative = computed(() => contexts.value.filter(c => workspaceRoles.includes(c.role)))
 const heading = computed(() => !administrative.value.length ? 'Vaša ovlaštenja'
-  : administrative.value.some(c => c.role !== 'OPERATOR') ? 'Administracija' : 'Evidencije udruženja')
+  : administrative.value.every(c => c.role === 'WARDEN') ? 'Provjera dozvola'
+  : administrative.value.some(c => c.role !== 'OPERATOR' && c.role !== 'WARDEN') ? 'Administracija' : 'Evidencije udruženja')
 const selected = computed(() => administrative.value.find(c => c.id === selectedId.value))
 async function refresh() {
   if (busy.value) return
@@ -42,7 +45,8 @@ onMounted(refresh)
           <option v-for="context in administrative" :key="context.id" :value="context.id">{{ roleNames[context.role] }}{{ context.organization ? ' · ' + context.organization.name : '' }}</option>
         </select>
       </label>
-      <AdminConsole v-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" />
+      <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />
+      <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" />
       <p v-else>Odaberite ulogu za rad s evidencijama.</p>
     </template>
     <ul v-else-if="contexts.length" class="context-list">

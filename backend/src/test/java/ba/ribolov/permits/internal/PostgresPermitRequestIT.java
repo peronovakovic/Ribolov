@@ -126,6 +126,7 @@ class PostgresPermitRequestIT {
                 }
             }
             for (UUID area : areas) {
+                execute("DELETE FROM access.territorial_authorization WHERE area_id = ?", area);
                 execute("DELETE FROM waters.area_jurisdiction WHERE area_id = ?", area);
                 execute("DELETE FROM waters.fishing_area WHERE id = ?", area);
             }
@@ -375,7 +376,7 @@ class PostgresPermitRequestIT {
         assertThat(banned.verdict()).isEqualTo(IssuedPermits.Verdict.FISHING_BANNED);
         assertThat(banned.bans()).singleElement().satisfies(ban -> assertThat(ban.reason()).isEqualTo("Mrijest"));
         assertThatThrownBy(() -> permits.check(caller(operatorB), operatorBRole, permit.number(), null, null)).isInstanceOf(EntityNotFoundException.class);
-        assertThatThrownBy(() -> permits.check(caller(wardenA), wardenARole, permit.number(), null, null)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null)).isInstanceOf(AccessDeniedException.class);
 
         // Only the administrator of the issuer revokes; of two revocations at once, one takes effect.
         assertThatThrownBy(() -> permits.revoke(caller(operatorA), operatorARole, permit.id(), new IssuedPermits.Revoke("Greška")))
@@ -412,6 +413,74 @@ class PostgresPermitRequestIT {
                 .isEqualTo(1);
         assertThat(permits.list(caller(operatorA), operatorARole, "", Permit.State.REVOKED, 0).items())
                 .extracting(IssuedPermits.PermitView::number).containsExactly(permit.number());
+    }
+
+    @Test
+    void wardenChecksWithRuntimeAccountAndReadsOnlyWhatACheckShows() throws Exception {
+        UUID vrbas = area("Vrbas", a);
+        UUID una = area("Una", a);
+        UUID drina = area("Drina", b);
+        UUID daily = product(adminA, adminARole, "Dnevna", "20", null, DAY, null, false, vrbas, una);
+        catalog.create(caller(adminA), adminARole, new Draft(null, "Nacrt", STANDARD, false, "5", null, DAY, null, TODAY, null, null, List.of(vrbas)));
+        product(adminB, adminBRole, "Dnevna B", "10", null, DAY, null, false, drina);
+        UUID marko = verified(operatorA, operatorARole, "Marko", "Šarić");
+        verified(operatorA, operatorARole, "Ana", "Kovač");
+        verified(operatorB, operatorBRole, "Petar", "Ilić");
+        var permit = requests.issue(caller(operatorA), operatorARole, paidRequest(marko, daily, TODAY, "D-1")).permit();
+        bans.publish(caller(adminB), adminBRole, new FishingBanRegister.Publish(drina, TODAY.plusDays(1), TODAY.plusDays(1), "Mrijest B"));
+
+        // Without an area in effect the warden checks and reads nothing.
+        assertThatThrownBy(() -> permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null)).isInstanceOf(AccessDeniedException.class);
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, wardenA, wardenARole);
+            assertThat(count(connection, "SELECT count(*) FROM permits.permit")).isZero();
+            assertThat(count(connection, "SELECT count(*) FROM people.person")).isZero();
+            connection.rollback();
+        }
+
+        // In its own area the warden checks through its own row policies: holder, coverage, bans and revocation.
+        execute("INSERT INTO access.territorial_authorization(id,assignment_id,area_id,valid_from) VALUES (?,?,?,CURRENT_TIMESTAMP - interval '1 minute')",
+                UUID.randomUUID(), wardenARole, vrbas);
+        var valid = permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null);
+        assertThat(valid.verdict()).isEqualTo(IssuedPermits.Verdict.VALID);
+        assertThat(valid.permit().holder()).isEqualTo("Marko Šarić");
+        assertThat(valid.permit().person().birthDate()).isEqualTo(LocalDate.of(1990, 5, 17));
+        assertThat(valid.permit().product().areas()).extracting(IssuedPermits.AreaView::name).containsExactly("Una", "Vrbas");
+        assertThatThrownBy(() -> permits.check(caller(wardenA), wardenARole, permit.number(), una, null)).isInstanceOf(AccessDeniedException.class);
+        bans.publish(caller(adminA), adminARole, new FishingBanRegister.Publish(vrbas, TODAY, TODAY, "Mrijest"));
+        assertThat(permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null).verdict()).isEqualTo(IssuedPermits.Verdict.FISHING_BANNED);
+        permits.revoke(caller(adminA), adminARole, permit.id(), new IssuedPermits.Revoke("Zapisnik 7/2026"));
+        var revoked = permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null);
+        assertThat(revoked.verdict()).isEqualTo(IssuedPermits.Verdict.REVOKED);
+        assertThat(revoked.revocationReason()).isEqualTo("Zapisnik 7/2026");
+        assertThat(revoked.revokedBy()).isNull();
+
+        // The runtime account shows the warden the permits of A, their holders, published versions with their areas and
+        // the bans of A; no other person, request, payment, staff account or record of B, and it writes nothing.
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, wardenA, wardenARole);
+            assertThat(count(connection, "SELECT count(*) FROM permits.permit")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM people.person")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM people.person WHERE id = '" + marko + "'")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM permits.product_version")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM permits.product_version_area")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM waters.fishing_area")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM rules.fishing_ban")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM access.application_user WHERE id <> '" + wardenA + "'")).isZero();
+            for (String table : List.of("permits.permit_request", "permits.permit_product", "permits.permit_number", "billing.obligation",
+                    "billing.payment", "billing.refund", "people.person_registration", "people.identity_verification", "people.person_event",
+                    "membership.membership"))
+                assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate("UPDATE permits.permit SET revocation_reason = 'Na vodi'")).isZero();
+                assertThat(q.executeUpdate("UPDATE rules.fishing_ban SET lifted_at = CURRENT_TIMESTAMP, lifted_by_id = '" + wardenARole
+                        + "', lift_reason = 'Na vodi'")).isZero();
+            }
+            refused(connection, "42501", "INSERT INTO waters.fishing_area(id,name) VALUES ('" + UUID.randomUUID() + "','Nova')");
+            connection.rollback();
+        }
     }
 
     @Test

@@ -4273,7 +4273,7 @@ paths:
       security:
       - webSession: []
       parameters:
-      - $ref: '#/components/parameters/StaffContext'
+      - $ref: '#/components/parameters/CheckContext'
       - name: number
         in: query
         required: true
@@ -4287,14 +4287,14 @@ paths:
         schema:
           type: string
           format: uuid
-        description: Područje iz GET /api/v1/permits/areas. Bez njega se važenje na lokaciji ne potvrđuje.
+        description: Službeniku područje iz GET /api/v1/permits/areas; bez njega se važenje na lokaciji ne potvrđuje. Ribočuvaru je obavezno i mora biti jedno od područja koja su mu sada dodijeljena (areas u GET /api/v1/access-contexts).
       - name: at
         in: query
         required: false
         schema:
           type: string
           format: date-time
-        description: Trenutak ribolova kao UTC trenutak; bez njega sada.
+        description: Trenutak ribolova kao UTC trenutak; bez njega sada. Ribočuvar ga ne šalje, jer provjerava trenutno stanje.
       responses:
         '200':
           description: Uspješno; DTO, bez keširanja
@@ -4308,7 +4308,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PermitCheck'
         '400':
-          description: Broj nedostaje ili nije oblika GGGG-NNNNNN, ili je trenutak neispravan
+          description: Broj nedostaje ili nije oblika GGGG-NNNNNN, trenutak je neispravan, ili ribočuvar nije izabrao područje ili je poslao trenutak
           content:
             application/problem+json:
               schema:
@@ -4316,7 +4316,7 @@ paths:
         '401':
           description: Prijava je potrebna
         '403':
-          description: Nedozvoljena uloga
+          description: Nedozvoljena uloga, ili područje koje ribočuvaru sada nije dodijeljeno
           content:
             application/problem+json:
               schema:
@@ -4327,7 +4327,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-      description: Dostupno administratoru i operateru udruženja, za dozvole koje je izdalo njihovo udruženje (PRO-01, API-02). Svježa prijava unutar 5 minuta se ne traži. Ništa ne upisuje. Dozvola drugog udruženja prijavljuje se isto kao nepostojeća. Odgovor odvaja dokument, nosioca, obuhvat, zabrane i vrijeme podataka; presuda je za izabrano područje i trenutak.
+      description: Dostupno administratoru, operateru i ribočuvaru udruženja, za dozvole koje je izdalo njihovo udruženje (PRO-01, PRO-02, API-02). Ribočuvar provjerava samo na području koje mu je sada dodijeljeno i samo za trenutak provjere, a u odgovoru ne dobija ko je opozvao dozvolu. Svježa prijava unutar 5 minuta se ne traži. Ništa ne upisuje. Dozvola drugog udruženja prijavljuje se isto kao nepostojeća. Odgovor odvaja dokument, nosioca, obuhvat, zabrane i vrijeme podataka; presuda je za izabrano područje i trenutak.
   /api/v1/permits/{id}:
     get:
       operationId: getIssuedPermit
@@ -7965,6 +7965,7 @@ components:
           type:
           - string
           - 'null'
+          description: Ko je opozvao dozvolu; null za neopozvanu dozvolu i uvijek u provjeri ribočuvara.
         revocationReason:
           type:
           - string
@@ -8090,6 +8091,14 @@ components:
         type: string
         format: uuid
       description: ID vlastite trenutno važeće dodjele administratora ili operatera udruženja; ne ID organizacije.
+    CheckContext:
+      name: X-Access-Context
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID vlastite trenutno važeće dodjele administratora, operatera ili ribočuvara udruženja; ne ID organizacije.
     IdempotencyKey:
       name: Idempotency-Key
       in: header

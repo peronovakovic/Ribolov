@@ -150,13 +150,14 @@ class IssuedPermitTests {
         assertThat(permits.list(caller("operator-a"), operator.getId(), "ana", null, 0).items()).isEmpty();
         assertThat(permits.areas(caller("operator-a"), operator.getId())).extracting(IssuedPermits.AreaView::name).containsExactly("Sana", "Vrbas");
 
-        // Another association, a warden and an unknown number see nothing.
+        // Another association and an unknown number see nothing; a warden without an assigned area checks nothing.
         assertThatThrownBy(() -> permits.check(caller("admin-b"), adminB.getId(), number, null, null)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> permits.get(caller("admin-b"), adminB.getId(), issued.id())).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> permits.check(caller("admin-b"), adminB.getId(), replacement.number(), vrbas.getId(), null))
                 .isInstanceOf(EntityNotFoundException.class);
         assertThat(permits.list(caller("admin-b"), adminB.getId(), "", null, 0).items()).isEmpty();
-        assertThatThrownBy(() -> permits.check(caller("warden-a"), warden.getId(), number, null, null)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> permits.check(caller("warden-a"), warden.getId(), number, vrbas.getId(), null)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> permits.list(caller("warden-a"), warden.getId(), "", null, 0)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> permits.check(caller("operator-a"), operator.getId(), "2099-999999", null, null)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> permits.check(caller("operator-a"), operator.getId(), number, UUID.randomUUID(), null)).isInstanceOf(EntityNotFoundException.class);
     }
@@ -209,6 +210,73 @@ class IssuedPermitTests {
         assertThat(permits.list(caller("admin-a"), admin.getId(), "", State.EXPIRED, 0).items()).extracting(PermitView::number).containsExactly(ended.number());
         assertThatThrownBy(() -> permits.revoke(caller("admin-a"), admin.getId(), ended.id(), new Revoke("Kasno")))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("istekla");
+    }
+
+    @Test
+    void wardenChecksByNumberInItsOwnAreasAndOnlyForNow() throws Exception {
+        var a = organization("Udruženje A");
+        var b = organization("Udruženje B");
+        var admin = context(Role.ASSOCIATION_ADMIN, a, "admin-a");
+        var operator = context(Role.OPERATOR, a, "operator-a");
+        var warden = context(Role.WARDEN, a, "warden-a");
+        var wardenB = context(Role.WARDEN, b, "warden-b");
+        var vrbas = area("Vrbas", a);
+        var sana = area("Sana", a);
+        var una = area("Una", a);
+        var drina = area("Drina", b);
+        assign(warden, vrbas);
+        assign(warden, sana);
+        assign(wardenB, drina);
+        UUID daily = product(admin, "Dnevna", "20", DAY, null, vrbas, una);
+        var marko = verify(operator, person(operator, "Marko", "Šarić"));
+        var issued = issue(operator, marko, daily, TODAY, null, "D-1");
+
+        // PRO-01: in its own area the warden sees the verdict, the holder for identification and the whole coverage.
+        var valid = permits.check(caller("warden-a"), warden.getId(), issued.number(), vrbas.getId(), null);
+        assertThat(valid.verdict()).isEqualTo(Verdict.VALID);
+        assertThat(valid.at()).isEqualTo(valid.checkedAt());
+        assertThat(valid.permit().holder()).isEqualTo("Marko Šarić");
+        assertThat(valid.permit().person().birthDate()).isEqualTo(LocalDate.of(1990, 5, 17));
+        assertThat(valid.permit().product().areas()).extracting(IssuedPermits.AreaView::name).containsExactly("Una", "Vrbas");
+        assertThat(permits.check(caller("warden-a"), warden.getId(), issued.number(), sana.getId(), null).verdict()).isEqualTo(Verdict.NOT_COVERED);
+
+        // PRO-02: only in an area assigned to the warden, chosen, and for the moment of the check.
+        assertThatThrownBy(() -> permits.check(caller("warden-a"), warden.getId(), issued.number(), una.getId(), null))
+                .isInstanceOf(AccessDeniedException.class).hasMessageContaining("nije dodijeljeno");
+        assertThatThrownBy(() -> permits.check(caller("warden-a"), warden.getId(), issued.number(), null, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Izaberite područje");
+        assertThatThrownBy(() -> permits.check(caller("warden-a"), warden.getId(), issued.number(), vrbas.getId(), issued.startsAt()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("trenutak provjere");
+        assertThatThrownBy(() -> permits.check(caller("warden-b"), wardenB.getId(), issued.number(), drina.getId(), null))
+                .isInstanceOf(EntityNotFoundException.class);
+        // The register, the details and the revocation stay with the staff.
+        assertThatThrownBy(() -> permits.get(caller("warden-a"), warden.getId(), issued.id())).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> permits.areas(caller("warden-a"), warden.getId())).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> permits.revoke(caller("warden-a"), warden.getId(), issued.id(), new Revoke("Na vodi")))
+                .isInstanceOf(AccessDeniedException.class);
+
+        // A ban in the area is named; a revocation shows its reason, without the staff member who made it.
+        bans.publish(caller("admin-a"), admin.getId(), new FishingBanRegister.Publish(vrbas.getId(), TODAY, TODAY, "Mrijest mladice"));
+        var banned = permits.check(caller("warden-a"), warden.getId(), issued.number(), vrbas.getId(), null);
+        assertThat(banned.verdict()).isEqualTo(Verdict.FISHING_BANNED);
+        assertThat(banned.bans()).singleElement().satisfies(ban -> assertThat(ban.reason()).isEqualTo("Mrijest mladice"));
+        permits.revoke(caller("admin-a"), admin.getId(), issued.id(), new Revoke("Ribolov bez dozvole za čamac"));
+        var revoked = permits.check(caller("warden-a"), warden.getId(), issued.number(), vrbas.getId(), null);
+        assertThat(revoked.verdict()).isEqualTo(Verdict.REVOKED);
+        assertThat(revoked.revocationReason()).isEqualTo("Ribolov bez dozvole za čamac");
+        assertThat(revoked.revokedBy()).isNull();
+
+        mvc.perform(get("/api/v1/permits/check").param("number", issued.number()).param("areaId", vrbas.getId().toString())
+                        .header("X-Access-Context", warden.getId()).with(login("warden-a")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.verdict").value("REVOKED"))
+                .andExpect(jsonPath("$.revokedBy").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/api/v1/permits/check").param("number", issued.number()).param("areaId", una.getId().toString())
+                .header("X-Access-Context", warden.getId()).with(login("warden-a"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/permits/check").param("number", issued.number()).param("areaId", vrbas.getId().toString())
+                .param("at", issued.startsAt().toString()).header("X-Access-Context", warden.getId()).with(login("warden-a")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/permits").header("X-Access-Context", warden.getId()).with(login("warden-a"))).andExpect(status().isForbidden());
     }
 
     @Test
@@ -296,6 +364,12 @@ class IssuedPermitTests {
         em.persist(new AreaJurisdiction(area, organization, midnight(TODAY.minusYears(1)), null, "Rješenje 1/2026"));
         em.flush();
         return area;
+    }
+    /** An open-ended territorial authorization of the warden, in effect already, written as the access module keeps it. */
+    private void assign(RoleAssignment warden, FishingArea area) {
+        em.createNativeQuery("insert into access.territorial_authorization(id, version, assignment_id, area_id, valid_from) values (?, 0, ?, ?, ?)")
+                .setParameter(1, UUID.randomUUID()).setParameter(2, warden.getId()).setParameter(3, area.getId())
+                .setParameter(4, Instant.now().minusSeconds(30)).executeUpdate();
     }
     private static Instant midnight(LocalDate day) { return day.atStartOfDay(ZONE).toInstant(); }
     private String read(MvcResult result, String path) throws Exception {

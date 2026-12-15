@@ -9,10 +9,11 @@ import { calendarDate, identityStatuses } from '../../shared/api/people'
 import { durations } from '../../shared/api/permits'
 import { coverages, issuedPermitsRequest, permitStates, verdicts } from '../../shared/api/issuedPermits'
 import type { PermitArea, PermitBan, PermitCheck, PermitDetails, PermitState, PermitView } from '../../shared/api/issuedPermits'
+import PermitDocument from './PermitDocument.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'check' | 'details' | 'revoke' | 'replace'
+type Form = '' | 'check' | 'details' | 'document' | 'revoke' | 'replace'
 const rows = ref<PermitView[]>([])
 const search = ref('')
 const stateFilter = ref<PermitState | ''>('')
@@ -108,6 +109,7 @@ async function revoke() {
   } catch (cause) { failure(cause) }
   finally { busy.value = false; emit('busy', false) }
 }
+function print() { window.print() }
 function period(item: Pick<PermitView, 'startsAt' | 'endsAt'>): string { return dateLabel(item.startsAt) + ' – ' + dateLabel(item.endsAt) }
 function banLine(item: PermitBan): string {
   return item.area.name + ' · od ' + dateLabel(item.from) + (item.until ? ' do ' + dateLabel(item.until) : ' do daljnjeg') + ' · ' + item.reason
@@ -187,6 +189,7 @@ onBeforeUnmount(() => controller?.abort())
           </ul>
           <div class="editor-actions">
             <button class="primary compact" :disabled="busy" @click="checkForm(current.number)">Provjeri</button>
+            <button v-if="revocable" class="secondary compact" :disabled="busy" @click="reset(); form = 'document'">Dokument za štampu</button>
             <button v-if="isAdministrator && revocable && renamed" class="secondary compact" :disabled="busy || current.person.identityStatus !== 'VERIFIED'"
               @click="replaceForm">Zamijeni dozvolu</button>
             <button v-if="isAdministrator && revocable" class="secondary compact" :disabled="busy" @click="revokeForm">Opozovi dozvolu</button>
@@ -197,6 +200,17 @@ onBeforeUnmount(() => controller?.abort())
           <small v-else-if="revocable && !renamed">Zamjena dozvole prenosi ispravljeno ime na novu dozvolu; ime se prvo ispravlja u kartici „Osobe”.</small>
         </template>
         <p v-else-if="!error" role="status">Učitavanje dozvole…</p>
+      </template>
+
+      <template v-else-if="details && current && form === 'document'">
+        <h3>Dokument dozvole broj {{ current.number }}</h3>
+        <p>Primjerak za nosioca, s istim brojem i QR kodom (DOZ-13). Štampa ne stvara novu dozvolu, pa se izgubljeni papir samo ponovo štampa.</p>
+        <PermitDocument :permit="current" :issuer="context.organization?.name ?? ''" :terms="details.terms" />
+        <div class="editor-actions">
+          <button class="primary compact" @click="print">Štampaj</button>
+          <button class="secondary compact" @click="form = 'details'">Nazad</button>
+        </div>
+        <Teleport to="body"><div class="print-sheet"><PermitDocument :permit="current" :issuer="context.organization?.name ?? ''" :terms="details.terms" /></div></Teleport>
       </template>
 
       <form v-else-if="current && form === 'replace'" @submit.prevent="revoke">

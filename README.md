@@ -78,6 +78,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [Zahtjevi za dozvole i izdavanje](docs/Zahtjevi_za_dozvole.md)
 - [Opoziv i provjera dozvola](docs/Opoziv_i_provjera_dozvola.md)
 - [Zamjena dozvole i povrat](docs/Zamjena_dozvole_i_povrat.md)
+- [Dokument dozvole i provjera na terenu](docs/Dokument_dozvole_i_provjera_na_terenu.md)
 - [OpenAPI ugovor](docs/api/openapi.yaml)
 
-Slijede portal ribolovca i provjera dozvole na terenu, a od finansijskih ispravki storno uplate za dozvolu i preraspodjela uplate. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima, evidenciji osoba, članstvu, članarini, katalogu dozvola, zabranama ribolova, zahtjevima za dozvole, opozivu i provjeri dozvola te zamjeni dozvole i povratu.
+Online provjera ribočuvara telefonom postoji od 15.12.2026. Slijede portal ribolovca i terenska aplikacija s radom bez mreže, a od finansijskih ispravki storno uplate za dozvolu i preraspodjela uplate. Detaljan implementirani opseg i preostali posao opisani su u dokumentima o organizacijama i pristupu, teritorijalnim ovlaštenjima, evidenciji osoba, članstvu, članarini, katalogu dozvola, zabranama ribolova, zahtjevima za dozvole, opozivu i provjeri dozvola, zamjeni dozvole i povratu te dokumentu dozvole i provjeri na terenu.
