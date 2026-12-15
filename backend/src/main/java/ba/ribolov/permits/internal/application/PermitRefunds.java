@@ -6,7 +6,7 @@ import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.billing.api.PermitCharges;
 import ba.ribolov.billing.model.Payment;
 import ba.ribolov.billing.model.Refund;
-import ba.ribolov.permits.internal.domain.Permit;
+import ba.ribolov.permits.model.Permit;
 import ba.ribolov.permits.internal.domain.PermitRequest;
 import ba.ribolov.permits.internal.domain.PermitRequest.Status;
 import jakarta.persistence.EntityManager;

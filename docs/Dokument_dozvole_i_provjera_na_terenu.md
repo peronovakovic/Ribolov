@@ -55,7 +55,7 @@ RIBOLOV:DOZ:1:2026-000123
 6. Samo „Važi” je zeleno, sa znakom ✓. Ostale presude su crvene, sa znakom ✕. Boja dopunjuje tekst, ali ga ne zamjenjuje (PRO-03).
 7. Broj koji nije dozvola udruženja prikazuje se kao nalaz „Nije pronađena”, a ne kao greška stranice.
 8. „Nova provjera” briše rezultat i ponovo otvara kameru.
-9. Provjera ništa ne upisuje. Skeniranje nije sačuvana kontrola (PRO-03).
+9. Provjera ništa ne upisuje. Skeniranje nije sačuvana kontrola (PRO-03). Kontrolu ribočuvar čuva zasebno, ispod rezultata; vidi [Zapis kontrole](Zapis_kontrole.md).
 
 Kamera radi samo na stranici sa sigurnom vezom. Probni server je na HTTPS-u s javno povjerljivim certifikatom. Ako preglednik ne da kameru, web nudi samo unos broja. Chrome na Androidu čita QR vlastitim detektorom. Ostali preglednici, kao Safari na iPhoneu, čitaju ga bibliotekom `jsQR`, koja se učitava tek tada.
 
@@ -138,8 +138,8 @@ Demo podaci za probu ovog toka opisani su u [VPS uputstvu](../infra/vps/README.m
 
 - Potpisani QR, ključevi, offline paket, sinhronizacija opoziva i terenska Android aplikacija (OFF-01 do OFF-11, SIN-04).
 - Ograničenje ručnog unosa broja protiv masovnog pretraživanja (API-02).
-- GPS prijedlog lokacije i oznaka ručnog izbora u zapisu (PRO-02).
-- Zapis kontrole i nalaza (PRO-03, korak 5).
+- GPS prijedlog lokacije (PRO-02).
+- Zapis kontrole i nalaza (PRO-03). Urađeno 15.12.2026. kao [zapis kontrole](Zapis_kontrole.md).
 - Fotografija nosioca (PRO-01, DOZ-13).
 - PDF dozvole, preuzimanje iz portala i slanje e-poštom (DOZ-13, KP-34).
 - Ribolovac koji sam vidi i pokazuje svoju dozvolu u portalu. Urađeno 15.12.2026. kao [portal ribolovca](Portal_ribolovca.md).

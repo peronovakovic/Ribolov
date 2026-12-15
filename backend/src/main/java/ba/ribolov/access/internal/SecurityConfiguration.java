@@ -97,7 +97,8 @@ class SecurityConfiguration {
                         // Each module authorizes the selected role and association on every request.
                         .requestMatchers("/api/v1/people/**").authenticated()
                         .requestMatchers("/api/v1/memberships/**", "/api/v1/membership-categories/**", "/api/v1/obligations/**",
-                                "/api/v1/permit-products/**", "/api/v1/fishing-bans/**", "/api/v1/permit-requests/**", "/api/v1/permits/**").authenticated()
+                                "/api/v1/permit-products/**", "/api/v1/fishing-bans/**", "/api/v1/permit-requests/**", "/api/v1/permits/**",
+                                "/api/v1/inspections/**").authenticated()
                         // The angler's own records; the module requires the caller's own angler role.
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/permits").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/code",

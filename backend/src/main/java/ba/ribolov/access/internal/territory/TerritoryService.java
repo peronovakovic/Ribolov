@@ -6,7 +6,7 @@ import ba.ribolov.access.internal.administration.AdminCaller;
 import ba.ribolov.access.internal.administration.AdminViews;
 import ba.ribolov.access.internal.domain.AdministrationEvent;
 import ba.ribolov.access.model.RoleAssignment;
-import ba.ribolov.access.internal.domain.TerritorialAuthorization;
+import ba.ribolov.access.model.TerritorialAuthorization;
 import ba.ribolov.organizations.api.OrganizationManagement;
 import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.waters.api.AreaManagement;

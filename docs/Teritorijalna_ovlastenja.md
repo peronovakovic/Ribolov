@@ -82,7 +82,7 @@ Web ima dvije nove kartice. „Područja” služi SYS-u za unos područja i nad
 
 - Vode, geometrija granica, reviri, objava područja i pravila (POD-01, POD-03 do POD-05, POD-07). Potpune zabrane (POD-06) su u [Zabranama ribolova](Zabrane_ribolova.md).
 - Prekid nadležnosti bez novog upravljača kao zasebna radnja. Kraj se sada zadaje pri dodjeli ili nastaje dodjelom novom udruženju.
-- Primjena teritorijalnog opsega na provjeru dozvola, kontrole i offline paket (IAM-03, OFF-05). Slijedi s modulima dozvola i terenskog rada.
+- Primjena teritorijalnog opsega na offline paket (OFF-05). Slijedi s terenskom aplikacijom. Opseg već ograničava [provjeru dozvole](Dokument_dozvole_i_provjera_na_terenu.md) i [zapis kontrole](Zapis_kontrole.md) (IAM-03).
 - Registracija terenskih uređaja (OFF-04) i prijava u Android aplikaciji.
 
 ## Provjera

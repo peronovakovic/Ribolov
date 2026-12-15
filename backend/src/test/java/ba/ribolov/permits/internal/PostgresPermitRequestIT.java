@@ -13,6 +13,7 @@ import ba.ribolov.membership.internal.application.MembershipRegistry.ChangeStatu
 import ba.ribolov.membership.internal.application.MembershipRegistry.Request;
 import ba.ribolov.people.internal.application.PersonRegistry;
 import ba.ribolov.people.model.VerificationMethod;
+import ba.ribolov.permits.api.PermitChecks.Verdict;
 import ba.ribolov.permits.internal.application.AnglerPermits;
 import ba.ribolov.permits.internal.application.IssuedPermits;
 import ba.ribolov.permits.internal.application.PermitCatalog;
@@ -22,7 +23,7 @@ import ba.ribolov.permits.internal.application.PermitRefunds;
 import ba.ribolov.permits.internal.application.PermitRequests;
 import ba.ribolov.permits.internal.application.PermitRequests.Close;
 import ba.ribolov.permits.internal.application.PermitRequests.Submit;
-import ba.ribolov.permits.internal.domain.Permit;
+import ba.ribolov.permits.model.Permit;
 import ba.ribolov.permits.internal.domain.PermitRequest.Status;
 import ba.ribolov.permits.internal.domain.ProductVersion.Duration;
 import ba.ribolov.rules.internal.application.FishingBanRegister;
@@ -374,10 +375,10 @@ class PostgresPermitRequestIT {
         Instant noon = TODAY.plusDays(1).atStartOfDay(ZONE).toInstant().plusSeconds(12 * 3600);
 
         // The check reads the permit and the bans of the issuer through the row policies of the operator.
-        assertThat(permits.check(caller(operatorA), operatorARole, permit.number(), vrbas, noon).verdict()).isEqualTo(IssuedPermits.Verdict.VALID);
+        assertThat(permits.check(caller(operatorA), operatorARole, permit.number(), vrbas, noon).verdict()).isEqualTo(Verdict.VALID);
         bans.publish(caller(adminA), adminARole, new FishingBanRegister.Publish(vrbas, TODAY.plusDays(1), TODAY.plusDays(1), "Mrijest"));
         var banned = permits.check(caller(operatorA), operatorARole, permit.number(), vrbas, noon);
-        assertThat(banned.verdict()).isEqualTo(IssuedPermits.Verdict.FISHING_BANNED);
+        assertThat(banned.verdict()).isEqualTo(Verdict.FISHING_BANNED);
         assertThat(banned.bans()).singleElement().satisfies(ban -> assertThat(ban.reason()).isEqualTo("Mrijest"));
         assertThatThrownBy(() -> permits.check(caller(operatorB), operatorBRole, permit.number(), null, null)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null)).isInstanceOf(AccessDeniedException.class);
@@ -406,7 +407,7 @@ class PostgresPermitRequestIT {
         assertThat(count(owner, "SELECT count(*) FROM permits.permit WHERE id = '" + permit.id() + "' AND revoked_by_id = '" + adminARole
                 + "' AND revocation_reason = '" + outcomes.get(0) + "' AND revoked_at <= CURRENT_TIMESTAMP")).isEqualTo(1);
         var revoked = permits.check(caller(operatorA), operatorARole, permit.number(), vrbas, null);
-        assertThat(revoked.verdict()).isEqualTo(IssuedPermits.Verdict.REVOKED);
+        assertThat(revoked.verdict()).isEqualTo(Verdict.REVOKED);
         assertThat(revoked.revokedBy()).isEqualTo("Admin A");
 
         // A revoked permit no longer holds the period: once the ban is withdrawn, a new one of the same product is issued for the same day.
@@ -447,16 +448,16 @@ class PostgresPermitRequestIT {
         execute("INSERT INTO access.territorial_authorization(id,assignment_id,area_id,valid_from) VALUES (?,?,?,CURRENT_TIMESTAMP - interval '1 minute')",
                 UUID.randomUUID(), wardenARole, vrbas);
         var valid = permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null);
-        assertThat(valid.verdict()).isEqualTo(IssuedPermits.Verdict.VALID);
+        assertThat(valid.verdict()).isEqualTo(Verdict.VALID);
         assertThat(valid.permit().holder()).isEqualTo("Marko Šarić");
         assertThat(valid.permit().person().birthDate()).isEqualTo(LocalDate.of(1990, 5, 17));
         assertThat(valid.permit().product().areas()).extracting(IssuedPermits.AreaView::name).containsExactly("Una", "Vrbas");
         assertThatThrownBy(() -> permits.check(caller(wardenA), wardenARole, permit.number(), una, null)).isInstanceOf(AccessDeniedException.class);
         bans.publish(caller(adminA), adminARole, new FishingBanRegister.Publish(vrbas, TODAY, TODAY, "Mrijest"));
-        assertThat(permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null).verdict()).isEqualTo(IssuedPermits.Verdict.FISHING_BANNED);
+        assertThat(permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null).verdict()).isEqualTo(Verdict.FISHING_BANNED);
         permits.revoke(caller(adminA), adminARole, permit.id(), new IssuedPermits.Revoke("Zapisnik 7/2026"));
         var revoked = permits.check(caller(wardenA), wardenARole, permit.number(), vrbas, null);
-        assertThat(revoked.verdict()).isEqualTo(IssuedPermits.Verdict.REVOKED);
+        assertThat(revoked.verdict()).isEqualTo(Verdict.REVOKED);
         assertThat(revoked.revocationReason()).isEqualTo("Zapisnik 7/2026");
         assertThat(revoked.revokedBy()).isNull();
 
