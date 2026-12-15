@@ -49,7 +49,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
       </div>
       <section v-else-if="session" aria-label="Korisnički pristup" class="notice">
         <p>Prijavljeni ste{{ session.displayName ? ' kao ' + session.displayName : '' }}.</p>
-        <p>Izaberite ulogu za pristup dostupnim evidencijama.</p>
+        <p>Ispod su vaše dozvole i evidencije kojima imate pristup.</p>
       </section>
       <a v-else class="primary" href="/oauth2/authorization/keycloak">Prijavite se</a>
       <InvitationAcceptance v-if="invitationToken && !loading" :token="invitationToken" :signed-in="!!session" @finished="invitationFinished" />

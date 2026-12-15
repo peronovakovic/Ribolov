@@ -1,7 +1,7 @@
 -- Synthetic demo data for a probe installation: an association with its staff and warden, three areas, permit products,
 -- people, and permits of today in every state a warden meets. Run with the migration owner, never the application
 -- account, through infra/demo/seed-demo.sh, which creates the Keycloak accounts and passes their subjects.
--- psql variables: issuer, admin_subject, operator_subject, warden_subject.
+-- psql variables: issuer, admin_subject, operator_subject, warden_subject, angler_subject.
 --
 -- The first run creates the association and its data. Every run issues the permits of today again, because permits
 -- are only ever issued now and the earlier ones expire; a permit that is still valid is kept and not issued twice.
@@ -13,7 +13,8 @@ SELECT pg_advisory_xact_lock(720231101) AS locked \gset demo_
 SELECT set_config('demo.issuer', :'issuer', true) AS issuer,
        set_config('demo.admin_subject', :'admin_subject', true) AS admin,
        set_config('demo.operator_subject', :'operator_subject', true) AS operator,
-       set_config('demo.warden_subject', :'warden_subject', true) AS warden \gset demo_
+       set_config('demo.warden_subject', :'warden_subject', true) AS warden,
+       set_config('demo.angler_subject', :'angler_subject', true) AS angler \gset demo_
 
 CREATE TEMP TABLE demo_ref(key text PRIMARY KEY, id uuid NOT NULL) ON COMMIT DROP;
 
@@ -50,6 +51,29 @@ BEGIN
     END IF;
     INSERT INTO demo_ref VALUES (ref_key, assignment);
     RETURN assignment;
+END $$;
+
+-- The angler's own account with the angler role, linked to a person of the association as an accepted invitation links
+-- it (OSO-07), so that the portal shows that person's permits. An existing link of either side is kept.
+CREATE FUNCTION pg_temp.angler(ref_key text, account_subject text, account_name text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE account uuid; holder uuid := pg_temp.ref(ref_key);
+BEGIN
+    IF length(btrim(coalesce(account_subject, ''))) = 0 THEN RAISE EXCEPTION 'The subject of the angler is missing'; END IF;
+    INSERT INTO access.application_user AS u (id, issuer, subject, display_name, active)
+    VALUES (gen_random_uuid(), current_setting('demo.issuer'), account_subject, account_name, true)
+    ON CONFLICT ON CONSTRAINT uq_user_identity DO UPDATE SET display_name = EXCLUDED.display_name
+    RETURNING u.id INTO account;
+    IF NOT EXISTS (SELECT 1 FROM access.role_assignment r WHERE r.user_id = account AND r.role = 'ANGLER'
+                   AND r.revoked_at IS NULL AND (r.valid_until IS NULL OR r.valid_until > now())) THEN
+        INSERT INTO access.role_assignment(id, user_id, organization_id, role, valid_from)
+        VALUES (gen_random_uuid(), account, NULL, 'ANGLER', now());
+    END IF;
+    IF EXISTS (SELECT 1 FROM people.person_account a WHERE a.user_id = account AND a.ended_at IS NULL) THEN RETURN; END IF;
+    IF EXISTS (SELECT 1 FROM people.person_account a WHERE a.person_id = holder AND a.ended_at IS NULL) THEN
+        RAISE NOTICE 'Preskočeno: osoba za demo ribolovca već ima povezan drugi nalog.';
+        RETURN;
+    END IF;
+    INSERT INTO people.person_account(id, person_id, user_id, linked_at) VALUES (gen_random_uuid(), holder, account, now());
 END $$;
 
 CREATE FUNCTION pg_temp.area(ref_key text, area_name text, organization uuid) RETURNS uuid LANGUAGE plpgsql AS $$
@@ -263,6 +287,8 @@ BEGIN
     PERFORM pg_temp.person('luka', 'Luka', 'Marić', DATE '2015-05-02', true);
     PERFORM pg_temp.person('petar', 'Petar', 'Ilić', DATE '1990-02-10', true);
     PERFORM pg_temp.person('sara', 'Sara', 'Tomić', DATE '2001-08-19', false);
+    -- The demo angler is Jelena, whose yearly permit covers the lake under a ban.
+    PERFORM pg_temp.angler('jelena', current_setting('demo.angler_subject'), 'Demo ribolovac');
 END $$;
 
 -- The permits of today. Each case stands alone: one that cannot be issued is reported and the others go on.

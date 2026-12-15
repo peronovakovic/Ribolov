@@ -10,7 +10,8 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = {PermitProductController.class, PermitRequestController.class, PermitController.class})
+@RestControllerAdvice(assignableTypes = {PermitProductController.class, PermitRequestController.class, PermitController.class,
+        PortalPermitController.class})
 class PermitErrors {
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ProblemDetail> denied(AccessDeniedException error) { return problem(HttpStatus.FORBIDDEN, error.getMessage()); }

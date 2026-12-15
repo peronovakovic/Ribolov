@@ -1,6 +1,7 @@
 package ba.ribolov.permits.internal;
 
 import ba.ribolov.access.api.OperationalAccess;
+import ba.ribolov.access.api.PortalAccounts;
 import ba.ribolov.billing.api.PermitCharges.RecordPayment;
 import ba.ribolov.billing.internal.application.FeeLedger;
 import ba.ribolov.billing.model.Obligation.State;
@@ -12,6 +13,7 @@ import ba.ribolov.membership.internal.application.MembershipRegistry.ChangeStatu
 import ba.ribolov.membership.internal.application.MembershipRegistry.Request;
 import ba.ribolov.people.internal.application.PersonRegistry;
 import ba.ribolov.people.model.VerificationMethod;
+import ba.ribolov.permits.internal.application.AnglerPermits;
 import ba.ribolov.permits.internal.application.IssuedPermits;
 import ba.ribolov.permits.internal.application.PermitCatalog;
 import ba.ribolov.permits.internal.application.PermitCatalog.Confirm;
@@ -64,6 +66,7 @@ class PostgresPermitRequestIT {
     @Autowired PermitCatalog catalog;
     @Autowired PermitRequests requests;
     @Autowired IssuedPermits permits;
+    @Autowired AnglerPermits portal;
     @Autowired PermitRefunds refunds;
     @Autowired PersonRegistry people;
     @Autowired MembershipCatalog categories;
@@ -120,6 +123,7 @@ class PostgresPermitRequestIT {
                 }
                 for (UUID person : persons) {
                     execute("DELETE FROM people.person_event WHERE person_id = ?", person);
+                    execute("DELETE FROM people.person_account WHERE person_id = ?", person);
                     execute("DELETE FROM people.identity_verification WHERE person_id = ?", person);
                     execute("DELETE FROM people.person_registration WHERE person_id = ?", person);
                     execute("DELETE FROM people.person WHERE id = ?", person);
@@ -484,6 +488,86 @@ class PostgresPermitRequestIT {
     }
 
     @Test
+    void anglerReadsOnlyTheirOwnPermitsWithRuntimeAccount() throws Exception {
+        UUID vrbas = area("Vrbas", a);
+        UUID una = area("Una", a);
+        UUID drina = area("Drina", b);
+        UUID daily = product(adminA, adminARole, "Dnevna", "20", null, DAY, null, false, vrbas, una);
+        product(adminB, adminBRole, "Dnevna B", "10", null, DAY, null, false, drina);
+        UUID marko = verified(operatorA, operatorARole, "Marko", "Šarić");
+        UUID ana = verified(operatorA, operatorARole, "Ana", "Kovač");
+        var permit = requests.issue(caller(operatorA), operatorARole, paidRequest(marko, daily, TODAY, "D-1")).permit();
+        requests.issue(caller(operatorA), operatorARole, paidRequest(ana, daily, TODAY, "D-2"));
+        bans.publish(caller(adminA), adminARole, new FishingBanRegister.Publish(vrbas, TODAY, TODAY, "Mrijest"));
+        bans.publish(caller(adminB), adminBRole, new FishingBanRegister.Publish(drina, TODAY, TODAY, "Mrijest B"));
+        UUID angler = user("Ribolovac Marko");
+        UUID anglerRole = role(angler, null, "ANGLER");
+
+        // Until the account represents a person, the angler reads nothing.
+        assertThat(portal.overview(portalCaller(angler), anglerRole).holder()).isNull();
+        UUID link = UUID.randomUUID();
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP - interval '1 minute')",
+                link, marko, angler);
+
+        // Through the angler's own row policies: the permit, its issuer, coverage and the ban of the issuer in it.
+        var overview = portal.overview(portalCaller(angler), anglerRole);
+        assertThat(overview.holder().firstName()).isEqualTo("Marko");
+        assertThat(overview.permits()).singleElement().satisfies(own -> {
+            assertThat(own.permit().number()).isEqualTo(permit.number());
+            assertThat(own.issuer()).isEqualTo("A");
+            assertThat(own.permit().product().areas()).extracting(IssuedPermits.AreaView::name).containsExactly("Una", "Vrbas");
+            assertThat(own.bans()).singleElement().satisfies(ban -> assertThat(ban.reason()).isEqualTo("Mrijest"));
+        });
+        assertThatThrownBy(() -> portal.overview(portalCaller(angler), operatorARole)).isInstanceOf(AccessDeniedException.class);
+
+        // The runtime account shows the angler only their own permit, their own person and what the permit names; no other
+        // person, request, payment, staff account or record of B, and it writes nothing.
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, angler, anglerRole);
+            assertThat(count(connection, "SELECT count(*) FROM permits.permit")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM people.person")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM people.person WHERE id = '" + marko + "'")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM permits.product_version")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM permits.product_version_area")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM waters.fishing_area")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM waters.area_jurisdiction")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM organizations.organization")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM rules.fishing_ban")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM access.application_user WHERE id <> '" + angler + "'")).isZero();
+            for (String table : List.of("permits.permit_request", "permits.permit_product", "permits.permit_number", "billing.obligation",
+                    "billing.payment", "billing.refund", "people.person_registration", "people.identity_verification", "people.person_event",
+                    "membership.membership", "access.territorial_authorization"))
+                assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
+            try (var q = connection.createStatement()) {
+                assertThat(q.executeUpdate("UPDATE permits.permit SET revocation_reason = 'Sam'")).isZero();
+                assertThat(q.executeUpdate("UPDATE people.person SET email = 'marko@example.test'")).isZero();
+            }
+            refused(connection, "42501", "INSERT INTO waters.fishing_area(id,name) VALUES ('" + UUID.randomUUID() + "','Nova')");
+            connection.rollback();
+        }
+        // The role must be the one chosen for the transaction; the identity alone reads nothing.
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, angler, operatorARole);
+            assertThat(count(connection, "SELECT count(*) FROM permits.permit")).isZero();
+            assertThat(count(connection, "SELECT count(*) FROM people.person")).isZero();
+            connection.rollback();
+        }
+
+        // An ended link no longer shows the person's permits.
+        execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE id = ?", link);
+        assertThat(portal.overview(portalCaller(angler), anglerRole).permits()).isEmpty();
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, angler, anglerRole);
+            assertThat(count(connection, "SELECT count(*) FROM permits.permit")).isZero();
+            assertThat(count(connection, "SELECT count(*) FROM people.person")).isZero();
+            connection.rollback();
+        }
+    }
+
+    @Test
     void rowPoliciesAndTheTriggerAllowOnlyOneRevocationByTheAdministrator() throws Exception {
         UUID vrbas = area("Vrbas", a);
         UUID daily = product(adminA, adminARole, "Dnevna", "20", null, DAY, null, false, vrbas);
@@ -793,6 +877,7 @@ class PostgresPermitRequestIT {
         return id;
     }
     private OperationalAccess.Caller caller(UUID id) { return new OperationalAccess.Caller(ISSUER, id.toString()); }
+    private PortalAccounts.Caller portalCaller(UUID id) { return new PortalAccounts.Caller(ISSUER, id.toString(), null, false, null); }
     private void operational(Connection c, UUID user, UUID assignment) throws SQLException {
         try (var q = c.prepareStatement("SELECT set_config('ribolov.issuer', ?, true), set_config('ribolov.subject', ?, true),"
                 + " set_config('ribolov.operation_assignment_id', ?, true)")) {

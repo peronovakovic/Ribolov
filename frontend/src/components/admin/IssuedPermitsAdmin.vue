@@ -9,7 +9,7 @@ import { calendarDate, identityStatuses } from '../../shared/api/people'
 import { durations } from '../../shared/api/permits'
 import { coverages, issuedPermitsRequest, permitStates, verdicts } from '../../shared/api/issuedPermits'
 import type { PermitArea, PermitBan, PermitCheck, PermitDetails, PermitState, PermitView } from '../../shared/api/issuedPermits'
-import PermitDocument from './PermitDocument.vue'
+import PermitDocument from '../PermitDocument.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()

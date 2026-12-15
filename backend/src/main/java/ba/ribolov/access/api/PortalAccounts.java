@@ -2,6 +2,7 @@ package ba.ribolov.access.api;
 
 import ba.ribolov.access.model.RoleAssignment;
 import java.time.Instant;
+import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 
@@ -36,4 +37,13 @@ public interface PortalAccounts {
      * @throws AccessDeniedException when the local account was deactivated; it is never reactivated here
      */
     RoleAssignment ensureAngler(Caller caller, Instant now);
+
+    /**
+     * Requires the caller's own angler role in effect, chosen as {@code contextId}, and binds the current transaction to
+     * it for row-level security, apart from every role in an association: an angler acting for themselves reads only
+     * their own records. The check is repeated on every call.
+     *
+     * @return the angler assignment, whose user is the caller's local account
+     */
+    RoleAssignment requireAngler(Caller caller, UUID contextId);
 }

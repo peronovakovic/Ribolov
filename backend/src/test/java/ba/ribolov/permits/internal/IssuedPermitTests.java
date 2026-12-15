@@ -1,6 +1,7 @@
 package ba.ribolov.permits.internal;
 
 import ba.ribolov.access.api.OperationalAccess;
+import ba.ribolov.access.api.PortalAccounts;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.ApplicationUser;
 import ba.ribolov.access.model.RoleAssignment;
@@ -10,8 +11,10 @@ import ba.ribolov.organizations.model.OrganizationType;
 import ba.ribolov.people.model.IdentityStatus;
 import ba.ribolov.people.model.IdentityVerification;
 import ba.ribolov.people.model.Person;
+import ba.ribolov.people.model.PersonAccount;
 import ba.ribolov.people.model.PersonRegistration;
 import ba.ribolov.people.model.VerificationMethod;
+import ba.ribolov.permits.internal.application.AnglerPermits;
 import ba.ribolov.permits.internal.application.IssuedPermits;
 import ba.ribolov.permits.internal.application.IssuedPermits.Coverage;
 import ba.ribolov.permits.internal.application.IssuedPermits.PermitView;
@@ -65,6 +68,7 @@ class IssuedPermitTests {
     @Autowired PermitCatalog catalog;
     @Autowired PermitRequests requests;
     @Autowired IssuedPermits permits;
+    @Autowired AnglerPermits portal;
     @Autowired FishingBanRegister bans;
     @Autowired MockMvc mvc;
 
@@ -280,6 +284,87 @@ class IssuedPermitTests {
     }
 
     @Test
+    void anglerSeesOnlyTheirOwnPermitsWithTheBansAhead() throws Exception {
+        var a = organization("Udruženje A");
+        var admin = context(Role.ASSOCIATION_ADMIN, a, "admin-a");
+        var operator = context(Role.OPERATOR, a, "operator-a");
+        var vrbas = area("Vrbas", a);
+        var una = area("Una", a);
+        UUID daily = product(admin, "Dnevna", "20", DAY, null, vrbas, una);
+        UUID weekly = product(admin, "Sedmodnevna", "15", DATE_RANGE, 7, vrbas);
+        var marko = verify(operator, person(operator, "Marko", "Šarić"));
+        var ana = verify(operator, person(operator, "Ana", "Marić"));
+        var today = issue(operator, marko, daily, TODAY, null, "D-1");
+        var later = issue(operator, marko, weekly, TODAY.plusDays(2), TODAY.plusDays(3), "D-2");
+        issue(operator, ana, daily, TODAY, null, "D-3");
+        var angler = context(Role.ANGLER, null, "angler-marko");
+        var unlinked = context(Role.ANGLER, null, "angler-other");
+
+        // Until the account represents a person, the portal shows no permits.
+        var before = portal.overview(angler("angler-marko"), angler.getId());
+        assertThat(before.holder()).isNull();
+        assertThat(before.permits()).isEmpty();
+
+        var link = new PersonAccount(marko, angler.getUser(), Instant.now());
+        em.persist(link);
+        bans.publish(caller("admin-a"), admin.getId(), new FishingBanRegister.Publish(vrbas.getId(), TODAY.plusDays(3), TODAY.plusDays(3), "Mrijest mladice"));
+        marko.updateIdentity("Marko", "Šarić-Ilić", marko.getBirthDate(), TODAY);
+        em.flush();
+        verify(operator, marko);
+        var replacement = permits.replace(caller("admin-a"), admin.getId(), today.id(), new IssuedPermits.Replace("Ispravka prezimena"));
+
+        // DOZ-13: the angler's own permits, the latest issued first, with the issuer, the terms and the bans still ahead.
+        var overview = portal.overview(angler("angler-marko"), angler.getId());
+        assertThat(overview.holder().lastName()).isEqualTo("Šarić-Ilić");
+        assertThat(overview.holder().birthDate()).isEqualTo(LocalDate.of(1990, 5, 17));
+        assertThat(overview.permits()).extracting(own -> own.permit().number())
+                .containsExactly(replacement.permit().number(), later.number(), today.number());
+        var current = overview.permits().get(0);
+        assertThat(current.permit().state()).isEqualTo(State.VALID);
+        assertThat(current.permit().holder()).isEqualTo("Marko Šarić-Ilić");
+        assertThat(current.permit().product().areas()).extracting(IssuedPermits.AreaView::name).containsExactly("Una", "Vrbas");
+        assertThat(current.issuer()).isEqualTo("Udruženje A");
+        assertThat(current.terms()).isEqualTo("Ribolov s obale.");
+        assertThat(current.replaces().number()).isEqualTo(today.number());
+        assertThat(current.bans()).isEmpty();
+        var upcoming = overview.permits().get(1);
+        assertThat(upcoming.permit().state()).isEqualTo(State.UPCOMING);
+        assertThat(upcoming.bans()).singleElement().satisfies(ban -> {
+            assertThat(ban.area().name()).isEqualTo("Vrbas");
+            assertThat(ban.reason()).isEqualTo("Mrijest mladice");
+        });
+        var replaced = overview.permits().get(2);
+        assertThat(replaced.permit().state()).isEqualTo(State.REVOKED);
+        assertThat(replaced.permit().holder()).isEqualTo("Marko Šarić");
+        assertThat(replaced.revocationReason()).isEqualTo("Ispravka prezimena");
+        assertThat(replaced.replacedBy().number()).isEqualTo(replacement.permit().number());
+        assertThat(replaced.bans()).isEmpty();
+
+        // Another account, the role of another account and a role in an association see none of it.
+        assertThat(portal.overview(angler("angler-other"), unlinked.getId()).permits()).isEmpty();
+        assertThatThrownBy(() -> portal.overview(angler("angler-other"), angler.getId())).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> portal.overview(angler("operator-a"), operator.getId())).isInstanceOf(AccessDeniedException.class);
+
+        mvc.perform(get("/api/v1/portal/permits").header("X-Access-Context", angler.getId()).with(login("angler-marko")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.holder.firstName").value("Marko"))
+                .andExpect(jsonPath("$.permits.length()").value(3))
+                .andExpect(jsonPath("$.permits[0].permit.number").value(replacement.permit().number()))
+                .andExpect(jsonPath("$.permits[2].revocationReason").value("Ispravka prezimena"))
+                .andExpect(jsonPath("$.permits[2].revokedBy").doesNotExist())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/api/v1/portal/permits").header("X-Access-Context", operator.getId()).with(login("operator-a")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/portal/permits").with(login("angler-marko"))).andExpect(status().isBadRequest());
+
+        // An ended link no longer shows the person's permits.
+        link.end(Instant.now());
+        em.flush();
+        var after = portal.overview(angler("angler-marko"), angler.getId());
+        assertThat(after.holder()).isNull();
+        assertThat(after.permits()).isEmpty();
+    }
+
+    @Test
     void httpChecksWithoutChangesAndRevokesWithCsrf() throws Exception {
         var a = organization("Udruženje A");
         var admin = context(Role.ASSOCIATION_ADMIN, a, "admin-a");
@@ -377,6 +462,7 @@ class IssuedPermitTests {
     }
     private RequestPostProcessor login(String subject) { return oidcLogin().idToken(t -> t.subject(subject).claim("iss", ISSUER)); }
     private OperationalAccess.Caller caller(String subject) { return new OperationalAccess.Caller(ISSUER, subject); }
+    private PortalAccounts.Caller angler(String subject) { return new PortalAccounts.Caller(ISSUER, subject, null, false, null); }
     private Organization organization(String name) { var o = new Organization(name, OrganizationType.ASSOCIATION, null, null); em.persist(o); return o; }
     private RoleAssignment context(Role role, Organization organization, String subject) {
         var user = new ApplicationUser(ISSUER, subject);

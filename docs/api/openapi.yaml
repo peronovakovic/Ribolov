@@ -4328,6 +4328,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno administratoru, operateru i ribočuvaru udruženja, za dozvole koje je izdalo njihovo udruženje (PRO-01, PRO-02, API-02). Ribočuvar provjerava samo na području koje mu je sada dodijeljeno i samo za trenutak provjere, a u odgovoru ne dobija ko je opozvao dozvolu. Svježa prijava unutar 5 minuta se ne traži. Ništa ne upisuje. Dozvola drugog udruženja prijavljuje se isto kao nepostojeća. Odgovor odvaja dokument, nosioca, obuhvat, zabrane i vrijeme podataka; presuda je za izabrano područje i trenutak.
+  /api/v1/portal/permits:
+    get:
+      operationId: listOwnPermits
+      summary: Vlastite dozvole ribolovca
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnPermits'
+        '400':
+          description: Uloga nije izabrana
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Izabrana uloga nije vlastita važeća uloga ribolovca
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno samo u vlastitoj ulozi ribolovca (DOZ-13). Vraća osobu koju nalog predstavlja (OSO-07) i njene dozvole svih udruženja, najnovije prvo, najviše 100. Bez povezane osobe holder je null, a lista prazna. Važeća ili buduća dozvola nosi zabrane na svom obuhvatu od sada, odnosno od početka, do kraja važenja; ostale nemaju zabrana. Ribolovac ne dobija ko je dozvolu izdao ili opozvao, ni zahtjev i uplatu. Ništa ne upisuje; svježa prijava se ne traži. QR kod dokumenta sadrži samo broj dozvole, a ribočuvar važenje provjerava u sistemu.
   /api/v1/permits/{id}:
     get:
       operationId: getIssuedPermit
@@ -7945,6 +7980,89 @@ components:
           description: Kraj djelovanja zabrane; null dok traje do daljnjeg.
         reason:
           type: string
+    PortalHolder:
+      type: object
+      required:
+      - firstName
+      - lastName
+      - birthDate
+      - identityStatus
+      description: Osoba koju nalog ribolovca predstavlja, kako je sada vođena u evidenciji.
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        birthDate:
+          type: string
+          format: date
+        identityStatus:
+          type: string
+          enum:
+          - UNVERIFIED
+          - VERIFIED
+    OwnPermit:
+      type: object
+      required:
+      - permit
+      - issuer
+      - terms
+      - revocationReason
+      - replaces
+      - replacedBy
+      - bans
+      properties:
+        permit:
+          $ref: '#/components/schemas/IssuedPermitView'
+        issuer:
+          type: string
+          description: Naziv udruženja koje je izdalo dozvolu.
+        terms:
+          type:
+          - string
+          - 'null'
+          description: Uslovi korištenja iz verzije proizvoda.
+        revocationReason:
+          type:
+          - string
+          - 'null'
+        replaces:
+          oneOf:
+          - $ref: '#/components/schemas/PermitLink'
+          - type: 'null'
+          description: Dozvola koju je ova zamijenila (DOZ-12).
+        replacedBy:
+          oneOf:
+          - $ref: '#/components/schemas/PermitLink'
+          - type: 'null'
+          description: Dozvola koja je zamijenila ovu.
+        bans:
+          type: array
+          description: Zabrane na obuhvatu važeće ili buduće dozvole, od sada ili od njenog početka do kraja važenja; ostale dozvole ih nemaju.
+          items:
+            $ref: '#/components/schemas/PermitCheckBan'
+    OwnPermits:
+      type: object
+      required:
+      - holder
+      - permits
+      - checkedAt
+      properties:
+        holder:
+          oneOf:
+          - $ref: '#/components/schemas/PortalHolder'
+          - type: 'null'
+          description: Null dok nalog ne predstavlja nijednu osobu; tada je lista prazna.
+        permits:
+          type: array
+          maxItems: 100
+          description: Najnovije izdate prve.
+          items:
+            $ref: '#/components/schemas/OwnPermit'
+        checkedAt:
+          type: string
+          format: date-time
+          description: Trenutak u kojem su stanja i zabrane utvrđeni.
     PermitCheck:
       type: object
       required:
@@ -8099,6 +8217,14 @@ components:
         type: string
         format: uuid
       description: ID vlastite trenutno važeće dodjele administratora, operatera ili ribočuvara udruženja; ne ID organizacije.
+    AnglerContext:
+      name: X-Access-Context
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: ID vlastite trenutno važeće dodjele uloge ribolovca, iz GET /api/v1/access-contexts.
     IdempotencyKey:
       name: Idempotency-Key
       in: header
