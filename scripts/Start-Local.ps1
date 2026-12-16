@@ -13,7 +13,10 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
 }
 
 if ($Service -eq 'web') {
-    if (-not (Test-Path -LiteralPath 'frontend/node_modules/vite/bin/vite.js')) {
+    # npm records the installed tree in node_modules/.package-lock.json; a newer lock file means a pull brought new dependencies.
+    $installed = 'frontend/node_modules/.package-lock.json'
+    if (-not (Test-Path -LiteralPath 'frontend/node_modules/vite/bin/vite.js') -or -not (Test-Path -LiteralPath $installed) -or
+        (Get-Item -LiteralPath 'frontend/package-lock.json').LastWriteTimeUtc -gt (Get-Item -LiteralPath $installed).LastWriteTimeUtc) {
         Invoke-Checked 'npm.cmd' @('--prefix', 'frontend', 'ci')
     }
     Set-Location -LiteralPath (Join-Path $projectRoot 'frontend')
