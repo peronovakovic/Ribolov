@@ -26,6 +26,9 @@ const componentTabs: Tab[] = ['invitations', 'areas', 'territories', 'people', '
 const staffTabs: Tab[] = ['people', 'membership', 'fees', 'permits', 'requests', 'issued', 'bans']
 // Findings of wardens are open to the administrator of the association only (IZV-01).
 const administratorTabs: Tab[] = ['inspections']
+// Accounts, roles and invitations stay with the system level, which appoints the administrators of associations.
+// An association's people are kept as members; inviting its own staff comes later.
+const systemTabs: Tab[] = ['users', 'roles', 'invitations']
 type Form = '' | 'organization' | 'parent' | 'user' | 'revoke' | 'history'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
 const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
@@ -34,7 +37,8 @@ const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Orga
   { id: 'requests', name: 'Zahtjevi za dozvole' }, { id: 'issued', name: 'Izdate dozvole' }, { id: 'bans', name: 'Zabrane ribolova' }, { id: 'inspections', name: 'Kontrole' }, { id: 'events', name: 'Historija promjena' }]
 // People, memberships, fees, permits and bans belong to association staff only; an operator has no administrative records.
 const tabs = computed(() => props.context.role === 'OPERATOR' ? allTabs.filter(item => staffTabs.includes(item.id))
-  : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => !staffTabs.includes(item.id) && !administratorTabs.includes(item.id)) : allTabs)
+  : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => !staffTabs.includes(item.id) && !administratorTabs.includes(item.id))
+  : allTabs.filter(item => !systemTabs.includes(item.id)))
 const tab = ref<Tab>(props.context.role === 'OPERATOR' ? 'people' : 'organizations')
 const organizations = ref<Organization[]>([])
 const users = ref<User[]>([])
