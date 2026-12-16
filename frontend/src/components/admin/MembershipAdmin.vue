@@ -186,7 +186,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section aria-label="Evidencija članstva">
-    <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name }}</p>
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>

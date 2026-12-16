@@ -18,7 +18,7 @@ import IssuedPermitsAdmin from './IssuedPermitsAdmin.vue'
 import InspectionList from './InspectionList.vue'
 
 const props = defineProps<{ context: AccessContext }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const emit = defineEmits<{ busy: [value: boolean]; 'organization-changed': [] }>()
 type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'territories' | 'people' | 'membership' | 'fees' | 'permits' | 'requests' | 'issued' | 'bans' | 'inspections'
 // These tabs are separate components with their own loading and forms.
 const componentTabs: Tab[] = ['invitations', 'areas', 'territories', 'people', 'membership', 'fees', 'permits', 'requests', 'issued', 'bans', 'inspections']
@@ -57,6 +57,40 @@ const editAssignment = ref<Assignment>()
 const feeTarget = ref<string>()
 const fields = reactive({ name: '', type: 'ASSOCIATION' as OrganizationType, email: '', phone: '', parentId: '', subject: '', active: true,
   effectiveFrom: '', reason: '' })
+// The emblem in the organization form: the one already set, a newly chosen file, or its removal.
+const emblem = reactive({ current: '', preview: '', data: '', remove: false, error: '' })
+const emblemTypes = ['image/png', 'image/jpeg', 'image/webp']
+const emblemMaxBytes = 262_144
+const emblemChanged = computed(() => !!emblem.data || emblem.remove)
+function resetEmblem() {
+  if (emblem.current) URL.revokeObjectURL(emblem.current)
+  Object.assign(emblem, { current: '', preview: '', data: '', remove: false, error: '' })
+}
+async function loadEmblem(item: Organization) {
+  if (!item.emblemUpdatedAt) return
+  try {
+    const response = await fetch('/api/v1/admin/organizations/' + item.id + '/emblem',
+      { headers: { 'X-Access-Context': props.context.id }, credentials: 'same-origin', cache: 'no-store' })
+    if (response.ok && editOrganization.value?.id === item.id) emblem.current = URL.createObjectURL(await response.blob())
+  } catch { /* The form still works; the current emblem is only not previewed. */ }
+}
+function pickEmblem(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  emblem.error = ''
+  if (!file) return
+  if (!emblemTypes.includes(file.type)) { emblem.error = 'Grb mora biti PNG, JPEG ili WebP slika.'; return }
+  if (file.size > emblemMaxBytes) { emblem.error = 'Grb mora biti slika veličine do 256 KB.'; return }
+  const reader = new FileReader()
+  reader.onload = () => {
+    const url = String(reader.result)
+    Object.assign(emblem, { preview: url, data: url.slice(url.indexOf(',') + 1), remove: false })
+  }
+  reader.onerror = () => { emblem.error = 'Slika nije pročitana. Pokušajte ponovo.' }
+  reader.readAsDataURL(file)
+}
+function removeEmblem() { Object.assign(emblem, { preview: '', data: '', remove: !!emblem.current, error: '' }) }
 const roleOptions = computed<Role[]>(() => isSystem.value ? ['MINISTRY_ANALYST', 'FEDERATION_ANALYST', 'ASSOCIATION_ADMIN'] : ['OPERATOR', 'WARDEN'])
 const parentType = computed<OrganizationType>(() => fields.type === 'FEDERATION' ? 'MINISTRY' : 'FEDERATION')
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -93,11 +127,15 @@ function openFee(id: string) { switchTab('fees'); feeTarget.value = id }
 function clearForm() {
   error.value = ''; success.value = ''; reauthenticate.value = false
   editOrganization.value = undefined; editUser.value = undefined; editAssignment.value = undefined
+  resetEmblem()
   Object.assign(fields, { name: '', type: 'ASSOCIATION', email: '', phone: '', parentId: '', subject: '', active: true, effectiveFrom: '', reason: '' })
 }
 function organizationForm(item?: Organization) {
   clearForm(); form.value = 'organization'; editOrganization.value = item
-  if (item) Object.assign(fields, { name: item.name, type: item.type, email: item.contactEmail ?? '', phone: item.contactPhone ?? '', parentId: item.parent?.id ?? '' })
+  if (item) {
+    Object.assign(fields, { name: item.name, type: item.type, email: item.contactEmail ?? '', phone: item.contactPhone ?? '', parentId: item.parent?.id ?? '' })
+    void loadEmblem(item)
+  }
 }
 function userForm(item: User) {
   clearForm(); form.value = 'user'; editUser.value = item
@@ -123,12 +161,25 @@ function timestamp(value: string) {
 async function save() {
   if (saving.value) return
   saving.value = true; emit('busy', true); error.value = ''; reauthenticate.value = false; success.value = ''
+  let organizationChanged = false
   try {
     if (form.value === 'organization') {
       const item = editOrganization.value
-      await adminRequest(props.context.id, '/organizations' + (item ? '/' + item.id : ''), item ? 'PUT' : 'POST',
+      const saved = await adminRequest<Organization>(props.context.id, '/organizations' + (item ? '/' + item.id : ''), item ? 'PUT' : 'POST',
         { ...(item ? { version: item.version } : { type: fields.type, parentId: fields.type === 'MINISTRY' ? null : fields.parentId }),
           name: fields.name, contactEmail: fields.email || null, contactPhone: fields.phone || null, reason: fields.reason })
+      organizationChanged = true
+      if (item && emblemChanged.value) {
+        try {
+          await adminRequest(props.context.id, '/organizations/' + item.id + '/emblem', 'PUT',
+            { version: saved.version, image: emblem.remove ? null : emblem.data, reason: fields.reason })
+        } catch (cause) {
+          // The other changes are already saved; the form closes so that it is reopened with the new version.
+          form.value = ''; resetEmblem(); await load()
+          const message = 'Podaci su sačuvani, ali grb nije: ' + (cause instanceof Error ? cause.message : 'pokušajte ponovo.')
+          throw cause instanceof ApiError ? new ApiError(message, cause.status, cause.reauthenticate, cause.problem) : new Error(message)
+        }
+      }
     } else if (form.value === 'parent' && editOrganization.value) {
       await adminRequest(props.context.id, '/organizations/' + editOrganization.value.id + '/parent', 'POST',
         { version: editOrganization.value.version, parentId: fields.parentId, effectiveFrom: timestamp(fields.effectiveFrom), reason: fields.reason })
@@ -141,20 +192,24 @@ async function save() {
       await adminRequest(props.context.id, '/roles/' + editAssignment.value.id + '/revoke', 'POST',
         { version: editAssignment.value.version, reason: fields.reason })
     }
-    form.value = ''; success.value = 'Promjena je sačuvana.'
+    form.value = ''; resetEmblem(); success.value = 'Promjena je sačuvana.'
     await load()
   } catch (cause) { failure(cause) }
-  finally { saving.value = false; emit('busy', false) }
+  finally {
+    saving.value = false; emit('busy', false)
+    // The name and the emblem beside the role come from the access contexts.
+    if (organizationChanged) emit('organization-changed')
+  }
 }
 const actionNames: Record<string, string> = {
   INVITATION_CREATED: 'Kreiranje poziva', INVITATION_REVOKED: 'Opoziv poziva', INVITATION_RESENT: 'Ponovno slanje poziva', INVITATION_ACCEPTED: 'Prihvatanje poziva',
-  BOOTSTRAP_ADMIN: 'Početni administrator', ORGANIZATION_CREATED: 'Nova organizacija', ORGANIZATION_UPDATED: 'Izmjena organizacije',
+  BOOTSTRAP_ADMIN: 'Početni administrator', ORGANIZATION_CREATED: 'Nova organizacija', ORGANIZATION_UPDATED: 'Izmjena organizacije', EMBLEM_CHANGED: 'Promjena grba',
   PARENT_CHANGED: 'Promjena pripadnosti', USER_CONNECTED: 'Povezivanje naloga', USER_UPDATED: 'Izmjena korisnika', ROLE_GRANTED: 'Dodjela uloge', ROLE_REVOKED: 'Opoziv uloge',
   AREA_CREATED: 'Novo područje', AREA_UPDATED: 'Izmjena područja', JURISDICTION_ASSIGNED: 'Dodjela nadležnosti nad područjem',
   TERRITORY_GRANTED: 'Dodjela područja ribočuvaru', TERRITORY_REVOKED: 'Opoziv područja ribočuvaru',
 }
 onMounted(() => { if (!componentTabs.includes(tab.value)) void load() })
-onBeforeUnmount(() => { requestNumber++; controller?.abort() })
+onBeforeUnmount(() => { requestNumber++; controller?.abort(); resetEmblem() })
 </script>
 
 <template>
@@ -174,7 +229,6 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
     <FishingBansAdmin v-else-if="tab === 'bans'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <InspectionList v-else-if="tab === 'inspections'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <template v-else>
-    <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name ?? 'Sistemski nivo' }}</p>
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p><a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>
       <button v-else class="text-button" :disabled="saving" @click="form = ''; load()">Osvježi pregled</button>
@@ -204,6 +258,19 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
             <label v-if="!editOrganization">Tip<select v-model="fields.type"><option v-for="(label, type) in organizationTypes" :key="type" :value="type">{{ label }}</option></select></label>
             <OrganizationLookup v-if="!editOrganization && fields.type !== 'MINISTRY'" v-model="fields.parentId" :context="context.id" :type="parentType" label="Nadređena organizacija" />
             <div class="form-columns"><label>Email<input v-model="fields.email" type="email" maxlength="254" autocomplete="email"></label><label>Telefon<input v-model="fields.phone" type="tel" maxlength="50" autocomplete="tel"></label></div>
+            <div v-if="editOrganization" class="emblem-field" role="group" aria-labelledby="emblem-label">
+              <span id="emblem-label" class="field-label">Grb</span>
+              <div class="emblem-row">
+                <img v-if="emblem.preview" class="emblem" :src="emblem.preview" alt="Novi grb">
+                <img v-else-if="emblem.current && !emblem.remove" class="emblem" :src="emblem.current" alt="Trenutni grb">
+                <span v-else class="emblem empty" aria-hidden="true">Bez grba</span>
+                <label class="secondary compact file-pick">{{ emblem.current || emblem.preview ? 'Promijeni sliku' : 'Dodaj sliku' }}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" @change="pickEmblem"></label>
+                <button v-if="emblem.preview || (emblem.current && !emblem.remove)" type="button" class="text-button" @click="removeEmblem">Ukloni grb</button>
+              </div>
+              <small>PNG, JPEG ili WebP do 256 KB. Najbolje izgleda kvadratna slika.<template v-if="emblem.remove"> Grb će biti uklonjen nakon čuvanja.</template></small>
+              <p v-if="emblem.error" class="error-text" role="alert">{{ emblem.error }}</p>
+            </div>
           </template>
           <template v-if="form === 'parent'">
             <h3>Promjena pripadnosti · {{ editOrganization?.name }}</h3>

@@ -1,6 +1,6 @@
 import type { Role } from './access'
 export type OrganizationType = 'MINISTRY' | 'FEDERATION' | 'ASSOCIATION'
-export interface Organization { id: string; version: number; name: string; type: OrganizationType; status: string; contactEmail: string | null; contactPhone: string | null; parent: { id: string; name: string } | null }
+export interface Organization { id: string; version: number; name: string; type: OrganizationType; status: string; contactEmail: string | null; contactPhone: string | null; parent: { id: string; name: string } | null; emblemUpdatedAt?: string | null }
 export interface User { id: string; version: number; subject: string; displayName: string; active: boolean }
 export interface Assignment { id: string; version: number; user: { id: string; displayName: string }; organization: { id: string; name: string } | null; role: Role; validFrom: string; validUntil: string | null; revokedAt: string | null }
 export interface AuditEvent { id: string; occurredAt: string; action: string; actor: string; organization: string | null; targetUser: string | null; role: Role | null; reason: string; area: string | null }

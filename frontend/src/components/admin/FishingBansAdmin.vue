@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { AccessContext } from '../../shared/api/access'
-import { roleNames } from '../../shared/api/access'
 import { ApiError, dateLabel } from '../../shared/api/admin'
 import { banRequest, banStates, endLabel, periodLabel, startLabel } from '../../shared/api/bans'
 import type { BanArea, FishingBan } from '../../shared/api/bans'
@@ -98,7 +97,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section aria-label="Zabrane ribolova">
-    <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name }}</p>
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>

@@ -37,21 +37,22 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
   <div class="page">
     <header class="header">
       <a class="brand" href="/" aria-label="Ribolov početna">Ribolov<span>Republika Srpska</span></a>
-      <button v-if="session" class="secondary" @click="signOut">Odjava</button>
+      <div v-if="session" class="account">
+        <span v-if="session.displayName" class="account-name">{{ session.displayName }}</span>
+        <button class="secondary" @click="signOut">Odjava</button>
+      </div>
     </header>
-    <main>
-      <p class="eyebrow">Portal sportskog ribolova</p>
-      <h1>{{ session ? 'Dobro došli' : 'Vaš prostor za ribolov' }}</h1>
-      <p class="intro">Članstvo, dozvole i ribolovna područja na jednom mjestu.</p>
+    <main :class="{ 'signed-in': session }">
+      <template v-if="!session">
+        <p class="eyebrow">Portal sportskog ribolova</p>
+        <h1>Vaš prostor za ribolov</h1>
+        <p class="intro">Članstvo, dozvole i ribolovna područja na jednom mjestu.</p>
+      </template>
       <div v-if="loading" role="status" class="notice">Provjera prijave…</div>
       <div v-else-if="error" role="alert" class="notice">
         <p>{{ error }}</p><button class="secondary" @click="refresh">Pokušaj ponovo</button>
       </div>
-      <section v-else-if="session" aria-label="Korisnički pristup" class="notice">
-        <p>Prijavljeni ste{{ session.displayName ? ' kao ' + session.displayName : '' }}.</p>
-        <p>Ispod su vaše dozvole i evidencije kojima imate pristup.</p>
-      </section>
-      <a v-else class="primary" href="/oauth2/authorization/keycloak">Prijavite se</a>
+      <a v-else-if="!session" class="primary" href="/oauth2/authorization/keycloak">Prijavite se</a>
       <InvitationAcceptance v-if="invitationToken && !loading" :token="invitationToken" :signed-in="!!session" @finished="invitationFinished" />
       <AccountLinkAcceptance v-if="accountLinkToken && !invitationToken && !loading" :token="accountLinkToken" :signed-in="!!session" @finished="accountLinkFinished" />
       <AdminWorkspace v-if="session && !loading && !error && !invitationToken && !accountLinkToken" />

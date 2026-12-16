@@ -32,6 +32,7 @@ Sve mutacije i njihov audit izvršavaju se u istoj transakciji. Audit ima autora
 | Pregled organizacija | Sve organizacije | Samo aktivno izabrano udruženje |
 | Kreiranje organizacije | Ministarstvo, Savez, udruženje | Nije dostupno |
 | Naziv i kontakti | Sve aktivne organizacije | Vlastito udruženje |
+| Grb | Sve aktivne organizacije | Vlastito udruženje |
 | Pripadnost i njena historija | Da | Nije dostupno |
 | Pozivanje korisnika | Analitičar/administrator | Operater/ribočuvar svog udruženja |
 | Ime i aktivnost lokalnog korisnika | Da, uz zaštitu sistemskih administratora | Nije dostupno |
@@ -76,6 +77,8 @@ Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-a
 Primalac koristi `POST /api/v1/invitations/preview` i `POST /api/v1/invitations/accept`.
 
 Sve liste imaju stranice od 50 zapisa, indeks od nule i `hasNext`; historija pripadnosti ima limit od 1000 zapisa. Organizacije i korisnici podržavaju pretragu naziva/imena. Svaki upis traži razlog. Vrijeme se prenosi kao UTC instant; obrazac jasno prikazuje lokalnu vremensku zonu uređaja.
+
+Grb organizacije je jedna PNG, JPEG ili WebP slika do 256 KB. Tip se određuje iz sadržaja slike, a ne iz naziva datoteke ili zaglavlja zahtjeva, pa SVG i druge datoteke nisu dozvoljene. Postavlja se, mijenja i uklanja u obrascu „Uredi organizaciju” (`PUT /api/v1/admin/organizations/{id}/emblem`), uz isti razlog i svježu prijavu kao ostale izmjene. Svaka promjena povećava verziju organizacije i bilježi se kao „Promjena grba”. Slika se čuva u tabeli `organizations.organization_emblem` (migracija V019), odvojeno od organizacije, s RLS pravilima istim kao za izmjenu organizacije. Svako ovlaštenje u organizaciji vidi njen grb uz naziv (`GET /api/v1/access-contexts/{id}/emblem`). Organizacija bez grba prikazuje inicijale naziva.
 
 Web prikazuje aktivnu ulogu, organizacije, korisnike, dodjele i historiju promjena. Obrasci podržavaju kreiranje, izmjenu, promjenu pripadnosti i opoziv; istovremeni upis zaključava izbor konteksta. Konflikt traži osvježavanje i ponovno otvaranje obrasca, a zastarjela prijava vodi na ponovnu prijavu.
 

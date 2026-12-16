@@ -4,6 +4,7 @@ import ba.ribolov.access.api.Role;
 import ba.ribolov.access.internal.application.AccessContextService;
 import ba.ribolov.access.model.ApplicationUser;
 import ba.ribolov.access.model.RoleAssignment;
+import ba.ribolov.organizations.api.OrganizationManagement;
 import ba.ribolov.organizations.model.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.*;
 class JpaRelationshipsTests {
     private static final Instant NOW = Instant.parse("2026-11-23T12:00:00Z");
     @Autowired EntityManager entityManager;
+    @Autowired OrganizationManagement organizations;
 
     @Test
     void persistsAndReloadsRealEntityRelationsInBothDirections() {
@@ -83,7 +85,7 @@ class JpaRelationshipsTests {
         entityManager.flush();
         entityManager.clear();
 
-        var service = new AccessContextService(entityManager, Clock.fixed(NOW, ZoneOffset.UTC), false);
+        var service = new AccessContextService(entityManager, organizations, Clock.fixed(NOW, ZoneOffset.UTC), false);
         assertThat(service.available("issuer-a", "same-subject")).singleElement().satisfies(context -> {
             assertThat(context.id()).isEqualTo(active.getId());
             assertThat(context.organization().id()).isEqualTo(orgA.getId());
@@ -99,7 +101,7 @@ class JpaRelationshipsTests {
         var user = user("issuer", "subject");
         entityManager.persist(new RoleAssignment(user, Role.OPERATOR, organization, NOW, null));
         entityManager.flush();
-        var service = new AccessContextService(entityManager, Clock.fixed(NOW, ZoneOffset.UTC), false);
+        var service = new AccessContextService(entityManager, organizations, Clock.fixed(NOW, ZoneOffset.UTC), false);
         assertThat(service.available("issuer", "subject")).hasSize(1);
         organization.archive();
         entityManager.flush();

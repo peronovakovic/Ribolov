@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { AccessContext } from '../../shared/api/access'
-import { roleNames } from '../../shared/api/access'
 import { ApiError, dateLabel, instantOrNull } from '../../shared/api/admin'
 import type { Page } from '../../shared/api/admin'
 import { amountLabel } from '../../shared/api/membership'
@@ -120,7 +119,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section aria-label="Izdate dozvole">
-    <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name }}</p>
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>

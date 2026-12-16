@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { loadAccessContexts, roleNames } from '../../shared/api/access'
+import { computed, onMounted, ref, watch } from 'vue'
+import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
 import AdminConsole from './AdminConsole.vue'
@@ -21,37 +21,58 @@ const heading = computed(() => !administrative.value.length ? 'Vaša ovlaštenja
   : administrative.value.every(c => c.role === 'WARDEN') ? 'Provjera dozvola'
   : administrative.value.some(c => c.role !== 'OPERATOR' && c.role !== 'WARDEN') ? 'Administracija' : 'Evidencije udruženja')
 const selected = computed(() => administrative.value.find(c => c.id === selectedId.value))
+// An emblem that fails to load falls back to the initials until another emblem or role is shown.
+const brokenEmblem = ref(false)
+watch(() => selected.value && emblemUrl(selected.value), () => { brokenEmblem.value = false })
 async function refresh() {
   if (busy.value) return
   loading.value = true
   error.value = ''
   try {
     contexts.value = await loadAccessContexts()
-    if (!administrative.value.some(c => c.id === selectedId.value)) selectedId.value = administrative.value.length === 1 ? administrative.value[0]!.id : ''
+    if (!administrative.value.some(c => c.id === selectedId.value)) selectedId.value = administrative.value[0]?.id ?? ''
   } catch (cause) {
     contexts.value = []
     selectedId.value = ''
     error.value = cause instanceof Error ? cause.message : 'Ovlaštenja nisu dostupna.'
   } finally { loading.value = false }
 }
+// Stands in for the association's emblem until organizations keep one: the initials of the capitalized words of its name.
+function initials(context: AccessContext) {
+  if (!context.organization) return 'RS'
+  const words = context.organization.name.split(/\s+/).filter(word => /^\p{Lu}/u.test(word))
+  return (words.length ? words : [context.organization.name]).slice(0, 2).map(word => word[0]).join('').toUpperCase()
+}
+// After an organization is edited its name and emblem are read again without closing the open records.
+async function reloadOrganization() {
+  try { contexts.value = await loadAccessContexts() }
+  catch { /* The previous name and emblem stay until the next refresh. */ }
+}
 onMounted(refresh)
 </script>
 <template>
   <AnglerPermits v-if="angler && !loading" :key="angler.id" :context="angler" />
   <section v-if="workspace" class="workspace" aria-labelledby="workspace-heading">
-    <div class="section-heading"><h2 id="workspace-heading">{{ heading }}</h2>
+    <div class="section-heading">
+      <div v-if="selected" class="organization-identity">
+        <img v-if="emblemUrl(selected) && !brokenEmblem" class="emblem" :src="emblemUrl(selected)!" alt="" @error="brokenEmblem = true">
+        <span v-else class="emblem" aria-hidden="true">{{ initials(selected) }}</span>
+        <div>
+          <h2 id="workspace-heading">{{ selected.organization?.name ?? 'Sistemski nivo' }}</h2>
+          <select v-if="administrative.length > 1" v-model="selectedId" class="role-switch" :disabled="busy" aria-label="Aktivna uloga">
+            <option v-for="context in administrative" :key="context.id" :value="context.id">{{ roleNames[context.role] }}{{ context.organization ? ' · ' + context.organization.name : '' }}</option>
+          </select>
+          <span v-else class="role-name">{{ roleNames[selected.role] }}</span>
+        </div>
+      </div>
+      <h2 v-else id="workspace-heading">{{ heading }}</h2>
       <button class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
     </div>
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else-if="administrative.length">
-      <label class="context-picker">Aktivna uloga
-        <select v-model="selectedId" :disabled="busy"><option value="">Odaberite ulogu</option>
-          <option v-for="context in administrative" :key="context.id" :value="context.id">{{ roleNames[context.role] }}{{ context.organization ? ' · ' + context.organization.name : '' }}</option>
-        </select>
-      </label>
       <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />
-      <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" />
+      <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" @organization-changed="reloadOrganization" />
       <p v-else>Odaberite ulogu za rad s evidencijama.</p>
     </template>
     <ul v-else-if="others.length" class="context-list">

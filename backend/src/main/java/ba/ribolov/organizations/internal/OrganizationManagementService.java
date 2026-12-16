@@ -24,7 +24,9 @@ class OrganizationManagementService implements OrganizationManagement {
         if (scope != null) query.setParameter("scope", scope);
         var organizations = query.getResultList();
         boolean more = organizations.size() > 50;
-        var items = organizations.stream().limit(50).map(o -> view(o, now)).toList();
+        var shown = organizations.stream().limit(50).toList();
+        var emblems = emblemUpdates(shown.stream().map(Organization::getId).toList());
+        var items = shown.stream().map(o -> view(o, now, emblems.get(o.getId()))).toList();
         return new Page(items, page, more);
     }
 
@@ -80,6 +82,52 @@ class OrganizationManagementService implements OrganizationManagement {
         return new Mutation(organization, affiliation, view(organization, now));
     }
 
+    public Mutation changeEmblem(UUID id, ChangeEmblem request, Instant now) {
+        var organization = requireActive(id);
+        version(organization, request.version());
+        var current = em.find(OrganizationEmblem.class, id);
+        if (request.image() == null) {
+            if (current == null) throw new IllegalArgumentException("Organizacija nema grb.");
+            em.remove(current);
+        } else {
+            String type = imageType(request.image());
+            if (current == null) em.persist(new OrganizationEmblem(organization, type, request.image(), now));
+            else current.replace(type, request.image(), now);
+        }
+        // The emblem is part of the organization's record: a form opened before this change must be refreshed.
+        em.lock(organization, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        em.flush();
+        return new Mutation(organization, null, view(organization, now));
+    }
+
+    public Optional<Emblem> emblem(UUID id) {
+        return Optional.ofNullable(em.find(OrganizationEmblem.class, id))
+                .map(e -> new Emblem(e.getContentType(), e.getContent(), e.getUpdatedAt()));
+    }
+
+    public Map<UUID, Instant> emblemUpdates(Collection<UUID> ids) {
+        if (ids.isEmpty()) return Map.of();
+        var result = new HashMap<UUID, Instant>();
+        em.createQuery("select e.organizationId, e.updatedAt from OrganizationEmblem e where e.organizationId in :ids", Object[].class)
+                .setParameter("ids", ids).getResultList().forEach(row -> result.put((UUID) row[0], (Instant) row[1]));
+        return result;
+    }
+
+    /** The type comes from the image's own signature, never from what the client claims. */
+    private static String imageType(byte[] image) {
+        if (image.length == 0 || image.length > OrganizationEmblem.MAX_BYTES)
+            throw new IllegalArgumentException("Grb mora biti slika veličine do 256 KB.");
+        if (startsWith(image, 0, 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A)) return "image/png";
+        if (startsWith(image, 0, 0xFF, 0xD8, 0xFF)) return "image/jpeg";
+        if (startsWith(image, 0, 'R', 'I', 'F', 'F') && startsWith(image, 8, 'W', 'E', 'B', 'P')) return "image/webp";
+        throw new IllegalArgumentException("Grb mora biti PNG, JPEG ili WebP slika.");
+    }
+    private static boolean startsWith(byte[] data, int offset, int... signature) {
+        if (data.length < offset + signature.length) return false;
+        for (int i = 0; i < signature.length; i++) if ((data[offset + i] & 0xFF) != signature[i]) return false;
+        return true;
+    }
+
     private Organization require(UUID id) {
         if (id == null) throw new IllegalArgumentException("Organizacija je obavezna.");
         var organization = em.find(Organization.class, id);
@@ -96,12 +144,15 @@ class OrganizationManagementService implements OrganizationManagement {
             throw new OptimisticLockException("Podaci su promijenjeni. Osvježite pregled.");
     }
     private View view(Organization organization, Instant now) {
+        return view(organization, now, emblemUpdates(List.of(organization.getId())).get(organization.getId()));
+    }
+    private View view(Organization organization, Instant now, Instant emblemUpdatedAt) {
         var affiliation = em.createQuery("select a from OrganizationAffiliation a join fetch a.parent where a.child.id = :id"
                 + " and a.validFrom <= :now and (a.validUntil is null or a.validUntil > :now)", OrganizationAffiliation.class)
                 .setParameter("id", organization.getId()).setParameter("now", now).getResultStream().findFirst();
         return new View(organization.getId(), organization.getVersion(), organization.getName(), organization.getType(),
                 organization.getStatus(), organization.getContactEmail(), organization.getContactPhone(),
-                affiliation.map(a -> parent(a.getParent())).orElse(null));
+                affiliation.map(a -> parent(a.getParent())).orElse(null), emblemUpdatedAt);
     }
     private ParentView parent(Organization organization) { return new ParentView(organization.getId(), organization.getName()); }
 }

@@ -127,6 +127,52 @@ paths:
           description: Prijava je potrebna
         '403':
           description: Tuđe, nepostojeće, opozvano ili isteklo ovlaštenje
+  /api/v1/access-contexts/{id}/emblem:
+    get:
+      operationId: getWebAccessContextEmblem
+      summary: Grb organizacije vlastitog ovlaštenja
+      description: Slika za prikaz uz naziv organizacije. Adresa iz klijenta nosi parametar v=emblemUpdatedAt, pa se
+        mijenja sa svakim novim grbom i odgovor se smije privatno keširati.
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Slika grba
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: private, max-age=2592000
+            Content-Security-Policy:
+              schema:
+                type: string
+              description: default-src 'none'; sandbox
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Tuđe, nepostojeće, opozvano ili isteklo ovlaštenje
+        '404':
+          description: Organizacija nema grb ili ovlaštenje nije vezano za organizaciju
   /api/v1/admin/organizations:
     get:
       operationId: listOrganizations
@@ -291,6 +337,112 @@ paths:
                 $ref: '#/components/schemas/Problem'
       description: Upis zahtijeva auth_time ne stariji od 5 minuta i
         obavezan razlog.
+  /api/v1/admin/organizations/{id}/emblem:
+    get:
+      operationId: getOrganizationEmblem
+      summary: 'SYS i ADM: trenutni grb organizacije u izabranoj ulozi'
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Slika grba, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Organizacija nije u opsegu izabrane uloge
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Organizacija nema grb
+    put:
+      operationId: changeOrganizationEmblem
+      summary: 'SYS i ADM: postavljanje, zamjena ili uklanjanje grba'
+      description: Tip slike određuje se iz njenog sadržaja (PNG, JPEG ili WebP), do 256 KB. Svaka promjena povećava
+        verziju organizacije i bilježi se kao EMBLEM_CHANGED. Upis zahtijeva auth_time ne stariji od 5 minuta i
+        obavezan razlog.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeEmblem'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Slika nije PNG, JPEG ili WebP, veća je od 256 KB, ili organizacija nema grb za uklanjanje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija organizacije
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/admin/organizations/{id}/parent:
     post:
       operationId: changeOrganizationParent
@@ -5012,7 +5164,7 @@ components:
           - ANGLER
         organization:
           anyOf:
-          - $ref: '#/components/schemas/OrganizationSummary'
+          - $ref: '#/components/schemas/AccessContextOrganization'
           - type: 'null'
         validFrom:
           type: string
@@ -5043,6 +5195,47 @@ components:
                 - 'null'
                 format: date-time
                 description: Najraniji kraj ovlaštenja, uloge i nadležnosti udruženja.
+    AccessContextOrganization:
+      type: object
+      required:
+      - id
+      - name
+      - emblemUpdatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        emblemUpdatedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Kada je grb posljednji put postavljen; null kada organizacija nema grb. Slika je na
+            /api/v1/access-contexts/{id}/emblem.
+    ChangeEmblem:
+      type: object
+      required:
+      - version
+      - image
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        image:
+          type:
+          - string
+          - 'null'
+          format: byte
+          description: Base64 slike (PNG, JPEG ili WebP, do 256 KB); null uklanja grb.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
     OrganizationSummary:
       type: object
       required:
@@ -5071,6 +5264,7 @@ components:
       - contactEmail
       - contactPhone
       - parent
+      - emblemUpdatedAt
       properties:
         id:
           type: string
@@ -5104,6 +5298,12 @@ components:
           anyOf:
           - $ref: '#/components/schemas/OrganizationSummary'
           - type: 'null'
+        emblemUpdatedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Kada je grb posljednji put postavljen; null kada organizacija nema grb.
     OrganizationAffiliation:
       type: object
       required:
@@ -5237,6 +5437,7 @@ components:
           - BOOTSTRAP_ADMIN
           - ORGANIZATION_CREATED
           - ORGANIZATION_UPDATED
+          - EMBLEM_CHANGED
           - PARENT_CHANGED
           - USER_CONNECTED
           - USER_UPDATED

@@ -1636,7 +1636,8 @@ try {
   contextMode = 'warden'
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await checkText(page, 'Provjera dozvola')
+  await page.locator('.organization-identity .role-name', { hasText: 'Ribočuvar' }).waitFor()
+  assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A single role needs no choice')
   assert.equal(await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).count(), 0, 'A warden has no records of the association')
   assert.equal(await page.getByLabel('Područje kontrole').inputValue(), areaId, 'The only area is chosen at once')
   await page.getByLabel('Broj dozvole').fill(wardenPermit.number.replace('-', ''))

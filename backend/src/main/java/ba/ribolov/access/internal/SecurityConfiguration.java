@@ -92,7 +92,8 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
                                 "/actuator/health/readiness", "/api/v1/csrf").permitAll()
                         .requestMatchers("/oauth2/**", "/login/**", "/error").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/session", "/api/v1/access-contexts", "/api/v1/access-contexts/{id}").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/session", "/api/v1/access-contexts", "/api/v1/access-contexts/{id}",
+                                "/api/v1/access-contexts/{id}/emblem").authenticated()
                         .requestMatchers("/api/v1/admin/**").authenticated()
                         // Each module authorizes the selected role and association on every request.
                         .requestMatchers("/api/v1/people/**").authenticated()

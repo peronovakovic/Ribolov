@@ -4,6 +4,8 @@ import ba.ribolov.access.api.AccessContextView;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.access.model.TerritorialAuthorization;
+import ba.ribolov.organizations.api.OrganizationManagement;
+import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.waters.model.AreaJurisdiction;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
@@ -13,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,12 +27,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AccessContextService {
     private final EntityManager entityManager;
+    private final OrganizationManagement organizations;
     private final Clock clock;
     private final boolean databaseIdentityContext;
 
-    public AccessContextService(EntityManager entityManager, Clock clock,
+    public AccessContextService(EntityManager entityManager, OrganizationManagement organizations, Clock clock,
             @Value("${ribolov.database.identity-context:true}") boolean databaseIdentityContext) {
         this.entityManager = entityManager;
+        this.organizations = organizations;
         this.clock = clock;
         this.databaseIdentityContext = databaseIdentityContext;
     }
@@ -55,7 +60,15 @@ public class AccessContextService {
                 .setParameter("issuer", issuer).setParameter("subject", subject)
                 .setParameter("now", now).getResultList();
         var areas = wardenAreas(assignments, now);
-        return assignments.stream().map(assignment -> view(assignment, areas.getOrDefault(assignment.getId(), List.of()))).toList();
+        var emblems = organizations.emblemUpdates(assignments.stream().map(RoleAssignment::getOrganization)
+                .filter(Objects::nonNull).map(Organization::getId).distinct().toList());
+        return assignments.stream().map(assignment -> view(assignment, areas.getOrDefault(assignment.getId(), List.of()), emblems)).toList();
+    }
+
+    /** The emblem of the organization of a context its holder may use; empty when that organization has none. */
+    public Optional<OrganizationManagement.Emblem> emblem(String issuer, String subject, UUID assignmentId) {
+        var organization = require(issuer, subject, assignmentId).organization();
+        return organization == null ? Optional.empty() : organizations.emblem(organization.id());
     }
 
     /** Re-evaluate on every operation; knowing an assignment UUID does not grant access. */
@@ -93,10 +106,11 @@ public class AccessContextService {
         return result;
     }
 
-    private AccessContextView view(RoleAssignment assignment, List<AccessContextView.AreaView> areas) {
+    private AccessContextView view(RoleAssignment assignment, List<AccessContextView.AreaView> areas, Map<UUID, Instant> emblems) {
         var organization = assignment.getOrganization();
         return new AccessContextView(assignment.getId(), assignment.getRole(),
-                organization == null ? null : new AccessContextView.OrganizationView(organization.getId(), organization.getName()),
+                organization == null ? null : new AccessContextView.OrganizationView(organization.getId(), organization.getName(),
+                        emblems.get(organization.getId())),
                 assignment.getValidFrom(), assignment.getValidUntil(), List.copyOf(areas));
     }
 }

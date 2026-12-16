@@ -48,6 +48,17 @@ public class AdministrationService {
         record(context, result.organization(), null, null, null, ORGANIZATION_UPDATED, reason);
         return result.view();
     }
+    @Transactional(readOnly = true)
+    public Optional<OrganizationManagement.Emblem> emblem(AdminCaller caller, UUID contextId, UUID id) {
+        var context = authorization.require(caller, contextId, false); authorization.organization(context, id);
+        return organizations.emblem(id);
+    }
+    public OrganizationManagement.View changeEmblem(AdminCaller caller, UUID contextId, UUID id, OrganizationManagement.ChangeEmblem request, String reason) {
+        var context = authorization.require(caller, contextId, true); authorization.organization(context, id);
+        var result = organizations.changeEmblem(id, request, clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        record(context, result.organization(), null, null, null, EMBLEM_CHANGED, reason);
+        return result.view();
+    }
     public OrganizationManagement.View changeParent(AdminCaller caller, UUID contextId, UUID id, OrganizationManagement.ChangeParent request, String reason) {
         var context = authorization.require(caller, contextId, true); authorization.system(context);
         var result = organizations.changeParent(id, request, clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));

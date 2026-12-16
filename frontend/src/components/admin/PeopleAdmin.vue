@@ -125,7 +125,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section aria-label="Evidencija osoba">
-    <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name }}</p>
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p>
       <template v-if="candidates.length">
