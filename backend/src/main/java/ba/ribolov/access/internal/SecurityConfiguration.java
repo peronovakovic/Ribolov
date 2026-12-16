@@ -102,6 +102,8 @@ class SecurityConfiguration {
                                 "/api/v1/inspections/**").authenticated()
                         // The angler's own records; the module requires the caller's own angler role.
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/permits").authenticated()
+                        // The web site of associations: every signed-in user reads it, without a role; nothing is written.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/site/**").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/code",
                                 "/api/v1/account-invitations/accept").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()

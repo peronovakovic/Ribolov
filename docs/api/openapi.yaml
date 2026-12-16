@@ -4704,6 +4704,101 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo u vlastitoj ulozi ribolovca (DOZ-13). Vraća osobu koju nalog predstavlja (OSO-07) i njene dozvole svih udruženja, najnovije prvo, najviše 100. Bez povezane osobe holder je null, a lista prazna. Važeća ili buduća dozvola nosi zabrane na svom obuhvatu od sada, odnosno od početka, do kraja važenja; ostale nemaju zabrana. Ribolovac ne dobija ko je dozvolu izdao ili opozvao, ni zahtjev i uplatu. Ništa ne upisuje; svježa prijava se ne traži. QR kod dokumenta sadrži samo broj dozvole, a ribočuvar važenje provjerava u sistemu.
+  /api/v1/site/associations:
+    get:
+      operationId: listSiteAssociations
+      summary: Udruženja na web stranici
+      security:
+      - webSession: []
+      parameters:
+      - name: search
+        in: query
+        required: false
+        description: Dio naziva udruženja, najviše 120 znakova
+        schema:
+          type: string
+          maxLength: 120
+      responses:
+        '200':
+          description: Uspješno; aktivna udruženja po nazivu, najviše 200
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SiteAssociation'
+        '400':
+          description: Pretraga je preduga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+      description: Dostupno svakom prijavljenom korisniku, bez izabrane uloge i bez zaglavlja X-Access-Context. Ništa ne upisuje. Deaktiviran lokalni nalog dobija praznu listu.
+  /api/v1/site/associations/{id}:
+    get:
+      operationId: getSiteAssociation
+      summary: Web stranica udruženja
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Site'
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Udruženje ne postoji, nije aktivno ili nalog nije aktivan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno svakom prijavljenom korisniku, bez izabrane uloge. Prikazuje naziv, kontakt i grb aktivnog udruženja, područja kojima upravlja sada ili će upravljati sa zabranama koje nisu završene, dozvole u prodaji s verzijom koja je danas u ponudi ili sljedećom najavljenom, i članarinu kategorija u upotrebi. Ne prikazuje osobe, članstva, uplate, izdate dozvole ni autore promjena. Ništa ne upisuje; sve se mijenja u administraciji udruženja.
+  /api/v1/site/associations/{id}/emblem:
+    get:
+      operationId: getSiteAssociationEmblem
+      summary: Grb udruženja na web stranici
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP; privatni keš 30 dana, adresa se mijenja s novim grbom
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Udruženje nema grb ili nije dostupno
   /api/v1/permits/{id}:
     get:
       operationId: getIssuedPermit
@@ -8736,6 +8831,83 @@ components:
           description: Zabrane na obuhvatu važeće ili buduće dozvole, od sada ili od njenog početka do kraja važenja; ostale dozvole ih nemaju.
           items:
             $ref: '#/components/schemas/PermitCheckBan'
+    SiteAssociation:
+      type: object
+      required: [id, name, emblemUpdatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        emblemUpdatedAt: {type: string, format: date-time, nullable: true}
+    SiteBan:
+      type: object
+      required: [from, until, reason]
+      properties:
+        from: {type: string, format: date-time}
+        until: {type: string, format: date-time, nullable: true, description: Prazno dok zabrana traje do daljnjeg}
+        reason: {type: string}
+    SiteArea:
+      type: object
+      required: [id, name, managedFrom, bans]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        managedFrom: {type: string, format: date-time, nullable: true, description: Kada udruženje tek preuzima područje; prazno ako njime upravlja sada}
+        bans:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteBan'
+    SiteOffer:
+      type: object
+      required: [productId, name, duration, maxDays, price, exemptionBasis, membershipRequired, validFrom, validUntil, terms, areas]
+      properties:
+        productId: {type: string, format: uuid}
+        name: {type: string}
+        duration: {type: string, enum: [DAY, DATE_RANGE, CALENDAR_YEAR]}
+        maxDays: {type: integer, nullable: true}
+        price: {type: string, description: Iznos u KM s dvije decimale; 0.00 za besplatnu dozvolu}
+        exemptionBasis: {type: string, nullable: true}
+        membershipRequired: {type: boolean}
+        validFrom: {type: string, format: date}
+        validUntil: {type: string, format: date, nullable: true, description: Prvi dan kada ponuda više ne važi}
+        terms: {type: string, nullable: true}
+        areas:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+    SiteMembershipPrice:
+      type: object
+      required: [categoryId, name, amount, validFrom]
+      properties:
+        categoryId: {type: string, format: uuid}
+        name: {type: string}
+        amount: {type: string, description: Iznos u KM s dvije decimale}
+        validFrom: {type: string, format: date}
+    Site:
+      type: object
+      required: [id, name, contactEmail, contactPhone, emblemUpdatedAt, day, areas, permits, membership]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        contactEmail: {type: string, nullable: true}
+        contactPhone: {type: string, nullable: true}
+        emblemUpdatedAt: {type: string, format: date-time, nullable: true}
+        day: {type: string, format: date, description: Poslovni datum za koji je ponuda izračunata}
+        areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteArea'
+        permits:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteOffer'
+        membership:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteMembershipPrice'
     OwnPermits:
       type: object
       required:

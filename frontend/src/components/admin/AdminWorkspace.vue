@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
+import SiteView from '../SiteView.vue'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
 // With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
@@ -19,11 +20,26 @@ const workspaceRoles: Role[] = ['SYSTEM_ADMIN', 'ASSOCIATION_ADMIN', 'OPERATOR',
 const administrative = computed(() => contexts.value.filter(c => workspaceRoles.includes(c.role)))
 const angler = computed(() => contexts.value.find(c => c.role === 'ANGLER'))
 const others = computed(() => contexts.value.filter(c => !workspaceRoles.includes(c.role) && c.role !== 'ANGLER'))
-const workspace = computed(() => loading.value || !!error.value || administrative.value.length > 0 || others.value.length > 0 || !angler.value)
-const heading = computed(() => !administrative.value.length ? 'Vaša ovlaštenja'
+const heading = computed(() => !administrative.value.length ? (angler.value ? 'Moj ribolov' : 'Vaša ovlaštenja')
   : administrative.value.every(c => c.role === 'WARDEN') ? 'Provjera dozvola'
   : administrative.value.some(c => c.role !== 'OPERATOR' && c.role !== 'WARDEN') ? 'Administracija' : 'Evidencije udruženja')
 const selected = computed(() => administrative.value.find(c => c.id === selectedId.value))
+// Two parts of the application: the work of the chosen role, and the web site of associations that every signed-in user
+// sees and nobody changes there. Records are kept in the administration, which only the association's staff and the
+// system level have; a warden checks permits, an angler sees their own permits.
+type View = 'work' | 'own' | 'site'
+const view = ref<View>('work')
+const views = computed(() => {
+  const shown: { id: View; name: string }[] = []
+  if (administrative.value.length) shown.push({ id: 'work', name: selected.value?.role === 'WARDEN' ? 'Provjera dozvola' : 'Administracija' })
+  else if (others.value.length) shown.push({ id: 'work', name: 'Ovlaštenja' })
+  if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' })
+  shown.push({ id: 'site', name: 'Web site' })
+  return shown
+})
+const shownView = computed<View>(() => views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
+// The site opens on the association of the chosen role, when it has one.
+const siteAssociation = computed(() => selected.value?.organization?.id ?? null)
 // An emblem that fails to load falls back to the initials until another emblem or role is shown.
 const brokenEmblem = ref(false)
 watch(() => selected.value && emblemUrl(selected.value), () => { brokenEmblem.value = false })
@@ -55,8 +71,7 @@ async function reloadOrganization() {
 onMounted(refresh)
 </script>
 <template>
-  <AnglerPermits v-if="angler && !loading" :key="angler.id" :context="angler" />
-  <section v-if="workspace" class="workspace" aria-labelledby="workspace-heading">
+  <section class="workspace" aria-labelledby="workspace-heading">
     <div class="section-heading">
       <div v-if="selected" class="organization-identity">
         <img v-if="emblemUrl(selected) && !brokenEmblem" class="emblem" :src="emblemUrl(selected)!" alt="" @error="brokenEmblem = true">
@@ -78,14 +93,22 @@ onMounted(refresh)
     </div>
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
-    <template v-else-if="administrative.length">
-      <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />
-      <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" @organization-changed="reloadOrganization" />
-      <p v-else>Odaberite ulogu za rad s evidencijama.</p>
+    <template v-else>
+      <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
+        <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
+          :disabled="busy" @click="view = item.id">{{ item.name }}</button>
+      </nav>
+      <SiteView v-if="shownView === 'site'" :key="siteAssociation ?? 'none'" :preferred-id="siteAssociation" />
+      <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" />
+      <template v-else-if="administrative.length">
+        <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />
+        <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" @organization-changed="reloadOrganization" />
+        <p v-else>Odaberite ulogu za rad s evidencijama.</p>
+      </template>
+      <ul v-else-if="others.length" class="context-list">
+        <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
+      </ul>
     </template>
-    <ul v-else-if="others.length" class="context-list">
-      <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
-    </ul>
-    <p v-else>Vaš nalog još nema aktivna poslovna ovlaštenja. Obratite se administratoru.</p>
+    <p v-if="!loading && !error && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja; stranice udruženja vidite u kartici „Web site”.</p>
   </section>
 </template>

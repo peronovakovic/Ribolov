@@ -217,6 +217,27 @@ try {
       calls.push({ method: 'GET', resource: 'portal/permits', context: anglerRole })
       return respond(ownPermits())
     }
+    if (path.startsWith('/api/v1/site/')) {
+      // The web site of associations is read by every signed-in user without a role, and nothing on it is changed.
+      assert.equal(req.method(), 'GET', 'The web site only reads')
+      assert.ok(!req.headers()['x-access-context'], 'The web site is read without a role')
+      calls.push({ method: 'GET', resource: path.replace('/api/v1/', ''), context: '' })
+      if (path === '/api/v1/site/associations') return respond([{ id: orgId, name: org.name, emblemUpdatedAt: null },
+        { id: uuid(990), name: 'Udruženje Una', emblemUpdatedAt: null }])
+      const day = businessToday
+      if (path === '/api/v1/site/associations/' + orgId) return respond({ id: orgId, name: org.name, contactEmail: org.contactEmail, contactPhone: '051 123 456',
+        emblemUpdatedAt: null, day,
+        areas: [{ id: uuid(31), name: 'Vrbas – donji tok', managedFrom: null, bans: [{ from: date, until: null, reason: 'Mrijest' }] },
+          { id: uuid(32), name: 'Pliva', managedFrom: null, bans: [] }],
+        permits: [{ productId: uuid(270), name: 'Dnevna dozvola', duration: 'DAY', maxDays: null, price: '15.00', exemptionBasis: null,
+            membershipRequired: false, validFrom: day, validUntil: null, terms: 'Ribolov s obale.', areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }] },
+          { productId: uuid(272), name: 'Dječja dozvola', duration: 'CALENDAR_YEAR', maxDays: null, price: '0.00', exemptionBasis: 'Djeca do 14 godina',
+            membershipRequired: true, validFrom: day, validUntil: null, terms: null, areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }] }],
+        membership: [{ categoryId: uuid(400), name: 'Redovni član', amount: '50.00', validFrom: day.slice(0, 4) + '-01-01' }] })
+      if (path === '/api/v1/site/associations/' + uuid(990)) return respond({ id: uuid(990), name: 'Udruženje Una', contactEmail: null, contactPhone: null,
+        emblemUpdatedAt: null, day, areas: [], permits: [], membership: [] })
+      return respond({ detail: 'Udruženje nije dostupno.' }, 404)
+    }
     if(path.startsWith('/api/v1/invitations/')) {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       assert.equal(req.postDataJSON().token, uuid(20)+'.'+'A'.repeat(43))
@@ -824,6 +845,23 @@ try {
   }
   await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).count(), 0)
+  // The administration and the web site are the two parts of the application. The site of the chosen association is read
+  // without a role and shows nothing that can be changed; another association is chosen from the list.
+  await page.getByRole('button', { name: 'Administracija', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Web site', exact: true }).click()
+  const sitePage = page.locator('.site-page')
+  await sitePage.getByRole('heading', { name: org.name }).waitFor()
+  for (const text of ['vrbas@example.test', '051 123 456', 'Vrbas – donji tok', 'Zabrana ribolova:', 'Mrijest', 'Nema zabrane ribolova',
+    'Dnevna dozvola', '15,00 KM', 'Ribolov s obale.', 'Besplatna', 'Djeca do 14 godina', 'Samo za članove udruženja', 'Redovni član', '50,00 KM'])
+    assert.ok((await sitePage.innerText()).includes(text), 'The web site shows ' + text)
+  assert.equal(await sitePage.getByRole('button').count(), 0, 'Nothing on the web site is changed')
+  assert.equal(await page.locator('.admin-tabs').count(), 0, 'The web site shows no administration')
+  await page.getByLabel('Udruženje', { exact: true }).selectOption({ label: 'Udruženje Una' })
+  await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
+  await checkText(page, 'Udruženje trenutno nema dozvola u ponudi.')
+  await page.screenshot({ path: '../.cache/association-site.png', fullPage: true })
+  await page.getByRole('button', { name: 'Administracija', exact: true }).click()
+  await page.locator('.admin-tabs').waitFor()
   // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
   await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))
   await page.reload()
@@ -1775,7 +1813,8 @@ try {
   await checkText(page, 'Moje dozvole')
   await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'An angler has no role of an association to choose')
-  assert.equal(await page.locator('#workspace-heading').count(), 0, 'An angler has no workspace of an association')
+  assert.equal(await page.getByRole('button', { name: 'Administracija', exact: true }).count(), 0, 'An angler has no administration')
+  await page.getByRole('button', { name: 'Web site', exact: true }).waitFor()
   // Once linked, a current permit shows its QR for the warden, the bans in its coverage and the earlier permits apart.
   anglerLinked = true
   await page.getByRole('button', { name: 'Osvježi', exact: true }).click()
