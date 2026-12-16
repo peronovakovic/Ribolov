@@ -5,6 +5,9 @@ import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
+// With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
+defineProps<{ userName?: string | null }>()
+const emit = defineEmits<{ 'sign-out': []; identity: [shown: boolean] }>()
 const contexts = ref<AccessContext[]>([])
 const selectedId = ref('')
 const loading = ref(true)
@@ -24,6 +27,7 @@ const selected = computed(() => administrative.value.find(c => c.id === selected
 // An emblem that fails to load falls back to the initials until another emblem or role is shown.
 const brokenEmblem = ref(false)
 watch(() => selected.value && emblemUrl(selected.value), () => { brokenEmblem.value = false })
+watch(() => !!selected.value, shown => emit('identity', shown), { immediate: true })
 async function refresh() {
   if (busy.value) return
   loading.value = true
@@ -66,7 +70,11 @@ onMounted(refresh)
         </div>
       </div>
       <h2 v-else id="workspace-heading">{{ heading }}</h2>
-      <button class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
+      <div v-if="selected" class="account">
+        <span v-if="userName" class="account-name">{{ userName }}</span>
+        <button class="secondary" :disabled="busy" @click="emit('sign-out')">Odjava</button>
+      </div>
+      <button v-else class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
     </div>
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>

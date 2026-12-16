@@ -15,6 +15,8 @@ function accountLinkFinished() { accountLinkToken.value = ''; void refresh() }
 const session = ref<SessionView | null>(null)
 const loading = ref(true)
 const error = ref('')
+// The association's own heading takes the place of the page header while an organization is chosen.
+const workspaceHeader = ref(false)
 
 async function refresh() {
   loading.value = true
@@ -35,7 +37,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
 
 <template>
   <div class="page">
-    <header class="header">
+    <header v-if="!workspaceHeader" class="header">
       <a class="brand" href="/" aria-label="Ribolov početna">Ribolov<span>Republika Srpska</span></a>
       <div v-if="session" class="account">
         <span v-if="session.displayName" class="account-name">{{ session.displayName }}</span>
@@ -55,7 +57,8 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
       <a v-else-if="!session" class="primary" href="/oauth2/authorization/keycloak">Prijavite se</a>
       <InvitationAcceptance v-if="invitationToken && !loading" :token="invitationToken" :signed-in="!!session" @finished="invitationFinished" />
       <AccountLinkAcceptance v-if="accountLinkToken && !invitationToken && !loading" :token="accountLinkToken" :signed-in="!!session" @finished="accountLinkFinished" />
-      <AdminWorkspace v-if="session && !loading && !error && !invitationToken && !accountLinkToken" />
+      <AdminWorkspace v-if="session && !loading && !error && !invitationToken && !accountLinkToken" :user-name="session.displayName"
+        @sign-out="signOut" @identity="workspaceHeader = $event" @vue:unmounted="workspaceHeader = false" />
       <div class="areas" aria-label="Oblasti portala">
         <article><span>01</span><h2>Članstvo</h2><p>Evidencija članstva i članske kartice.</p></article>
         <article><span>02</span><h2>Dozvole</h2><p>Zahtjevi i pregled ribolovnih dozvola.</p></article>

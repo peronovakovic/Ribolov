@@ -33,3 +33,4 @@
 img.emblem{object-fit:cover;background:#fff}.emblem-field{display:grid;gap:8px}.field-label{font-size:14px;font-weight:600}.emblem-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.emblem.empty{background:#edf0e7;color:#65756a;font-size:11px;font-weight:600;letter-spacing:0;border-color:#cbd5c9;box-shadow:none;text-align:center}.workspace label.file-pick{display:inline-block;flex-direction:row;cursor:pointer}.file-pick:focus-within{outline:3px solid #c5782c;outline-offset:2px}
 .organization-identity>div{min-width:0}.workspace select.role-switch{max-width:100%;text-overflow:ellipsis}
 .workspace label.file-pick{position:relative}.workspace .file-pick input{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;opacity:0;cursor:pointer}
+.section-heading{flex-wrap:wrap}.section-heading .account{margin-left:auto}
