@@ -5919,6 +5919,48 @@ components:
           - $ref: '#/components/schemas/Jurisdiction'
           - type: 'null'
           description: Nadležnost koja važi; ako je nema, naredna zakazana; inače posljednja. Administratoru udruženja samo period vlastitog udruženja.
+        wardens:
+          type: array
+          items:
+            $ref: '#/components/schemas/AreaWarden'
+          description: Samo u pregledu područja. Nadležni ribočuvari čija dodjela nije opozvana ni istekla, poredani po imenu; područje može imati više ribočuvara. Administrator udruženja vidi samo ribočuvare svog udruženja.
+    AreaWarden:
+      type: object
+      required:
+      - authorizationId
+      - version
+      - warden
+      - organization
+      - validFrom
+      - validUntil
+      - status
+      properties:
+        authorizationId:
+          type: string
+          format: uuid
+          description: Ovlaštenje ribočuvara za područje; opoziva se preko /api/v1/admin/territories/{id}/revoke.
+        version:
+          type: integer
+          format: int64
+        warden:
+          $ref: '#/components/schemas/UserSummary'
+        organization:
+          $ref: '#/components/schemas/OrganizationSummary'
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SCHEDULED
+          - ROLE_INACTIVE
+          - NO_JURISDICTION
     AreaPage:
       type: object
       required:

@@ -15,7 +15,8 @@ const contexts = [{ id: sys, role: 'SYSTEM_ADMIN', organization: null, validFrom
 const areaId = uuid(30), wardenRole = uuid(7)
 const wardenContexts = [{ id: wardenRole, role: 'WARDEN', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null,
   areas: [{ id: areaId, name: 'Vrbas – gornji tok', validUntil: null }] }]
-const wardens = [{ id: wardenRole, version: 0, user: { id: uuid(8), displayName: 'Čuvar Marko' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null }]
+const wardens = [{ id: wardenRole, version: 0, user: { id: uuid(8), displayName: 'Čuvar Marko' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null },
+  { id: uuid(40), version: 0, user: { id: uuid(41), displayName: 'Čuvar Petar' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null }]
 // The permit a warden checks on the water, by its number and by its QR on the fake camera.
 const wardenPermit = { id: uuid(700), number: '2026-000777', state: 'VALID', holder: 'Jelena Kovačević',
   person: { id: uuid(701), firstName: 'Jelena', lastName: 'Kovačević', birthDate: '1992-01-27', identityStatus: 'VERIFIED' },
@@ -767,17 +768,20 @@ try {
       }
       if (resource === 'territories') {
         assert.equal(context, association, 'Only the association administrator authorizes wardens')
-        assert.equal(body.assignmentId, wardenRole)
         assert.equal(body.areaId, areaId)
-        const item = { id: uuid(32), version: 0, assignmentId: wardenRole, warden: wardens[0].user, organization: { id: orgId, name: org.name },
+        const warden = wardens.find(w => w.id === body.assignmentId)
+        assert.ok(warden, 'A warden of the association is chosen')
+        const item = { id: uuid(32 + territories.length * 10), version: 0, assignmentId: warden.id, warden: warden.user, organization: { id: orgId, name: org.name },
           area: { id: areaId, name: areas[0].name }, validFrom: date, validUntil: body.validUntil, revokedAt: null, status: 'ACTIVE' }
         territories.push(item)
         return respond(item, 201)
       }
       if (resource.startsWith('territories/') && resource.endsWith('/revoke')) {
         assert.equal(context, association)
-        territories[0] = { ...territories[0], version: 1, revokedAt: date, status: 'REVOKED' }
-        return respond(territories[0])
+        const index = territories.findIndex(t => resource === 'territories/' + t.id + '/revoke')
+        assert.equal(body.version, territories[index].version)
+        territories[index] = { ...territories[index], version: 1, revokedAt: date, status: 'REVOKED' }
+        return respond(territories[index])
       }
       if (resource === 'roles') {
         assert.equal(context, association)
@@ -795,7 +799,10 @@ try {
     }
     if (/^areas\/[^/]+\/jurisdictions$/.test(resource)) return respond(areas[0].jurisdiction ? [areas[0].jurisdiction] : [])
     if (resource === 'wardens') assert.equal(context, association)
-    const items = resource === 'areas' ? areas : resource === 'wardens' ? wardens : resource === 'territories' ? territories
+    // Areas carry the wardens whose authorization has been neither revoked nor ended, several per area.
+    const items = resource === 'areas' ? areas.map(a => ({ ...a, wardens: territories.filter(t => t.area.id === a.id && !t.revokedAt)
+        .map(t => ({ authorizationId: t.id, version: t.version, warden: t.warden, organization: t.organization, validFrom: t.validFrom, validUntil: t.validUntil, status: t.status })) }))
+      : resource === 'wardens' ? wardens : resource === 'territories' ? territories
       : resource === 'organizations' ? context === sys ? [org, ...created] : [org]
       : resource === 'users' ? [{ id: userId, version: 0, subject: 'operator-subject', displayName: 'Novi operater', active: true }]
       : resource === 'roles' ? assignments : resource === 'invitations' ? invitations : []
@@ -834,9 +841,8 @@ try {
   await page.getByRole('button', { name: 'Historija', exact: true }).click()
   await checkText(page, 'Osnov: Rješenje 01/26')
   await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
-  await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).click()
-  await checkText(page, 'Nema ovlaštenja za ovaj pregled.')
-  assert.equal(await page.getByRole('button', { name: 'Dodijeli područje', exact: true }).count(), 0, 'The system level only reads warden authorizations')
+  assert.equal(await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).count(), 0, 'Wardens are shown with their areas')
+  assert.equal(await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).count(), 0, 'The system level only reads responsible wardens')
 
   await page.getByLabel('Aktivna uloga').selectOption(association)
   await checkText(page, org.name)
@@ -850,21 +856,30 @@ try {
   await checkText(page, 'Vrbas – gornji tok')
   assert.equal(await page.getByRole('button', { name: 'Novo područje', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Dodijeli nadležnost', exact: true }).count(), 0)
-  await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).click()
-  await page.getByRole('button', { name: 'Dodijeli područje', exact: true }).click()
-  await page.locator('.editor').getByLabel('Ribočuvar').selectOption(wardenRole)
-  await page.locator('.editor').getByLabel('Područje').selectOption(areaId)
-  await page.getByLabel('Razlog promjene').fill('Raspored za sezonu')
-  await page.getByRole('button', { name: 'Dodijeli', exact: true }).click()
-  await checkText(page, 'Važi')
-  assert.equal(calls.at(-1).body.validFrom, null)
+  assert.equal(await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).count(), 0, 'Wardens are shown with their areas')
+  // One area can have several responsible wardens; one already responsible is not offered again.
+  for (const [warden, name] of [[wardenRole, 'Čuvar Marko'], [uuid(40), 'Čuvar Petar']]) {
+    await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()
+    await page.locator('.editor').getByLabel('Ribočuvar').selectOption(warden)
+    await page.getByLabel('Razlog promjene').fill('Raspored za sezonu')
+    await page.getByRole('button', { name: 'Dodijeli', exact: true }).click()
+    await checkText(page, 'Promjena je sačuvana.')
+    await page.locator('.warden-list').getByText(name).waitFor()
+    assert.equal(calls.at(-1).body.areaId, areaId)
+    assert.equal(calls.at(-1).body.validFrom, null)
+  }
+  assert.equal(await page.locator('.warden-list li').count(), 2)
+  await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()
+  assert.equal(await page.locator('.editor').getByLabel('Ribočuvar').locator('option').count(), 1, 'Only the empty choice is left')
+  await page.getByRole('button', { name: 'Odustani', exact: true }).click()
   await mkdir('../.cache',{recursive:true})
   await page.screenshot({path:'../.cache/territories-admin.png',fullPage:true})
-  await page.getByRole('button', { name: 'Opozovi', exact: true }).click()
+  await page.getByRole('button', { name: 'Opozovi Čuvar Marko', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Promjena rasporeda')
   await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
-  await checkText(page, 'Opozvano')
-  assert.equal(await page.getByRole('button', { name: 'Opozovi', exact: true }).count(), 0)
+  await checkText(page, 'Promjena je sačuvana.')
+  assert.equal(await page.locator('.warden-list li').count(), 1)
+  await page.locator('.warden-list').getByText('Čuvar Petar').waitFor()
 
   // An operator keeps people of the association and has no administrative records.
   await page.getByLabel('Aktivna uloga').selectOption(operator)

@@ -74,7 +74,7 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
 Pokušaj rada s tuđim ribočuvarom ili područjem daje 404, isto kao za nepostojeći zapis, kako odgovor ne bi potvrdio da zapis postoji. Preklapanje perioda i zastarjela verzija daju 409.
 
-Web ima dvije nove kartice. „Područja” služi SYS-u za unos područja i nadležnosti, a ADM-u za pregled. „Ovlaštenja ribočuvara” služi ADM-u za dodjelu i opoziv, a SYS-u za pregled.
+Na webu je sve u kartici „Područja”. SYS u njoj unosi područja i nadležnost. Kolona „Nadležni ribočuvari” prikazuje ribočuvare čija dodjela za područje nije opozvana ni istekla; jedno područje može imati više ribočuvara. ADM u istoj kartici dodaje ribočuvara („Dodaj ribočuvara”) i opoziva ga, a SYS kolonu samo čita. Pregled svih ovlaštenja, uključujući opozvana, i dalje daje `GET /api/v1/admin/territories`.
 
 <a id="sta-nije-obuhvaceno"></a>
 

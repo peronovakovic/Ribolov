@@ -33,6 +33,11 @@ public class TerritoryService {
                                 AreaManagement.OrganizationView organization, AreaSummary area,
                                 Instant validFrom, Instant validUntil, Instant revokedAt, String status) {}
     public record Grant(UUID assignmentId, UUID areaId, Instant validFrom, Instant validUntil, String reason) {}
+    /** A warden whose authorization for the area has neither been revoked nor ended; an area may have several. */
+    public record AreaWarden(UUID authorizationId, Long version, AdminViews.UserSummary warden,
+                             AreaManagement.OrganizationView organization, Instant validFrom, Instant validUntil, String status) {}
+    public record AreaRow(UUID id, Long version, String name, AreaManagement.JurisdictionView jurisdiction, List<AreaWarden> wardens) {}
+    public record AreaPage(List<AreaRow> items, int page, boolean hasNext) {}
 
     private final EntityManager em;
     private final AdminAuthorization authorization;
@@ -46,6 +51,36 @@ public class TerritoryService {
     public AreaManagement.Page areas(AdminCaller caller, UUID contextId, String search, int page) {
         var context = authorization.require(caller, contextId, false);
         return areas.list(scope(context), search, page, now());
+    }
+    /** Areas with their responsible wardens; an association sees only its own wardens, the system level all of them. */
+    @Transactional(readOnly = true)
+    public AreaPage areasWithWardens(AdminCaller caller, UUID contextId, String search, int page) {
+        var context = authorization.require(caller, contextId, false);
+        var scope = scope(context);
+        var now = now();
+        var result = areas.list(scope, search, page, now);
+        var ids = result.items().stream().map(AreaManagement.View::id).toList();
+        var rows = List.<TerritorialAuthorization>of();
+        if (!ids.isEmpty()) {
+            var query = em.createQuery("select t from TerritorialAuthorization t join fetch t.area a join fetch t.assignment r"
+                            + " join fetch r.user u join fetch r.organization where a.id in :areas and t.revokedAt is null"
+                            + " and (t.validUntil is null or t.validUntil > :now)" + (scope == null ? "" : " and r.organization.id = :organization")
+                            + " order by u.displayName, t.validFrom, t.id", TerritorialAuthorization.class)
+                    .setParameter("areas", ids).setParameter("now", now);
+            if (scope != null) query.setParameter("organization", scope);
+            rows = query.getResultList();
+        }
+        var jurisdictions = rows.isEmpty() ? List.<AreaJurisdiction>of()
+                : em.createQuery("select j from AreaJurisdiction j where j.area.id in :areas and (j.validUntil is null or j.validUntil > :now)",
+                        AreaJurisdiction.class).setParameter("areas", ids).setParameter("now", now).getResultList();
+        var byArea = new HashMap<UUID, List<AreaWarden>>();
+        for (var t : rows) {
+            var view = view(t, jurisdictions, now);
+            byArea.computeIfAbsent(t.getArea().getId(), id -> new ArrayList<>()).add(new AreaWarden(view.id(), view.version(),
+                    view.warden(), view.organization(), view.validFrom(), view.validUntil(), view.status()));
+        }
+        return new AreaPage(result.items().stream().map(a -> new AreaRow(a.id(), a.version(), a.name(), a.jurisdiction(),
+                List.copyOf(byArea.getOrDefault(a.id(), List.of())))).toList(), result.page(), result.hasNext());
     }
     @Transactional(readOnly = true)
     public List<AreaManagement.JurisdictionView> jurisdictions(AdminCaller caller, UUID contextId, UUID areaId) {
