@@ -77,6 +77,7 @@ Skripta `demo/seed-demo.sh` iz izdanja pravi izmišljeno „Demo udruženje Vrba
 - **Područja:** „Demo: rijeka Vrbas”, „Demo: rijeka Ukrina” i „Demo: jezero Bočac”, pod nadležnošću demo udruženja. Sistemski administrator ih vidi među ostalim područjima.
 - **Proizvode:** dnevnu dozvolu za Vrbas, sedmičnu, godišnju, dnevnu za Ukrinu i besplatnu dječju.
 - **Osobe:** deset osoba. Sara Tomić nema provjeren identitet, a Petar Ilić nema dozvolu, za probu unosa.
+- **Članove tekuće godine:** kategoriju „Redovni član” s cijenom od 50 KM od 1. januara i četiri člana s izmišljenim JMBG-om i brojem lične karte. Ana Marić i Milica Đurić platile su godišnju članarinu, a Marko Petrović i Nikola Jovanović nisu. U kartici „Članstvo” zato se vide i zeleni i crveni redovi.
 - **Dozvole od danas:**
   - važeće;
   - jednu koja počinje sutra;
@@ -90,9 +91,9 @@ Pokretanje, kao root na serveru:
 bash /opt/ribolov/current/demo/seed-demo.sh
 ```
 
-Skripta na kraju ispiše dozvole koje važe ili tek počinju. Lozinke čita `ssh root@91.98.35.123 cat /opt/ribolov/demo-accounts.txt`.
+Skripta na kraju ispiše dozvole koje važe ili tek počinju i članove tekuće godine s tim je li članarina plaćena. Lozinke čita `ssh root@91.98.35.123 cat /opt/ribolov/demo-accounts.txt`.
 
-Ponovno pokretanje ništa ne pravi dvaput. Udruženje, naloge, proizvode i osobe pronalazi, a izdaje samo dozvole koje danas ne važe. Postojeću vezu naloga ribolovca s osobom ne mijenja; ako Jelena već ima drugi povezan nalog, demo ribolovac ostaje nepovezan i portal mu to kaže. Dozvola se uvijek izdaje u trenutku upisa, pa demo nema dozvola izdatih u prošlosti. Dnevne dozvole ističu u ponoć, pa za probu narednog dana skriptu treba ponovo pokrenuti.
+Ponovno pokretanje ništa ne pravi dvaput. Udruženje, naloge, proizvode i osobe pronalazi, a izdaje samo dozvole koje danas ne važe. Člana upisuje samo ako te godine još nije član, pa pokretanje u novoj godini pravi članstva te godine. Postojeću vezu naloga ribolovca s osobom ne mijenja; ako Jelena već ima drugi povezan nalog, demo ribolovac ostaje nepovezan i portal mu to kaže. Dozvola se uvijek izdaje u trenutku upisa, pa demo nema dozvola izdatih u prošlosti. Dnevne dozvole ističu u ponoć, pa za probu narednog dana skriptu treba ponovo pokrenuti.
 
 Podaci prolaze iste okidače i provjere baze kao unos kroz aplikaciju. Ne brišu se. Za bazu bez demo podataka vrati kopiju `/opt/ribolov/backups/ribolov-before-demo-20261214-235727.dump`.
 

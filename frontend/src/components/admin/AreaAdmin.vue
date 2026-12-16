@@ -61,6 +61,8 @@ function assignable(item: Area) {
 async function wardenForm(item: Area) {
   open('warden', item)
   Object.assign(wardenFields, { assignmentId: '', validFrom: '', validUntil: '' })
+  // The list of an earlier opening is never offered for this area while the new one loads.
+  wardens.value = []; moreWardens.value = false
   try {
     const data = await adminRequest<Page<Assignment>>(props.context.id, '/wardens?page=0')
     // A warden already responsible for the area is not offered again.

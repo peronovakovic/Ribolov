@@ -815,6 +815,18 @@ try {
     } catch (error) { errors.push(String(error)); await route.fulfill({status: 500, body: '{}'}) }
   })
   await page.goto('http://127.0.0.1:4173')
+  // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
+  for (const role of [sys, association]) {
+    await page.getByLabel('Aktivna uloga').selectOption(role)
+    await checkText(page, org.name)
+    for (const name of ['Zahtjevi za dozvole', 'Historija promjena'])
+      assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, name + ' is hidden')
+  }
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).count(), 0)
+  // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
+  await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))
+  await page.reload()
   await page.getByLabel('Aktivna uloga').selectOption(sys)
   await checkText(page, org.name)
   await page.getByRole('button', { name: 'Nova organizacija', exact: true }).click()
@@ -874,7 +886,8 @@ try {
     assert.equal(calls.at(-1).body.validFrom, null)
   }
   assert.equal(await page.locator('.warden-list li').count(), 2)
-  await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()
+  await Promise.all([page.waitForResponse(response => response.url().includes('/api/v1/admin/wardens')),
+    page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()])
   assert.equal(await page.locator('.editor').getByLabel('Ribočuvar').locator('option').count(), 1, 'Only the empty choice is left')
   await page.getByRole('button', { name: 'Odustani', exact: true }).click()
   await mkdir('../.cache',{recursive:true})
@@ -1126,7 +1139,7 @@ try {
   assert.equal(await page.locator('.payment-entry.reversed').count(), 2, 'Reversed payments stay in the record')
 
   // The administrator prepares a permit as a draft, publishes it within the association's jurisdiction and prepares a new price.
-  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await checkText(page, 'Udruženje još nema proizvoda dozvola.')
   await page.getByRole('button', { name: 'Novi proizvod', exact: true }).click()
   await page.getByLabel('Naziv dozvole').fill('Sedmodnevna dozvola')
@@ -1172,7 +1185,7 @@ try {
   await page.screenshot({ path: '../.cache/permits-admin.png', fullPage: true })
   // An operator reads the published version only; drafts and catalog changes stay with the administrator.
   await page.getByLabel('Aktivna uloga').selectOption(operator)
-  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await checkText(page, 'Prikazane su objavljene verzije. Katalog uređuje administrator udruženja.')
   assert.equal(await page.getByRole('button', { name: 'Novi proizvod', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Otvori', exact: true }).click()
@@ -1184,7 +1197,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Permit catalog fits a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.getByLabel('Aktivna uloga').selectOption(association)
-  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await page.getByRole('button', { name: 'Otvori', exact: true }).click()
   await page.getByRole('button', { name: 'Povuci iz prodaje', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi povlačenje', exact: true }).click()
@@ -1476,7 +1489,7 @@ try {
   await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
   await checkText(page, 'U evidenciji sada: Ana Kovačević')
   assert.ok(await page.getByRole('button', { name: 'Zamijeni dozvolu', exact: true }).isDisabled(), 'A corrected name goes onto a permit after the identity check')
-  await checkText(page, 'Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u kartici „Osobe”.')
+  await checkText(page, 'Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u podacima o osobi.')
   people.find(person => person.id === uuid(59)).identityStatus = 'VERIFIED'
   await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
   await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()

@@ -139,7 +139,7 @@ onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
-  <section aria-label="Katalog dozvola">
+  <section aria-label="Cjenovnik dozvola">
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>

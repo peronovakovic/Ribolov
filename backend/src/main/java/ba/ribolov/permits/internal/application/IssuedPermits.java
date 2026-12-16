@@ -261,10 +261,10 @@ public class IssuedPermits implements PermitChecks {
             throw new IllegalStateException("Za uplatu ove dozvole je zatražen ili izvršen povrat, pa se dozvola ne zamjenjuje.");
         var person = permit.getPerson();
         if (person.getIdentityStatus() != IdentityStatus.VERIFIED) throw new IllegalStateException("Identitet osobe nije provjeren. "
-                + "Poslije ispravke imena identitet se ponovo provjerava u kartici „Osobe”, pa se dozvola zamjenjuje.");
+                + "Poslije ispravke imena identitet se ponovo provjerava u podacima o osobi, pa se dozvola zamjenjuje.");
         if (person.getFirstName().equals(permit.getHolderFirstName()) && person.getLastName().equals(permit.getHolderLastName()))
             throw new IllegalStateException("Ime i prezime u evidenciji su isti kao na dozvoli. Zamjena prenosi ispravljeno ime; "
-                    + "prvo ispravite podatke osobe u kartici „Osobe”.");
+                    + "prvo ispravite podatke u podacima o osobi.");
         permit.revoke(context, request.reason(), now);
         // Written before the replacement, which may not overlap a permit in force.
         em.flush();

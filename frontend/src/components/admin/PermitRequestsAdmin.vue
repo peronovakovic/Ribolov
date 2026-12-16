@@ -264,7 +264,7 @@ onBeforeUnmount(() => controller?.abort())
               <input v-model="fields.personSearch" aria-label="Ime i prezime osobe za pretragu" placeholder="Pretraži osobe po imenu i prezimenu" maxlength="200" @keydown.enter.prevent="findPeople()">
               <button type="button" class="secondary compact" :disabled="peopleLoading" @click="findPeople()">Pronađi osobu</button>
             </div>
-            <small>{{ morePeople ? 'Prikazan je dio osoba; suzite pretragu. ' : '' }}Zahtjev se odobrava tek kada je identitet osobe provjeren u kartici „Osobe”.</small>
+            <small>{{ morePeople ? 'Prikazan je dio osoba; suzite pretragu. ' : '' }}Zahtjev se odobrava tek kada je identitet osobe provjeren u podacima o osobi.</small>
           </div>
           <label>Dozvola<select v-model="fields.productId" required><option value="">Odaberite dozvolu</option>
             <option v-for="item in saleable" :key="item.id" :value="item.id">{{ item.name }}</option></select>

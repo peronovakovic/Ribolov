@@ -32,12 +32,16 @@ type Form = '' | 'organization' | 'parent' | 'user' | 'revoke' | 'history'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
 const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
   { id: 'areas', name: 'Područja' }, { id: 'membership', name: 'Članstvo' },
-  { id: 'fees', name: 'Članarine' }, { id: 'permits', name: 'Katalog dozvola' },
+  { id: 'fees', name: 'Članarine' }, { id: 'permits', name: 'Cjenovnik dozvola' },
   { id: 'requests', name: 'Zahtjevi za dozvole' }, { id: 'issued', name: 'Izdate dozvole' }, { id: 'bans', name: 'Zabrane ribolova' }, { id: 'inspections', name: 'Kontrole' }, { id: 'events', name: 'Historija promjena' }]
 // People, memberships, fees, permits and bans belong to association staff only; an operator has no administrative records.
-const tabs = computed(() => props.context.role === 'OPERATOR' ? allTabs.filter(item => staffTabs.includes(item.id))
+// Permit requests wait for the online purchase and the change history is not needed for now. They are hidden, not removed:
+// a development build shows them when localStorage holds ribolov.deferred-tabs=show, which the browser tests use.
+const deferredTabs: Tab[] = ['requests', 'events']
+const showDeferred = import.meta.env.DEV && localStorage.getItem('ribolov.deferred-tabs') === 'show'
+const tabs = computed(() => (props.context.role === 'OPERATOR' ? allTabs.filter(item => staffTabs.includes(item.id))
   : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => !staffTabs.includes(item.id) && !administratorTabs.includes(item.id))
-  : allTabs.filter(item => !systemTabs.includes(item.id)))
+  : allTabs.filter(item => !systemTabs.includes(item.id))).filter(item => showDeferred || !deferredTabs.includes(item.id)))
 const tab = ref<Tab>(props.context.role === 'OPERATOR' ? 'membership' : 'organizations')
 const organizations = ref<Organization[]>([])
 const users = ref<User[]>([])
