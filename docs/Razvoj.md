@@ -19,7 +19,7 @@ Pokreni Docker Desktop, pa iz korijena projekta izvrši:
 
 Skripta kreira `.env` samo ako ne postoji, a postojeće postavke i kredencijale čuva. Očekuje portove web 5174, backend 8081, PostgreSQL 5433 i Keycloak 8180. Podigne infrastrukturu, ažurira redirect/origin adrese klijenta `ribolov-web`, dodaje njegov `basic` scope i primjenjuje lokalnu temu prijave. Postojeće korisnike i lozinke zadržava, a realm prebacuje na prijavu lozinkom bez OTP-a; vidi upute niže.
 
-Backend i web rade u pozadini, uz logove u `.cache/local-runtime`. Backend koristi postojeći izvršni JAR ako je noviji od glavnog izvornog koda i konfiguracije; inače ga prvo izgradi Mavenom. Skripta ponovo koristi procese koje je već pokrenula i za nove procese provjerava zauzetost portova. Ne dodjeljuje aplikacijske uloge; prvi administrator se postavlja postupkom niže.
+Backend i web rade u pozadini, uz logove u `.cache/local-runtime`. Backend koristi postojeći izvršni JAR ako je noviji od glavnog izvornog koda i konfiguracije; inače ga prvo izgradi Mavenom. Web zavisnosti ponovo instalira (`npm ci`) kada je `frontend/package-lock.json` noviji od postojeće instalacije, na primjer nakon povlačenja izmjena koje dodaju paket. Skripta ponovo koristi procese koje je već pokrenula i za nove procese provjerava zauzetost portova. Ne dodjeljuje aplikacijske uloge; prvi administrator se postavlja postupkom niže.
 
 Ako terminal nema pristup Docker daemonu (`permission denied`), infrastruktura se ne može pokrenuti iz njega. Pokreni skriptu iz svog lokalnog PowerShell terminala koji ima pristup Docker Desktopu.
 
