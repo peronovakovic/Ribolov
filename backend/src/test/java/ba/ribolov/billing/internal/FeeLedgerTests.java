@@ -245,6 +245,13 @@ class FeeLedgerTests {
         assertThat(ledger.list(caller("operator-a"), operator.getId(), "saric marko", null, null, 0).items()).extracting(View::id).containsExactly(regularFee);
         assertThat(ledger.list(caller("operator-a"), operator.getId(), "", null, null, 0).items()).extracting(view -> view.person().lastName())
                 .containsExactly("Kovač", "Marić", "Šarić");
+        // The membership list asks for the fees of a whole page at once.
+        var regularMembership = ledger.get(caller("admin-a"), admin.getId(), regularFee).obligation().membership().id();
+        var honoraryMembership = ledger.get(caller("admin-a"), admin.getId(), honoraryFee).obligation().membership().id();
+        assertThat(ledger.listOf(caller("operator-a"), operator.getId(), "", null, java.util.List.of(regularMembership, honoraryMembership), 0).items())
+                .extracting(View::id).containsExactlyInAnyOrder(regularFee, honoraryFee);
+        assertThatThrownBy(() -> ledger.listOf(caller("operator-a"), operator.getId(), "", null,
+                java.util.stream.Stream.generate(UUID::randomUUID).limit(51).toList(), 0)).isInstanceOf(IllegalArgumentException.class);
 
         // Another association, wardens and the system level have no access.
         assertThat(ledger.list(caller("admin-b"), adminB.getId(), "", null, null, 0).items()).isEmpty();

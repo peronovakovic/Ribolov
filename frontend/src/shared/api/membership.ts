@@ -16,7 +16,8 @@ export interface Membership { id: string; version: number; person: { id: string;
   category: { id: string; name: string }; startDate: string; endDate: string; status: MembershipStatus; validity: Validity; fee: string }
 /** `previousStatus` is null for the request itself. */
 export interface MembershipChange { id: string; occurredAt: string; previousStatus: MembershipStatus | null; newStatus: MembershipStatus; actor: string; actorRole: Role; reason: string | null }
-export interface MembershipDetails { membership: Membership; note: string | null; requestedAt: string; requestedBy: string; history: MembershipChange[] }
+/** The member's JMBG and identity card number come only with one membership, never in a list. */
+export interface MembershipDetails { membership: Membership; note: string | null; requestedAt: string; requestedBy: string; history: MembershipChange[]; nationalId: string | null; identityCardNumber: string | null }
 
 export const membershipStatuses: Record<MembershipStatus, string> = { REQUESTED: 'Zahtjev', APPROVED: 'Odobreno', SUSPENDED: 'Suspendovano',
   REJECTED: 'Odbijeno', CANCELLED: 'Otkazano', TERMINATED: 'Prekinuto' }

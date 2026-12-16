@@ -35,3 +35,5 @@ img.emblem{object-fit:cover;background:#fff}.emblem-field{display:grid;gap:8px}.
 .workspace label.file-pick{position:relative}.workspace .file-pick input{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;opacity:0;cursor:pointer}
 .section-heading{flex-wrap:wrap}.section-heading .account{margin-left:auto}
 .warden-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}.warden-list li{display:flex;gap:10px;align-items:baseline;justify-content:space-between}.warden-list small{display:block}
+/* Annual fee of a membership: paid rows are light green, unpaid ones light red. */
+tr.row-paid>td{background:#e6f4ea}tr.row-unpaid>td{background:#fbe9e7}

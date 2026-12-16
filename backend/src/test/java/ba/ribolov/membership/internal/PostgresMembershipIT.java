@@ -316,6 +316,11 @@ class PostgresMembershipIT {
         assertSqlState("23P01", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2026-06-01", "2026-12-01", "SUSPENDED", operatorARole));
         execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2026-06-01", "2026-12-01", "REQUESTED", operatorARole);
         execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2027-01-01", "2028-01-01", "APPROVED", operatorARole);
+        // A JMBG has 13 digits and an identity card number carries no surrounding spaces.
+        execute("UPDATE membership.membership SET national_id = '1705990100028', identity_card_number = 'AB 123456' WHERE id = ?", approved);
+        assertSqlState("23514", () -> execute("UPDATE membership.membership SET national_id = '170599010002' WHERE id = ?", approved));
+        assertSqlState("23514", () -> execute("UPDATE membership.membership SET national_id = '17059901000A8' WHERE id = ?", approved));
+        assertSqlState("23514", () -> execute("UPDATE membership.membership SET identity_card_number = ' AB1' WHERE id = ?", approved));
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2029-01-01", "2029-01-01", "REQUESTED", operatorARole));
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2029-01-01", "2030-01-01", "ACTIVE", operatorARole));
         // The price list version must be the one in force on the first day of the period.

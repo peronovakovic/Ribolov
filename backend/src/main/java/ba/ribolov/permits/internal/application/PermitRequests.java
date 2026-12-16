@@ -296,7 +296,7 @@ public class PermitRequests {
             result.add("Prvi dan dozvole je prošao. Potreban je novi zahtjev s kasnijim početkom.");
         else if (!end.isAfter(now)) result.add("Period dozvole je istekao. Potreban je novi zahtjev.");
         if (phase != Phase.ENTRY && person.getIdentityStatus() != IdentityStatus.VERIFIED)
-            result.add("Identitet osobe nije provjeren. Provjerite ga u evidenciji osoba.");
+            result.add("Identitet osobe nije provjeren. Provjerite ga u podacima o osobi.");
         if (start.isBefore(end)) {
             for (var area : uncovered(organization, version.getAreas(), start, end))
                 result.add("Udruženje nema nadležnost nad područjem „" + area.getName() + "” za cijeli period dozvole.");

@@ -9,7 +9,6 @@ import InvitationAdmin from './InvitationAdmin.vue'
 import OrganizationLookup from './OrganizationLookup.vue'
 import MembershipAdmin from './MembershipAdmin.vue'
 import FeeAdmin from './FeeAdmin.vue'
-import PeopleAdmin from './PeopleAdmin.vue'
 import PermitCatalogAdmin from './PermitCatalogAdmin.vue'
 import FishingBansAdmin from './FishingBansAdmin.vue'
 import PermitRequestsAdmin from './PermitRequestsAdmin.vue'
@@ -18,11 +17,12 @@ import InspectionList from './InspectionList.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean]; 'organization-changed': [] }>()
-type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'people' | 'membership' | 'fees' | 'permits' | 'requests' | 'issued' | 'bans' | 'inspections'
+type Tab = 'organizations' | 'users' | 'roles' | 'events' | 'invitations' | 'areas' | 'membership' | 'fees' | 'permits' | 'requests' | 'issued' | 'bans' | 'inspections'
 // These tabs are separate components with their own loading and forms.
-const componentTabs: Tab[] = ['invitations', 'areas', 'people', 'membership', 'fees', 'permits', 'requests', 'issued', 'bans', 'inspections']
+const componentTabs: Tab[] = ['invitations', 'areas', 'membership', 'fees', 'permits', 'requests', 'issued', 'bans', 'inspections']
 // Everyday records of an association, kept by its staff and closed to the system level.
-const staffTabs: Tab[] = ['people', 'membership', 'fees', 'permits', 'requests', 'issued', 'bans']
+// People have no tab of their own: an association keeps them as members, entered and opened from Članstvo.
+const staffTabs: Tab[] = ['membership', 'fees', 'permits', 'requests', 'issued', 'bans']
 // Findings of wardens are open to the administrator of the association only (IZV-01).
 const administratorTabs: Tab[] = ['inspections']
 // Accounts, roles and invitations stay with the system level, which appoints the administrators of associations.
@@ -31,14 +31,14 @@ const systemTabs: Tab[] = ['users', 'roles', 'invitations']
 type Form = '' | 'organization' | 'parent' | 'user' | 'revoke' | 'history'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
 const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Organizacije' }, { id: 'users', name: 'Korisnici' }, { id: 'roles', name: 'Uloge' }, { id: 'invitations', name: 'Pozivi' },
-  { id: 'areas', name: 'Područja' }, { id: 'people', name: 'Osobe' }, { id: 'membership', name: 'Članstvo' },
+  { id: 'areas', name: 'Područja' }, { id: 'membership', name: 'Članstvo' },
   { id: 'fees', name: 'Članarine' }, { id: 'permits', name: 'Katalog dozvola' },
   { id: 'requests', name: 'Zahtjevi za dozvole' }, { id: 'issued', name: 'Izdate dozvole' }, { id: 'bans', name: 'Zabrane ribolova' }, { id: 'inspections', name: 'Kontrole' }, { id: 'events', name: 'Historija promjena' }]
 // People, memberships, fees, permits and bans belong to association staff only; an operator has no administrative records.
 const tabs = computed(() => props.context.role === 'OPERATOR' ? allTabs.filter(item => staffTabs.includes(item.id))
   : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => !staffTabs.includes(item.id) && !administratorTabs.includes(item.id))
   : allTabs.filter(item => !systemTabs.includes(item.id)))
-const tab = ref<Tab>(props.context.role === 'OPERATOR' ? 'people' : 'organizations')
+const tab = ref<Tab>(props.context.role === 'OPERATOR' ? 'membership' : 'organizations')
 const organizations = ref<Organization[]>([])
 const users = ref<User[]>([])
 const assignments = ref<Assignment[]>([])
@@ -222,7 +222,6 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort(); resetEmblem() })
     </nav>
     <InvitationAdmin v-if="tab === 'invitations'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <AreaAdmin v-else-if="tab === 'areas'" :context="context" @busy="saving = $event; emit('busy', $event)" />
-    <PeopleAdmin v-else-if="tab === 'people'" :context="context" @busy="saving = $event; emit('busy', $event)" />
     <MembershipAdmin v-else-if="tab === 'membership'" :context="context" @busy="saving = $event; emit('busy', $event)" @open-fee="openFee" />
     <FeeAdmin v-else-if="tab === 'fees'" :key="feeTarget ?? 'list'" :context="context" :initial="feeTarget" @busy="saving = $event; emit('busy', $event)" />
     <PermitCatalogAdmin v-else-if="tab === 'permits'" :context="context" @busy="saving = $event; emit('busy', $event)" />

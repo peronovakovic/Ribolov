@@ -48,8 +48,21 @@ public class Membership {
     private RoleAssignment requestedBy;
     @Column(name = "requested_at", nullable = false, updatable = false)
     private Instant requestedAt;
+    // Identification numbers of the member, kept by the association with the membership and not with the person.
+    @Column(name = "national_id", length = 13, updatable = false)
+    private String nationalId;
+    @Column(name = "identity_card_number", length = 30, updatable = false)
+    private String identityCardNumber;
 
     protected Membership() {}
+
+    /** A request that also records the member's JMBG and identity card number; either may be absent. */
+    public Membership(Person person, RoleAssignment staff, MembershipCategory category, LocalDate startDate, LocalDate endDate,
+            String note, String nationalId, String identityCardNumber, Instant now) {
+        this(person, staff, category, startDate, endDate, note, now);
+        this.nationalId = MemberNumbers.nationalId(nationalId, person.getBirthDate());
+        this.identityCardNumber = MemberNumbers.identityCard(identityCardNumber);
+    }
 
     /** A request; the caller makes sure that the association keeps the person. */
     public Membership(Person person, RoleAssignment staff, MembershipCategory category, LocalDate startDate, LocalDate endDate,
@@ -113,4 +126,6 @@ public class Membership {
     public String getNote() { return note; }
     public RoleAssignment getRequestedBy() { return requestedBy; }
     public Instant getRequestedAt() { return requestedAt; }
+    public String getNationalId() { return nationalId; }
+    public String getIdentityCardNumber() { return identityCardNumber; }
 }

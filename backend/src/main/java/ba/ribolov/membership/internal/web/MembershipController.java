@@ -20,8 +20,9 @@ class MembershipController {
     ResponseEntity<MembershipRegistry.Page<MembershipRegistry.View>> list(@AuthenticationPrincipal OidcUser user,
             @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "") String search,
             @RequestParam(required = false) MembershipStatus status, @RequestParam(required = false) UUID person,
+            @RequestParam(required = false) Integer year,
             @RequestParam(defaultValue = "0") int page) {
-        return response(registry.list(OperationalAccess.Caller.from(user), context, search, status, person, page));
+        return response(registry.list(OperationalAccess.Caller.from(user), context, search, status, person, year, page));
     }
     @PostMapping
     ResponseEntity<MembershipRegistry.Details> request(@AuthenticationPrincipal OidcUser user,

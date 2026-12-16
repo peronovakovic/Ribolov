@@ -2045,6 +2045,13 @@ paths:
           type: string
           format: uuid
         description: Samo članstva ove osobe.
+      - name: year
+        in: query
+        schema:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        description: Samo članstva čiji period obuhvata bar jedan dan ove kalendarske godine. Članarina je godišnja, pa web prikazuje jednu godinu.
       - $ref: '#/components/parameters/Page'
       responses:
         '200':
@@ -2616,10 +2623,15 @@ paths:
         description: Samo članarine u ovom stanju.
       - name: membership
         in: query
+        style: form
+        explode: true
         schema:
-          type: string
-          format: uuid
-        description: Samo članarina ovog članstva.
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        description: Samo članarine ovih članstava. Parametar se ponavlja, najviše 50 puta, da bi pregled članstava jednim pozivom dobio stanje članarine za cijelu stranicu.
       - $ref: '#/components/parameters/Page'
       responses:
         '200':
@@ -6834,9 +6846,23 @@ components:
       - requestedAt
       - requestedBy
       - history
+      - nationalId
+      - identityCardNumber
       properties:
         membership:
           $ref: '#/components/schemas/Membership'
+        nationalId:
+          type:
+          - string
+          - 'null'
+          pattern: '^[0-9]{13}$'
+          description: JMBG člana. Vraća se samo u pregledu jednog članstva, nikada u listi.
+        identityCardNumber:
+          type:
+          - string
+          - 'null'
+          maxLength: 30
+          description: Broj lične karte člana. Vraća se samo u pregledu jednog članstva, nikada u listi.
         note:
           type:
           - string
@@ -6880,6 +6906,17 @@ components:
           - string
           - 'null'
           maxLength: 1000
+        nationalId:
+          type:
+          - string
+          - 'null'
+          description: JMBG člana, opciono. 13 cifara s ispravnom kontrolnom cifrom; datum u njemu mora odgovarati datumu rođenja osobe. Upisuje se sa zahtjevom i kasnije se ne mijenja.
+        identityCardNumber:
+          type:
+          - string
+          - 'null'
+          maxLength: 30
+          description: Broj lične karte člana, opciono. Slova, cifre, razmak, crtica i kosa crta; slova se čuvaju kao velika.
     ChangeMembershipStatus:
       type: object
       required:

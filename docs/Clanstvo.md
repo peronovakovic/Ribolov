@@ -2,6 +2,16 @@
 
 Implementirano 5.12.2026. Ovo je drugi dio cjeline „Osobe i članstvo”: kategorije članstva s cjenovnikom i članstvo osobe koju udruženje vodi u [evidenciji osoba](Osobe.md). Obaveza i uplata članarine opisane su u dokumentu [Evidencija članarine](Clanarina.md). Članski broj i članska kartica nisu obuhvaćeni; vidi [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
+## Član i osoba
+
+Od 16.12.2026. razlikuju se osoba i član. Osoba je svako koga sistem poznaje, i ne mora biti član nijednog udruženja. Član je osoba koju udruženje vodi kroz članstvo, s nalogom na sistemu ili bez njega.
+
+- Web više nema karticu „Osobe”, jer administrator udruženja ne treba pregled osoba kao takvih. Član se unosi u kartici „Članstvo” dugmetom „Novi član”. Prvo se pretražuju osobe koje vodi udruženje. Ako osobe nema, njeni podaci se upisuju u isti obrazac i ona se sačuva prije članstva, uz istu provjeru mogućih duplikata kao ranije.
+- JMBG i broj lične karte su podaci člana, pa se čuvaju uz članstvo, a ne uz osobu (migracija V020). Oba su opciona, jer ih član iz inostranstva možda nema. JMBG mora imati 13 cifara, ispravnu kontrolnu cifru i datum koji odgovara datumu rođenja osobe. Brojevi se upisuju sa zahtjevom i ne mijenjaju se; za novu godinu obrazac nudi brojeve iz posljednjeg članstva iste osobe. Vraćaju se samo u pregledu jednog članstva, nikada u listi.
+- Članarina je godišnja i važi za kalendarsku godinu, od 1. januara do 31. decembra. Web zato traži godinu, a ne prvi i posljednji dan, i šalje period `[1.1., 1.1. naredne godine)`. API i dalje prima proizvoljan period.
+- Lista članstava prikazuje jednu godinu (podrazumijevano tekuću) i kolonu „Plaćena članarina”. Red je blago zelen kada je članarina izmirena ili je član oslobođen plaćanja. Blago crven je kada članarina nije plaćena, kada je obaveza zatvorena ili zahtjev još nije odobren. Odbijen i otkazan zahtjev nemaju boju. Stanje dolazi iz modula `billing` jednim pozivom za cijelu stranicu.
+- Potvrda identiteta, poziv za povezivanje naloga i izmjena podataka osobe otvaraju se dugmetom „Podaci o osobi” u pregledu članstva i u pregledu zahtjeva za dozvolu.
+
 ## Kategorije i cjenovnik
 
 1. Administrator udruženja unosi kategorije članstva svog udruženja. Naziv je jedinstven među kategorijama koje nisu povučene, bez obzira na velika i mala slova, i poslije unosa se ne mijenja.

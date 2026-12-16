@@ -8,8 +8,10 @@ import { accountInvitationStatuses, calendarDate, identityStatuses, peopleReques
 import type { AccountInvitation, Person, PersonDetails, PersonEvent, VerificationMethod } from '../../shared/api/people'
 import { countryName, countryOptions } from '../../shared/countries'
 
-const props = defineProps<{ context: AccessContext }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+// With `personId` the component shows only that person, opened from a member's record; the list of people stays hidden,
+// because an association keeps people as its members.
+const props = defineProps<{ context: AccessContext; personId?: string; backLabel?: string }>()
+const emit = defineEmits<{ busy: [value: boolean]; close: []; changed: [] }>()
 type Form = '' | 'create' | 'details' | 'edit' | 'verify' | 'events' | 'invite' | 'revoke-invitation' | 'unlink'
 const isAdministrator = computed(() => props.context.role === 'ASSOCIATION_ADMIN')
 const rows = ref<Person[]>([])
@@ -38,6 +40,7 @@ function failure(cause: unknown) {
 }
 function reset() { error.value = ''; success.value = ''; reauthenticate.value = false; candidates.value = [] }
 async function load() {
+  if (props.personId) return
   controller?.abort()
   controller = new AbortController()
   const current = controller
@@ -112,6 +115,7 @@ async function save(confirmedDistinct = false) {
     const invited = form.value === 'invite'
     candidates.value = []; form.value = 'details'
     success.value = invited ? 'Poziv je sačuvan. Slanje poruke obrađuje se u pozadini.' : 'Promjena je sačuvana.'
+    emit('changed')
     await load()
   } catch (cause) {
     const found = cause instanceof ApiError && cause.status === 409 ? cause.problem.candidates : undefined
@@ -119,7 +123,7 @@ async function save(confirmedDistinct = false) {
     failure(cause)
   } finally { busy.value = false; emit('busy', false) }
 }
-onMounted(load)
+onMounted(() => props.personId ? open(props.personId) : load())
 onBeforeUnmount(() => controller?.abort())
 </script>
 
@@ -135,10 +139,10 @@ onBeforeUnmount(() => controller?.abort())
         <button type="button" class="secondary compact" :disabled="busy" @click="save(true)">Sačuvaj kao novu osobu</button>
       </template>
       <a v-else-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>
-      <button v-else class="text-button" :disabled="busy" @click="form = ''; load()">Osvježi evidenciju</button>
+      <button v-else-if="!personId" class="text-button" :disabled="busy" @click="form = ''; load()">Osvježi evidenciju</button>
     </div>
     <p v-if="success" class="admin-notice" role="status">{{ success }}</p>
-    <div class="admin-toolbar">
+    <div v-if="!personId" class="admin-toolbar">
       <form class="search-row" @submit.prevent="page = 0; load()">
         <input v-model="search" aria-label="Pretraga osoba" placeholder="Pretraži po imenu i prezimenu" maxlength="200" :disabled="busy">
         <button class="secondary compact" :disabled="busy || loading">Pretraži</button>
@@ -177,7 +181,7 @@ onBeforeUnmount(() => controller?.abort())
             <button v-if="pendingInvitation" class="secondary compact" :disabled="busy" @click="confirmForm('revoke-invitation')">Opozovi poziv</button>
             <button v-if="details.account && isAdministrator" class="secondary compact" :disabled="busy" @click="confirmForm('unlink')">Prekini vezu s nalogom</button>
             <button v-if="isAdministrator" class="secondary compact" :disabled="busy" @click="showEvents">Historija promjena</button>
-            <button class="secondary compact" @click="form = ''">Zatvori</button>
+            <button class="secondary compact" @click="personId ? emit('close') : form = ''">{{ personId ? backLabel ?? 'Nazad' : 'Zatvori' }}</button>
           </div>
         </template>
         <p v-else-if="!error" role="status">Učitavanje osobe…</p>
@@ -194,7 +198,7 @@ onBeforeUnmount(() => controller?.abort())
         <fieldset :disabled="busy">
           <template v-if="form === 'create' || form === 'edit'">
             <h3>{{ form === 'create' ? 'Nova osoba' : 'Uredi podatke' }}</h3>
-            <p v-if="form === 'create'">Osobi nije potreban korisnički nalog ni adresa e-pošte. Broj ličnog dokumenta i JMBG se ne unose.</p>
+            <p v-if="form === 'create'">Osobi nije potreban korisnički nalog ni adresa e-pošte. JMBG i broj lične karte unose se uz članstvo.</p>
             <p v-else>Promjena imena, prezimena ili datuma rođenja poništava potvrdu identiteta, pa je potrebna nova lična provjera.</p>
             <div class="form-columns"><label>Ime<input v-model="fields.firstName" required maxlength="100" autocomplete="off"></label><label>Prezime<input v-model="fields.lastName" required maxlength="100" autocomplete="off"></label></div>
             <div class="form-columns">
@@ -231,6 +235,7 @@ onBeforeUnmount(() => controller?.abort())
       </form>
     </section>
 
+    <template v-if="!personId">
     <p v-if="loading" role="status">Učitavanje osoba…</p>
     <div v-else class="table-scroll">
       <table><caption class="sr-only">Osobe koje je evidentiralo izabrano udruženje</caption><thead><tr><th>Prezime i ime</th><th>Datum rođenja</th><th>Država prebivališta</th><th>Identitet</th><th>Radnje</th></tr></thead><tbody>
@@ -241,5 +246,6 @@ onBeforeUnmount(() => controller?.abort())
       </tbody></table>
     </div>
     <div class="pagination"><button class="secondary compact" :disabled="page === 0 || loading || busy" @click="page--; load()">Prethodna</button><span>Stranica {{ page + 1 }}</span><button class="secondary compact" :disabled="!hasNext || loading || busy" @click="page++; load()">Sljedeća</button></div>
+    </template>
   </section>
 </template>

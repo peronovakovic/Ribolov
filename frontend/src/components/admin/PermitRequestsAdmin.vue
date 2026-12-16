@@ -12,10 +12,11 @@ import { durationLabel, durations, permitRequest as catalogRequest } from '../..
 import type { PermitProduct, ProductVersion } from '../../shared/api/permits'
 import { paymentStates, permitRequestsRequest, refundStatuses, requestPeriod, requestStatuses } from '../../shared/api/permitRequests'
 import type { PermitPayment, PermitRequestDetails, PermitRequestView, Quote, Refund, RequestStatus } from '../../shared/api/permitRequests'
+import PeopleAdmin from './PeopleAdmin.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'request' | 'details' | 'approve' | 'reject' | 'cancel' | 'payment' | 'refund' | 'refundApproval' | 'refundRejection' | 'payout'
+type Form = '' | 'request' | 'details' | 'person' | 'approve' | 'reject' | 'cancel' | 'payment' | 'refund' | 'refundApproval' | 'refundRejection' | 'payout'
 const rows = ref<PermitRequestView[]>([])
 const search = ref('')
 const statusFilter = ref<RequestStatus | ''>('')
@@ -248,7 +249,10 @@ onBeforeUnmount(() => controller?.abort())
       <button class="primary compact" :disabled="busy" @click="requestForm">Novi zahtjev</button>
     </div>
 
-    <section v-if="form" class="editor" aria-label="Zahtjev za dozvolu">
+    <!-- People have no tab of their own; the identity of the applicant is checked from the request. -->
+    <PeopleAdmin v-if="form === 'person' && current" :context="context" :person-id="current.person.id" back-label="Nazad na zahtjev" @close="details && open(details.request.id)"
+      @busy="busy = $event; emit('busy', $event)" />
+    <section v-else-if="form" class="editor" aria-label="Zahtjev za dozvolu">
       <form v-if="form === 'request'" @submit.prevent="enter">
         <fieldset :disabled="busy">
           <h3>Novi zahtjev za dozvolu</h3>
@@ -301,6 +305,8 @@ onBeforeUnmount(() => controller?.abort())
           <ul class="history-list">
             <li><strong>Stanje: {{ requestStatuses[current.status] }}</strong><span v-if="current.payment">Plaćanje: {{ paymentStates[current.payment] }}</span>
               <span v-if="current.status === 'APPROVED' && current.payment === 'UNSETTLED' && current.paymentDueAt">Rok za uplatu {{ dateLabel(current.paymentDueAt) }}</span></li>
+            <li><strong>Osoba</strong><span>{{ current.person.lastName }} {{ current.person.firstName }} · rođen/a {{ calendarDate(current.person.birthDate) }}</span>
+              <button class="text-button" :disabled="busy" @click="form = 'person'">Podaci o osobi</button></li>
             <li><strong>Period</strong><span>{{ requestPeriod(current) }}</span></li>
             <li><strong>Dozvola</strong><span>{{ durations[current.product.duration] }}{{ current.product.membershipRequired ? ' · samo za članove' : '' }}</span>
               <span>{{ current.product.areas.map(area => area.name).join(', ') }}</span></li>

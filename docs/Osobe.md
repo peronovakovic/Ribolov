@@ -122,7 +122,7 @@ Pozvana osoba koristi `POST /api/v1/account-invitations/preview`, `POST /api/v1/
 
 Mogući duplikat daje 409 s listom `candidates`; osoba se čuva tek uz `confirmedDistinct=true`. Tuđa osoba i poziv otvoren drugom adresom daju 404, isto kao nepostojeći zapis. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
 
-Web ima karticu „Osobe” za administratora i operatera udruženja. Operater bira svoju ulogu u radnom prostoru i vidi samo tu karticu. Na ekranu osobe prikazano je stanje naloga, s pozivom, opozivom i prekidom veze.
+Od 16.12.2026. web nema karticu „Osobe”. Osoba se unosi kao član u kartici „Članstvo”, a njen ekran (identitet, nalog, izmjena podataka i historija) otvara se dugmetom „Podaci o osobi” iz članstva ili iz zahtjeva za dozvolu; vidi [Članstvo](Clanstvo.md#član-i-osoba). API `/api/v1/people` je nepromijenjen. Na ekranu osobe prikazano je stanje naloga, s pozivom, opozivom i prekidom veze.
 
 Veza iz poruke koristi dio adrese `#account=...`, koji se ne šalje serveru kao URL. Web ga odmah uklanja iz adresne trake i privremeno čuva u `sessionStorage` istog taba, da bi povezivanje moglo nastaviti poslije prijave. Uspješno povezivanje ili zatvaranje poziva ga uklanjaju.
 

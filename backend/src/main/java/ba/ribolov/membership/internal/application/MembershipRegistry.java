@@ -47,9 +47,16 @@ public class MembershipRegistry {
     /** {@code previousStatus} is null for the request itself. */
     public record HistoryView(UUID id, Instant occurredAt, MembershipStatus previousStatus, MembershipStatus newStatus,
                               String actor, Role actorRole, String reason) {}
-    public record Details(View membership, String note, Instant requestedAt, String requestedBy, List<HistoryView> history) {}
+    /** The JMBG and identity card number are given only here, in the record of one membership, never in a list. */
+    public record Details(View membership, String note, Instant requestedAt, String requestedBy, List<HistoryView> history,
+                          String nationalId, String identityCardNumber) {}
     public record Page<T>(List<T> items, int page, boolean hasNext) {}
-    public record Request(UUID personId, UUID categoryId, LocalDate startDate, LocalDate endDate, String note) {}
+    public record Request(UUID personId, UUID categoryId, LocalDate startDate, LocalDate endDate, String note,
+                          String nationalId, String identityCardNumber) {
+        public Request(UUID personId, UUID categoryId, LocalDate startDate, LocalDate endDate, String note) {
+            this(personId, categoryId, startDate, endDate, note, null, null);
+        }
+    }
     public record ChangeStatus(Long version, MembershipStatus status, String reason) {}
 
     private final EntityManager em;
@@ -62,6 +69,13 @@ public class MembershipRegistry {
 
     @Transactional(readOnly = true)
     public Page<View> list(OperationalAccess.Caller caller, UUID contextId, String search, MembershipStatus status, UUID personId, int page) {
+        return list(caller, contextId, search, status, personId, null, page);
+    }
+
+    /** {@code year}, when given, keeps the memberships whose period covers at least one day of that calendar year. */
+    @Transactional(readOnly = true)
+    public Page<View> list(OperationalAccess.Caller caller, UUID contextId, String search, MembershipStatus status, UUID personId,
+            Integer year, int page) {
         var context = access.require(caller, contextId, MembershipCatalog.STAFF);
         if (page < 0 || page > 10000) throw new IllegalArgumentException("Neispravna stranica.");
         // Every word must occur in the person's name, in any order.
@@ -70,11 +84,16 @@ public class MembershipRegistry {
                 + " where m.organization = :organization");
         if (status != null) jpql.append(" and m.status = :status");
         if (personId != null) jpql.append(" and p.id = :person");
+        if (year != null) {
+            if (year < 2000 || year > 2100) throw new IllegalArgumentException("Neispravna godina.");
+            jpql.append(" and m.startDate < :yearEnd and m.endDate > :yearStart");
+        }
         for (int i = 0; i < terms.size(); i++) jpql.append(" and p.normalizedName like :term").append(i);
         var query = em.createQuery(jpql + " order by p.lastName, p.firstName, m.startDate desc, m.id", Membership.class)
                 .setParameter("organization", context.getOrganization()).setFirstResult(page * 50).setMaxResults(51);
         if (status != null) query.setParameter("status", status);
         if (personId != null) query.setParameter("person", personId);
+        if (year != null) query.setParameter("yearStart", LocalDate.of(year, 1, 1)).setParameter("yearEnd", LocalDate.of(year + 1, 1, 1));
         for (int i = 0; i < terms.size(); i++) query.setParameter("term" + i, "%" + terms.get(i) + "%");
         var memberships = query.getResultList();
         var today = today();
@@ -97,7 +116,8 @@ public class MembershipRegistry {
         var category = em.createQuery("select c from MembershipCategory c where c.id = :id and c.organization = :organization", MembershipCategory.class)
                 .setParameter("id", request.categoryId()).setParameter("organization", context.getOrganization())
                 .getResultStream().findFirst().orElseThrow(() -> new EntityNotFoundException("Kategorija nije dostupna."));
-        var membership = new Membership(person, context, category, request.startDate(), request.endDate(), request.note(), now());
+        var membership = new Membership(person, context, category, request.startDate(), request.endDate(), request.note(),
+                request.nationalId(), request.identityCardNumber(), now());
         // Said at once, because such a request could not be approved anyway.
         long taken = em.createQuery("select count(m) from Membership m where m.person = :person and m.organization = :organization"
                         + " and m.status in :statuses and m.startDate < :end and m.endDate > :start", Long.class)
@@ -170,7 +190,8 @@ public class MembershipRegistry {
                 .setParameter("membership", membership).setMaxResults(200).getResultList();
         return new Details(view(loaded, today()), loaded.getNote(), loaded.getRequestedAt(), loaded.getRequestedBy().getUser().getDisplayName(),
                 history.stream().map(e -> new HistoryView(e.getId(), e.getOccurredAt(), e.getPreviousStatus(), e.getNewStatus(),
-                        e.getActor().getUser().getDisplayName(), e.getActor().getRole(), e.getReason())).toList());
+                        e.getActor().getUser().getDisplayName(), e.getActor().getRole(), e.getReason())).toList(),
+                loaded.getNationalId(), loaded.getIdentityCardNumber());
     }
     private View view(Membership m, LocalDate today) {
         var person = m.getPerson();
