@@ -679,6 +679,11 @@ paths:
       parameters:
       - $ref: '#/components/parameters/AdminContext'
       - $ref: '#/components/parameters/Page'
+      - name: organization
+        in: query
+        required: false
+        description: Samo dodjele u toj organizaciji, npr. administratori udruženja; nikad izvan opsega izabrane uloge
+        schema: {type: string, format: uuid}
       responses:
         '200':
           description: Uspješno; DTO, bez keširanja

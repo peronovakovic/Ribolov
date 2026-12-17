@@ -880,7 +880,8 @@ try {
         return respond(item, 201)
       }
       if (resource === 'invitations') {
-        assert.equal(context,association)
+        // The association invites its staff; the system level invites the administrator of an association.
+        assert.equal(context, body.role === 'ASSOCIATION_ADMIN' ? sys : association)
         assert.equal(body.organizationId,orgId)
         const item={id:uuid(15),version:0,...body,organization:org.name,createdAt:date,expiresAt:date,status:'PENDING',sentAt:null,attempts:0,deliveryFailure:null}
         invitations.push(item)
@@ -1223,6 +1224,23 @@ try {
   await checkText(page, 'Testno ministarstvo')
   assert.equal(calls.at(-1).body.parentId, null)
   assert.equal(calls.at(-1).body.type, 'MINISTRY')
+
+  // The edit form of an association at the system level shows its administrators and invites a new one.
+  const rolesRead = page.waitForRequest(request => request.url().includes('/api/v1/admin/roles') && request.url().includes('organization=' + orgId))
+  await page.locator('tr').filter({ hasText: org.name }).getByRole('button', { name: 'Uredi', exact: true }).click()
+  const admins = page.getByRole('region', { name: 'Administrator udruženja' })
+  await rolesRead
+  await checkText(admins, 'Udruženje još nema administratora.')
+  await admins.getByLabel('Adresa e-pošte novog administratora').fill('predsjednik@vrbas.example.test')
+  await admins.getByLabel('Razlog').fill('Izbor predsjednika')
+  await admins.getByRole('button', { name: 'Pozovi administratora', exact: true }).click()
+  await checkText(admins.locator('.admin-notice'), 'Poziv je poslan na predsjednik@vrbas.example.test. Uloga se aktivira kada korisnik prihvati poziv (važi 48 sati).')
+  const invitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
+  assert.equal(invitation.context, sys)
+  assert.deepEqual({ ...invitation.body }, { email: 'predsjednik@vrbas.example.test', role: 'ASSOCIATION_ADMIN', organizationId: orgId, validUntil: null, reason: 'Izbor predsjednika' })
+  assert.equal(await admins.getByLabel('Adresa e-pošte novog administratora').inputValue(), '')
+  await page.locator('.editor').getByRole('button', { name: 'Odustani', exact: true }).click()
+  assert.equal(await admins.count(), 0)
 
   await page.getByRole('button', { name: 'Područja', exact: true }).click()
   await page.getByRole('button', { name: 'Novo područje', exact: true }).click()

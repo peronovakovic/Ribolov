@@ -99,11 +99,20 @@ public class AdministrationService {
 
     @Transactional(readOnly = true)
     public AdminViews.Page<AdminViews.Assignment> assignments(AdminCaller caller, UUID contextId, int page) {
+        return assignments(caller, contextId, page, null);
+    }
+
+    /** As above; with {@code organizationId} only the assignments in that organization, such as its administrators. */
+    @Transactional(readOnly = true)
+    public AdminViews.Page<AdminViews.Assignment> assignments(AdminCaller caller, UUID contextId, int page, UUID organizationId) {
         var context = authorization.require(caller, contextId, false);
-        var q = em.createQuery("select r from RoleAssignment r join fetch r.user left join fetch r.organization"
-                + (context.getRole() == Role.SYSTEM_ADMIN ? "" : " where r.organization.id = :organization")
+        boolean system = context.getRole() == Role.SYSTEM_ADMIN;
+        var q = em.createQuery("select r from RoleAssignment r join fetch r.user left join fetch r.organization where 1 = 1"
+                + (system ? "" : " and r.organization.id = :organization")
+                + (organizationId == null ? "" : " and r.organization.id = :chosen")
                 + " order by r.validFrom desc, r.id", RoleAssignment.class).setFirstResult(offset(page)).setMaxResults(51);
-        if (context.getRole() != Role.SYSTEM_ADMIN) q.setParameter("organization", context.getOrganization().getId());
+        if (!system) q.setParameter("organization", context.getOrganization().getId());
+        if (organizationId != null) q.setParameter("chosen", organizationId);
         var roles = q.getResultList();
         return new AdminViews.Page<>(roles.stream().limit(50).map(this::assignmentView).toList(), page, roles.size() > 50);
     }

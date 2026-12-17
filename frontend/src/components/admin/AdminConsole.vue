@@ -6,6 +6,7 @@ import { adminRequest, ApiError, dateLabel, organizationTypes } from '../../shar
 import type { Organization, OrganizationType, User, Assignment, AuditEvent, Affiliation, Page } from '../../shared/api/admin'
 import AreaAdmin from './AreaAdmin.vue'
 import InvitationAdmin from './InvitationAdmin.vue'
+import AssociationAdmins from './AssociationAdmins.vue'
 import OrganizationLookup from './OrganizationLookup.vue'
 import MembershipAdmin from './MembershipAdmin.vue'
 import FeeAdmin from './FeeAdmin.vue'
@@ -296,6 +297,9 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort(); resetEmblem() })
           <div class="editor-actions"><button class="primary compact">{{ saving ? 'Čuvanje…' : form === 'revoke' ? 'Potvrdi opoziv' : 'Sačuvaj' }}</button><button type="button" class="secondary compact" @click="form = ''">Odustani</button></div>
         </fieldset>
       </form>
+      <!-- At the system level an association's edit form also appoints its administrator, by invitation. -->
+      <AssociationAdmins v-if="form === 'organization' && isSystem && editOrganization?.type === 'ASSOCIATION'" :key="editOrganization.id"
+        :context-id="context.id" :association="editOrganization" @busy="emit('busy', $event)" />
     </section>
 
     <p v-if="loading" role="status">Učitavanje podataka…</p>

@@ -79,8 +79,9 @@ class AdministrationController {
     }
     @GetMapping("/roles")
     ResponseEntity<AdminViews.Page<AdminViews.Assignment>> roles(@AuthenticationPrincipal OidcUser user,
-            @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "0") int page) {
-        return response(service.assignments(AdminCaller.from(user), context, page));
+            @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) UUID organization) {
+        return response(service.assignments(AdminCaller.from(user), context, page, organization));
     }
     @PostMapping("/roles/{id}/revoke")
     ResponseEntity<AdminViews.Assignment> revoke(@AuthenticationPrincipal OidcUser user,
