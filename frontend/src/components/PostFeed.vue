@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { loadPosts, postMediaUrl, publishedPost, removePost } from '../shared/api/posts'
+import { loadPosts, POST_PAGE, postMediaUrl, publishedPost, removePost } from '../shared/api/posts'
 import type { Post } from '../shared/api/posts'
 
-// The posts on an association's site, newest first. Every user publishes one; the author removes their own, and the
-// administrator of this association removes any of them with a reason.
-const props = defineProps<{ associationId: string; associationName: string; moderatorContext?: string | null }>()
+// The posts, newest first: of every association on the home page, or of one on its site. The author removes their own,
+// and the administrator of the post's association removes any of them with a reason; `moderation` maps an association to
+// the role context in which its administrator acts.
+const props = defineProps<{ associationId?: string | null; associationName?: string; moderation?: Record<string, string> }>()
+const emit = defineEmits<{ 'open-association': [associationId: string] }>()
+const more = ref(false)
+const loadingMore = ref(false)
 const posts = ref<Post[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -17,15 +21,31 @@ let request: AbortController | undefined
 async function load() {
   request?.abort(); request = new AbortController()
   loading.value = true; error.value = ''
-  try { posts.value = await loadPosts(props.associationId, request.signal); published(publishedPost.value) }
+  try {
+    posts.value = await loadPosts(props.associationId, undefined, request.signal)
+    more.value = posts.value.length >= POST_PAGE
+    published(publishedPost.value)
+  }
   catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') return
     error.value = cause instanceof Error ? cause.message : 'Postovi nisu dostupni.'
   } finally { loading.value = false }
 }
-// A post just published on this site comes first, said once.
+async function loadMore() {
+  const last = posts.value.at(-1)
+  if (!last || loadingMore.value) return
+  loadingMore.value = true; error.value = ''
+  try {
+    const earlier = (await loadPosts(props.associationId, last.createdAt)).filter(post => !posts.value.some(item => item.id === post.id))
+    posts.value = [...posts.value, ...earlier]
+    more.value = earlier.length >= POST_PAGE
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Starije objave nisu dostupne.'
+  } finally { loadingMore.value = false }
+}
+// A post just published here comes first, said once.
 function published(post: Post | undefined) {
-  if (!post || post.associationId !== props.associationId) return
+  if (!post || (props.associationId && post.associationId !== props.associationId)) return
   if (!posts.value.some(item => item.id === post.id)) posts.value = [post, ...posts.value]
   notice.value = { text: 'Post je objavljen.' }
   publishedPost.value = undefined
@@ -35,7 +55,9 @@ async function remove() {
   if (!target || busy.value) return
   busy.value = true; error.value = ''
   try {
-    await removePost(target.id, target.asAdministrator ? props.moderatorContext ?? undefined : undefined, target.asAdministrator ? target.reason.trim() : undefined)
+    const post = posts.value.find(item => item.id === target.id)
+    const context = target.asAdministrator && post ? props.moderation?.[post.associationId] : undefined
+    await removePost(target.id, context, target.asAdministrator ? target.reason.trim() : undefined)
     posts.value = posts.value.filter(post => post.id !== target.id)
     removing.value = undefined
     notice.value = { text: 'Post je uklonjen.' }
@@ -52,13 +74,15 @@ onBeforeUnmount(() => request?.abort())
 </script>
 
 <template>
-  <section class="posts" aria-labelledby="site-posts">
-    <h4 id="site-posts">Postovi</h4>
+  <section class="posts" :class="{ home: !associationId }" aria-labelledby="posts-heading">
+    <h3 v-if="!associationId" id="posts-heading">Objave</h3>
+    <h4 v-else id="posts-heading">Postovi</h4>
     <p v-if="notice" class="admin-notice" role="status">{{ notice.text }}</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <button class="secondary" @click="load">Pokušaj ponovo</button></div>
-    <p v-if="loading" role="status">Učitavanje postova…</p>
-    <p v-else-if="!posts.length && !error" class="scope-label">Još nema postova o udruženju {{ associationName }}.</p>
+    <p v-if="loading" role="status">Učitavanje objava…</p>
+    <p v-else-if="!posts.length && !error" class="scope-label">{{ associationId ? 'Još nema postova o udruženju ' + associationName + '.'
+      : 'Još nema objava. Objavite prvu dugmetom „+” pored svoje slike.' }}</p>
     <ul v-else class="post-list">
       <li v-for="post in posts" :key="post.id" class="post">
         <header><strong>{{ post.authorName }}</strong><time :datetime="post.createdAt">{{ when(post.createdAt) }}</time></header>
@@ -68,7 +92,9 @@ onBeforeUnmount(() => request?.abort())
             <img v-else :src="postMediaUrl(post, item)" alt="" loading="lazy">
           </template>
         </div>
-        <p class="post-association">{{ post.associationName }}</p>
+        <p class="post-association"><button v-if="!associationId" type="button" class="link-button"
+          :title="'Otvori stranicu udruženja ' + post.associationName" @click="emit('open-association', post.associationId)">{{ post.associationName }}</button>
+          <template v-else>{{ post.associationName }}</template></p>
         <p class="post-description">{{ post.description }}</p>
         <div v-if="removing?.id === post.id" class="post-removal">
           <label v-if="removing.asAdministrator">Razlog uklanjanja
@@ -79,10 +105,12 @@ onBeforeUnmount(() => request?.abort())
             <button type="button" class="text-button" :disabled="busy" @click="removing = undefined">Odustani</button>
           </div>
         </div>
-        <div v-else-if="post.own || moderatorContext" class="editor-actions">
+        <div v-else-if="post.own || moderation?.[post.associationId]" class="editor-actions">
           <button type="button" class="text-button" @click="removing = { id: post.id, reason: '', asAdministrator: !post.own }">Ukloni</button>
         </div>
       </li>
     </ul>
+    <button v-if="more && !loading" type="button" class="secondary compact load-more" :disabled="loadingMore" @click="loadMore">
+      {{ loadingMore ? 'Učitavanje…' : 'Učitaj starije objave' }}</button>
   </section>
 </template>

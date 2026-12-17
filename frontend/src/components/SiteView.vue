@@ -7,7 +7,6 @@ import { durations } from '../shared/api/permits'
 import { loadSite, loadSiteAssociations, siteEmblemUrl } from '../shared/api/site'
 import type { Site, SiteAssociation, SiteBan, SiteOffer } from '../shared/api/site'
 import PostFeed from './PostFeed.vue'
-import { publishedPost } from '../shared/api/posts'
 
 // The web site of an association, as every signed-in user sees it. Nothing is changed here: the association changes its
 // data in the administration.
@@ -33,7 +32,7 @@ async function loadList() {
   loading.value = true; error.value = ''
   try {
     associations.value = await loadSiteAssociations()
-    const preferred = associations.value.find(item => item.id === (publishedPost.value?.associationId ?? props.preferredId))
+    const preferred = associations.value.find(item => item.id === props.preferredId)
     selectedId.value = preferred?.id ?? (associations.value.length === 1 ? associations.value[0].id : '')
     if (!selectedId.value) loading.value = false
   } catch (cause) {
@@ -54,8 +53,8 @@ async function open(id: string) {
   } finally { loading.value = false }
 }
 watch(selectedId, open)
-// A post just published opens the site of its association.
-watch(publishedPost, post => { if (post && associations.value.some(item => item.id === post.associationId)) selectedId.value = post.associationId })
+// Another association asked for, such as from a post on the home page, opens its site.
+watch(() => props.preferredId, id => { if (id && associations.value.some(item => item.id === id)) selectedId.value = id })
 onMounted(loadList)
 onBeforeUnmount(() => request?.abort())
 
@@ -104,7 +103,7 @@ function previousDay(value: string) {
         </div>
       </header>
 
-      <PostFeed :association-id="site.id" :association-name="site.name" :moderator-context="moderation?.[site.id] ?? null" />
+      <PostFeed :association-id="site.id" :association-name="site.name" :moderation="moderation" />
 
       <section aria-labelledby="site-areas">
         <h4 id="site-areas">Područja</h4>

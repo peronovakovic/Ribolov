@@ -4,6 +4,7 @@ import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/acces
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
 import SiteView from '../SiteView.vue'
+import PostFeed from '../PostFeed.vue'
 import AccountMenu from '../AccountMenu.vue'
 import ProfileView from '../ProfileView.vue'
 import { profileOpen } from '../../shared/api/profile'
@@ -33,10 +34,11 @@ const selected = computed(() => administrative.value.find(c => c.id === selected
 // Two parts of the application: the work of the chosen role, and the web site of associations that every signed-in user
 // sees and nobody changes there. Records are kept in the administration, which only the association's staff and the
 // system level have; a warden checks permits, an angler sees their own permits.
-type View = 'work' | 'own' | 'site'
-const view = ref<View>('work')
+// The home page comes first: after signing in every user sees the posts of all users.
+type View = 'home' | 'work' | 'own' | 'site'
+const view = ref<View>('home')
 const views = computed(() => {
-  const shown: { id: View; name: string }[] = []
+  const shown: { id: View; name: string }[] = [{ id: 'home', name: 'Početna' }]
   if (administrative.value.length) shown.push({ id: 'work', name: selected.value?.role === 'WARDEN' ? 'Provjera dozvola' : 'Administracija' })
   else if (others.value.length) shown.push({ id: 'work', name: 'Ovlaštenja' })
   if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' })
@@ -45,13 +47,18 @@ const views = computed(() => {
 })
 const shownView = computed<View>(() => views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
 // The site opens on the association of the chosen role, when it has one.
-const siteAssociation = computed(() => selected.value?.organization?.id ?? null)
-// A published post is shown on the web site of its association, from wherever it was written.
+const roleAssociation = computed(() => selected.value?.organization?.id ?? null)
+// A post on the home page opens the site of its association; otherwise the site opens on the association of the role.
+const siteTarget = ref<string | null>(null)
+const siteAssociation = computed(() => siteTarget.value ?? roleAssociation.value)
+function openAssociation(id: string) { siteTarget.value = id; view.value = 'site' }
+watch(roleAssociation, () => { siteTarget.value = null })
+// A published post comes first on the home page, from wherever it was written.
 function published(post: Post) {
   composerOpen.value = false
   profileOpen.value = false
   publishedPost.value = post
-  view.value = 'site'
+  view.value = 'home'
 }
 // The association administrator removes posts from the site of their association, in that role.
 const moderation = computed(() => Object.fromEntries(contexts.value
@@ -116,7 +123,8 @@ onMounted(refresh)
         <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
           :disabled="busy" @click="view = item.id">{{ item.name }}</button>
       </nav>
-      <SiteView v-if="shownView === 'site'" :key="siteAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
+      <PostFeed v-if="shownView === 'home'" :moderation="moderation" @open-association="openAssociation" />
+      <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
       <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" />
       <template v-else-if="administrative.length">
         <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />

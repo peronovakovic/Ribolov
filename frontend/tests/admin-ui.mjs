@@ -190,6 +190,12 @@ let serverLog = ''
 server.stdout.on('data', b => { serverLog += b })
 server.stderr.on('data', b => { serverLog += b })
 const checkText = async (page, text) => { await page.getByText(text, { exact: true }).first().waitFor() }
+// The home page opens first; the work of the role is the tab after it.
+const toWork = async page => {
+  const tab = page.locator('.workspace-tabs button').nth(1)
+  await tab.waitFor()
+  await tab.click()
+}
 try {
   let ready = false
   for (let i = 0; i < 120; i++) {
@@ -236,13 +242,15 @@ try {
     if (path === '/api/v1/posts' || path.startsWith('/api/v1/posts/')) {
       // Posts are read and published without a role; the association administrator removes one in their role.
       sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorName: 'Ana Marić', description: 'Klen sa Vrbasa',
-        createdAt: date, own: false, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
+        createdAt: date, own: false, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] },
+        { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorName: 'Nikola Jovanović', description: 'Smuđ na Uni',
+          createdAt: date, own: false, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
       if (path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
       if (req.method() === 'GET') {
         assert.ok(!req.headers()['x-access-context'], 'Posts are read without a role')
         const association = new URL(req.url()).searchParams.get('association')
-        calls.push({ method: 'GET', resource: 'posts', context: '' })
-        return respond(sitePosts.filter(post => post.associationId === association))
+        calls.push({ method: 'GET', resource: 'posts', context: '', query: new URL(req.url()).search })
+        return respond(sitePosts.filter(post => !association || post.associationId === association))
       }
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       if (path === '/api/v1/posts') {
@@ -883,6 +891,15 @@ try {
     } catch (error) { errors.push(String(error)); await route.fulfill({status: 500, body: '{}'}) }
   })
   await page.goto('http://127.0.0.1:4173')
+  // After signing in every user lands on the home page: the posts of all users, of every association.
+  const home = page.locator('.posts.home')
+  await home.getByRole('heading', { name: 'Objave' }).waitFor()
+  assert.equal(await page.locator('.workspace-tabs button').first().innerText(), 'Početna')
+  assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna', 'The home page is open after signing in')
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  await home.getByText('Smuđ na Uni').waitFor()
+  assert.equal(calls.find(call => call.resource === 'posts').query, '', 'The home page reads the posts of every association')
+  await toWork(page)
   // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
   for (const role of [sys, association]) {
     await page.getByLabel('Aktivna uloga').selectOption(role)
@@ -963,12 +980,16 @@ try {
   await picker.fill('una'); await picker.press('Enter')
   assert.equal(await picker.inputValue(), 'Udruženje Una')
   await publishButton.click()
-  // The published post opens the site of the association it is marked with.
-  await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
+  // The published post comes first on the home page; its association opens that association's site.
+  const homeFeed = page.locator('.posts.home')
   await checkText(page, 'Post je objavljen.')
+  assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna')
   assert.equal(await page.getByRole('dialog').count(), 0, 'The dialog closes')
   assert.ok(calls.some(call => call.resource === 'posts' && call.method === 'POST' && call.body.association === uuid(990)
     && call.body.description === 'Šaran od 8 kg, Una kod Bihaća' && call.body.files.join() === 'saran.png,ulov.mp4'))
+  assert.equal(await homeFeed.locator('.post-description').first().innerText(), 'Šaran od 8 kg, Una kod Bihaća')
+  await homeFeed.locator('.post').first().getByRole('button', { name: 'Udruženje Una', exact: true }).click()
+  await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
   await posts.getByText('Šaran od 8 kg, Una kod Bihaća').waitFor()
   await posts.locator('.post video').waitFor()
   // The author removes their own post, without a role.
@@ -1012,6 +1033,7 @@ try {
   // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
   await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))
   await page.reload()
+  await toWork(page)
   await page.getByLabel('Aktivna uloga').selectOption(sys)
   await checkText(page, org.name)
   await page.getByRole('button', { name: 'Nova organizacija', exact: true }).click()
@@ -1835,6 +1857,7 @@ try {
   assert.deepEqual(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').map(c => c.body.code), ['000000', '482913'])
   assert.equal(await page.evaluate(() => sessionStorage.getItem('ribolov.pending-account-link')), null)
   await page.getByLabel('Aktivna uloga').selectOption(association)
+  await toWork(page)
   await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
   await page.getByLabel('Godina članstva').selectOption('2026')
   await page.getByRole('row', { name: /Šarić Marko/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
@@ -1851,6 +1874,7 @@ try {
   contextMode = 'warden'
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
+  await toWork(page)
   await page.locator('.organization-identity .role-name', { hasText: 'Ribočuvar' }).waitFor()
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A single role needs no choice')
   assert.equal(await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).count(), 0, 'A warden has no records of the association')
@@ -1908,6 +1932,7 @@ try {
   assert.equal(inspections[0].numberSource, 'TYPED')
   // KON-03: without a permit the finding is recorded and no person is named.
   await page.reload()
+  await toWork(page)
   await page.getByRole('button', { name: 'Kontrola bez dozvole ili sa starim dokumentom', exact: true }).click()
   await page.getByLabel('Uočena nepravilnost').check()
   await page.getByLabel('Vrsta nepravilnosti').selectOption('NO_VALID_PERMIT')
@@ -1934,6 +1959,7 @@ try {
   contextMode = 'admin'
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.reload()
+  await toWork(page)
   for (const other of [sys, operator]) {
     await page.getByLabel('Aktivna uloga').selectOption(other)
     await page.locator('.admin-tabs button').first().waitFor()
@@ -1957,6 +1983,7 @@ try {
   // DOZ-13 in the portal, on a phone: an angler whose account represents no person is told how it gets linked.
   contextMode = 'angler'
   await page.reload()
+  await toWork(page)
   await checkText(page, 'Moje dozvole')
   await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'An angler has no role of an association to choose')

@@ -4788,14 +4788,20 @@ paths:
   /api/v1/posts:
     get:
       operationId: listPosts
-      summary: Postovi na web stranici udruženja
+      summary: Postovi svih udruženja (početna stranica) ili jednog udruženja (njegova web stranica)
       security:
       - webSession: []
       parameters:
       - name: association
         in: query
-        required: true
+        required: false
+        description: Bez parametra vraća postove svih aktivnih udruženja, za početnu stranicu
         schema: {type: string, format: uuid}
+      - name: before
+        in: query
+        required: false
+        description: Samo postovi objavljeni prije ovog trenutka; createdAt posljednjeg posta prethodne stranice
+        schema: {type: string, format: date-time}
       responses:
         '200':
           description: Najnovijih 50 postova, najnoviji prvi

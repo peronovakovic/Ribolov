@@ -31,6 +31,17 @@ Okruglo dugme **„+”** stoji u zaglavlju, odmah lijevo od slike profila i ime
 
 Dugme otvara prozor „Novi post”. Kad korisnik objavi post, prozor se zatvara i otvara se kartica „Web site” sa stranicom udruženja koje je označio, gdje je novi post prvi.
 
+## Početna stranica
+
+Poslije prijave svaki korisnik dolazi na karticu **„Početna”**, prvu u aplikaciji. Ona pokazuje objave svih korisnika sistema, iz svih aktivnih udruženja, najnovije prve:
+
+- odjednom se učita 50 objava, a dugme „Učitaj starije objave” dodaje sljedećih 50;
+- naziv udruženja na objavi je link: otvara web stranicu tog udruženja;
+- nova objava se pojavi prva na početnoj stranici, s porukom „Post je objavljen.”;
+- autor uklanja svoju objavu i ovdje, a administrator udruženja objave svog udruženja.
+
+Ostale kartice (Administracija, Provjera dozvola, Moje dozvole, Web site) su iza nje.
+
 ## Gdje se vidi
 
 Post se prikazuje na **web stranici označenog udruženja**: kartica „Web site”, odjeljak „Postovi”, prvi na stranici, odmah ispod naziva udruženja. Prikazuje se do 50 najnovijih postova, najnoviji prvi.

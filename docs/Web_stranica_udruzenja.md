@@ -4,12 +4,13 @@ Od 16.12.2026. aplikacija poslije prijave ima dva glavna dijela, kao dva taba is
 
 | Tab | Ko ga vidi | Šta sadrži |
 | --- | --- | --- |
+| „Početna” | Svaki prijavljeni korisnik; otvara se poslije prijave | Objave svih korisnika iz svih udruženja; vidi [Postovi](Postovi.md#početna-stranica). |
 | „Administracija” | Administrator i operater udruženja, sistemski administrator | Sve evidencije izabrane uloge: organizacije, područja, članstvo, članarine, cjenovnik dozvola, izdate dozvole, zabrane i kontrole. Operater vidi samo svoje evidencije. |
 | „Provjera dozvola” | Ribočuvar | Provjera dozvole na vodi, umjesto administracije. |
 | „Moje dozvole” | Ribolovac | Vlastite dozvole s QR kodom; vidi [Portal ribolovca](Portal_ribolovca.md). |
 | „Web site” | Svaki prijavljeni korisnik | Stranica udruženja, samo za čitanje, uz [postove](Postovi.md) koje svako može objaviti. |
 
-Korisnik bez ijedne uloge vidi samo „Web site”. Korisnik s više uloga bira ulogu u zaglavlju; „Web site” se tada otvara na udruženju te uloge.
+Korisnik bez ijedne uloge vidi samo „Početna” i „Web site”. Korisnik s više uloga bira ulogu u zaglavlju; „Web site” se tada otvara na udruženju te uloge.
 
 ## Web stranica
 

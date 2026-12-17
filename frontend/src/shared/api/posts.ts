@@ -16,8 +16,13 @@ export const POST_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4',
 
 // Posts are read and published without a selected role; the administrator of the marked association removes one in
 // their role.
-export async function loadPosts(associationId: string, signal?: AbortSignal): Promise<Post[]> {
-  const response = await send('/api/v1/posts?association=' + encodeURIComponent(associationId), { signal })
+export const POST_PAGE = 50
+/** Without `associationId` the posts of every association, for the home page; `before` continues with earlier ones. */
+export async function loadPosts(associationId?: string | null, before?: string, signal?: AbortSignal): Promise<Post[]> {
+  const query = new URLSearchParams()
+  if (associationId) query.set('association', associationId)
+  if (before) query.set('before', before)
+  const response = await send('/api/v1/posts' + (query.size ? '?' + query : ''), { signal })
   return response.json() as Promise<Post[]>
 }
 /** The association is required: a post is not published without it. */
