@@ -74,7 +74,12 @@ class InvitationTests {
     @Test void invitationsCannotEscalateOrCrossOrganizations(){
         var foreign=new Organization("B",OrganizationType.ASSOCIATION,null,null);em.persist(foreign);em.flush();
         assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.OPERATOR,foreign.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.ASSOCIATION_ADMIN,org.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.ASSOCIATION_ADMIN,foreign.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.FEDERATION_ANALYST,org.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
+    }
+    @Test void associationAdministratorInvitesAnotherAdministratorOfTheSameAssociation(){
+        var i=service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.ASSOCIATION_ADMIN,org.getId(),null,"Novi predsjednik"));
+        assertThat(service.accept(recipient("member@example.test",true),tokens.token(i.id())).role()).isEqualTo(Role.ASSOCIATION_ADMIN);
     }
     @Test void deliveryRetriesSameLinkWithoutGrantingRoleOrExtendingExpiry(){
         var i=create();String token=tokens.token(i.id());

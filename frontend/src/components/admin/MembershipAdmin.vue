@@ -12,6 +12,7 @@ import { obligationRequest, obligationStates } from '../../shared/api/billing'
 import type { Obligation } from '../../shared/api/billing'
 import { countryOptions } from '../../shared/countries'
 import PeopleAdmin from './PeopleAdmin.vue'
+import MemberRoles from './MemberRoles.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean]; openFee: [id: string] }>()
@@ -314,6 +315,10 @@ onBeforeUnmount(() => controller?.abort())
             <button v-for="(action, index) in actions" :key="action.target" :class="index === 0 ? 'primary compact' : 'secondary compact'" :disabled="busy" @click="statusForm(action.target)">{{ action.label }}</button>
             <button class="secondary compact" @click="form = ''">Zatvori</button>
           </div>
+          <!-- The administrator makes an approved member another administrator or a warden, by invitation. -->
+          <MemberRoles v-if="isAdministrator && details.membership.status === 'APPROVED'" :key="details.membership.id" :context="context"
+            :person-id="details.membership.person.id" :name="details.membership.person.firstName + ' ' + details.membership.person.lastName"
+            @busy="busy = $event; emit('busy', $event)" />
         </template>
         <p v-else-if="!error" role="status">Učitavanje članstva…</p>
       </template>

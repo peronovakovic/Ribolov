@@ -67,6 +67,16 @@ public class AdminAuthorization {
         if (!allowed) throw new AccessDeniedException("Izabrana uloga ne može dodijeliti ili opozvati ovo ovlaštenje.");
     }
 
+    /**
+     * As {@link #role}, for an invitation: an association's administrator may also invite another administrator of the
+     * same association, who becomes one only by accepting it.
+     */
+    public void invitationRole(RoleAssignment context, Role targetRole, UUID organization) {
+        if (context.getRole() == Role.ASSOCIATION_ADMIN && targetRole == Role.ASSOCIATION_ADMIN
+                && context.getOrganization().getId().equals(organization)) return;
+        role(context, targetRole, organization);
+    }
+
     public void exactTargetUser(UUID userId) {
         if (userId == null) throw new IllegalArgumentException("Korisnik je obavezan.");
         if (databaseContext) em.createNativeQuery("select set_config('ribolov.target_user_id', :id, true)")

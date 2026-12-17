@@ -58,6 +58,12 @@ Meni u gornjem desnom uglu pokazuje kao ko korisnik trenutno djeluje: kao organi
 
 Kada administrator sistema otvori „Uredi” na udruženju, ispod podataka udruženja vidi dio **„Administrator udruženja”**: trenutne administratore udruženja (ime i od kada) i polje za adresu e-pošte novog administratora uz razlog. Dugme „Pozovi administratora” šalje poziv za ulogu administratora tog udruženja, isto kao kartica „Pozivi”. Uloga se nikad ne dodjeljuje direktno: korisnik postaje administrator tek kada prihvati poziv (važi 48 sati) uz potvrđenu adresu i svježu prijavu. Poziv se prati i opoziva u kartici „Pozivi”.
 
+## Administrator udruženja postavlja administratore i ribočuvare iz „Članstva”
+
+Kada administrator udruženja otvori odobreno članstvo u kartici „Članstvo”, ispod podataka vidi dio **„Uloga u udruženju”** s dugmadima „Postavi za: administrator udruženja” i „Postavi za: ribočuvar”. Upiše adresu e-pošte (predložena je adresa iz podataka o osobi) i razlog, pa „Pošalji poziv”. Član dobija ulogu tek kada prihvati poziv svojim nalogom (važi 48 sati). Ribočuvaru se područja kontrole dodjeljuju u kartici „Područja” („Dodaj ribočuvara”).
+
+Administrator udruženja tako smije pozvati i drugog administratora **svog** udruženja (migracija V029: `access.admin_can_invite_role`, politike `invitation_insert` i `invitation_update`, `access.invitation_author_valid`). Direktna dodjela ili opoziv uloge administratora udruženja i dalje ostaju sistemskom nivou.
+
 ## Sigurnost i migracije
 
 - Web koristi serversku OIDC sesiju i CSRF token. Administracija nije izložena mobilnim bearer rutama.

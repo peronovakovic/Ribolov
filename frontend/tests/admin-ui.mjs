@@ -899,7 +899,8 @@ try {
       }
       if (resource === 'invitations') {
         // The association invites its staff; the system level invites the administrator of an association.
-        assert.equal(context, body.role === 'ASSOCIATION_ADMIN' ? sys : association)
+        // The association also invites another of its administrators.
+        assert.ok(body.role === 'ASSOCIATION_ADMIN' ? [sys, association].includes(context) : context === association)
         assert.equal(body.organizationId,orgId)
         const item={id:uuid(15),version:0,...body,organization:org.name,createdAt:date,expiresAt:date,status:'PENDING',sentAt:null,attempts:0,deliveryFailure:null}
         invitations.push(item)
@@ -1469,6 +1470,24 @@ try {
   await checkText(page, 'Stanje: Odobreno')
   assert.equal(calls.at(-1).body.status, 'APPROVED')
   assert.equal(calls.at(-1).body.reason, null, 'An approval needs no reason')
+  // The administrator makes an approved member another administrator of the association, or a warden, by invitation.
+  const memberRoles = page.getByRole('region', { name: 'Uloga u udruženju' })
+  await memberRoles.getByRole('button', { name: 'Postavi za: administrator udruženja' }).click()
+  await memberRoles.getByLabel('Adresa e-pošte za poziv').fill('marko@example.test')
+  await memberRoles.getByLabel('Razlog').fill('Izabran za sekretara')
+  await memberRoles.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
+  await checkText(memberRoles, 'Poziv za ulogu „Administrator udruženja” poslan je na marko@example.test. Uloga se aktivira kada ga Marko Šarić prihvati (važi 48 sati).')
+  let roleInvitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
+  assert.equal(roleInvitation.context, association)
+  assert.deepEqual({ ...roleInvitation.body }, { email: 'marko@example.test', role: 'ASSOCIATION_ADMIN', organizationId: orgId, validUntil: null, reason: 'Izabran za sekretara' })
+  await memberRoles.getByRole('button', { name: 'Postavi za: ribočuvar' }).click()
+  assert.equal(await memberRoles.getByLabel('Uloga').inputValue(), 'WARDEN')
+  await memberRoles.getByText('Ribočuvar provjerava dozvole na područjima koja mu dodijelite u kartici „Područja”').first().waitFor()
+  await memberRoles.getByLabel('Razlog').fill('Novi ribočuvar')
+  await memberRoles.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
+  await memberRoles.getByText('Poziv za ulogu „Ribočuvar” poslan je na marko@example.test.').first().waitFor()
+  roleInvitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
+  assert.equal(roleInvitation.body.role, 'WARDEN')
   await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
   await checkText(page, '120,00 KM')
   assert.equal(await page.getByRole('button', { name: 'Ispravi iznos', exact: true }).count(), 0, 'A price that a request refers to is final')

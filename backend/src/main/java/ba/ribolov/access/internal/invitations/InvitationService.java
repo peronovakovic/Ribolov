@@ -40,7 +40,7 @@ public class InvitationService {
         var rows=q.getResultList();return new AdminViews.Page<>(rows.stream().limit(50).map(this::view).toList(),page,rows.size()>50);
     }
     public View create(AdminCaller caller,UUID contextId,Create request) {
-        var context=authorization.require(caller,contextId,true); authorization.role(context,request.role(),request.organizationId());
+        var context=authorization.require(caller,contextId,true); authorization.invitationRole(context,request.role(),request.organizationId());
         var org=request.organizationId()==null?null:em.find(Organization.class,request.organizationId());
         if(org==null)throw new EntityNotFoundException("Organizacija nije dostupna.");
         var id=UUID.randomUUID();var now=now();
@@ -64,7 +64,7 @@ public class InvitationService {
     private RoleInvitation editable(RoleAssignment context,UUID id,Long version) {
         var i=em.find(RoleInvitation.class,id,LockModeType.PESSIMISTIC_WRITE);
         if(i==null)throw new EntityNotFoundException("Poziv nije dostupan.");
-        authorization.role(context,i.getRole(),i.getOrganization().getId());
+        authorization.invitationRole(context,i.getRole(),i.getOrganization().getId());
         if(!Objects.equals(i.getVersion(),version))throw new OptimisticLockException();
         return i;
     }
