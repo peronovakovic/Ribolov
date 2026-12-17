@@ -77,6 +77,7 @@ Skripta `demo/seed-demo.sh` iz izdanja pravi izmišljeno „Demo udruženje Vrba
   - `demo.ribolovac@ribolov.local` (ribolovac, povezan s osobom Jelena Kovačević, koja ima godišnju dozvolu, za probu [portala ribolovca](../../docs/Portal_ribolovca.md)).
 
   Lozinke se generišu pri prvom pokretanju i čuvaju samo u `/opt/ribolov/demo-accounts.txt`, s pravima `600`.
+- **Još pet aktivnih udruženja:** „Demo udruženje Una”, „Drina”, „Sana”, „Trebišnjica” i „Sutjeska”. Nemaju područja, dozvole, osoblje ni članove. Služe da web stranica i izbor udruženja pri objavi posta imaju više udruženja; „Trebišnjica” pokazuje da se lista filtrira i bez kvačica.
 - **Područja:** „Demo: rijeka Vrbas”, „Demo: rijeka Ukrina” i „Demo: jezero Bočac”, pod nadležnošću demo udruženja. Sistemski administrator ih vidi među ostalim područjima.
 - **Proizvode:** dnevnu dozvolu za Vrbas, sedmičnu, godišnju, dnevnu za Ukrinu i besplatnu dječju.
 - **Osobe:** jedanaest osoba, uz osobu demo administratora. Sara Tomić nema provjeren identitet, a Petar Ilić nema dozvolu, za probu unosa.

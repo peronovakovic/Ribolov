@@ -317,6 +317,26 @@ BEGIN
     END IF;
     INSERT INTO demo_ref VALUES ('organization', organization);
 
+    -- More active associations, so that the web site and the association list of a post have several to choose from.
+    -- They have no areas, products, staff or members; one with diacritics shows that the list filters without them.
+    DECLARE other text; other_id uuid;
+    BEGIN
+        SELECT o.id INTO federation FROM organizations.organization o
+        WHERE o.type = 'FEDERATION' AND o.status = 'ACTIVE' ORDER BY o.name LIMIT 1;
+        FOREACH other IN ARRAY ARRAY['Una', 'Drina', 'Sana', 'Trebišnjica', 'Sutjeska'] LOOP
+            IF NOT EXISTS (SELECT 1 FROM organizations.organization o WHERE o.name = 'Demo udruženje ' || other AND o.type = 'ASSOCIATION') THEN
+                INSERT INTO organizations.organization(id, name, type, status, contact_email)
+                VALUES (gen_random_uuid(), 'Demo udruženje ' || other, 'ASSOCIATION', 'ACTIVE',
+                        lower(translate(other, 'šđčćž', 'sdccz')) || '@ribolov.local')
+                RETURNING id INTO other_id;
+                IF federation IS NOT NULL THEN
+                    INSERT INTO organizations.organization_affiliation(id, child_id, parent_id, valid_from)
+                    VALUES (gen_random_uuid(), other_id, federation, now());
+                END IF;
+            END IF;
+        END LOOP;
+    END;
+
     PERFORM pg_temp.user_assignment('admin', current_setting('demo.admin_subject'), 'Demo administrator', 'ASSOCIATION_ADMIN', organization);
     PERFORM pg_temp.user_assignment('operator', current_setting('demo.operator_subject'), 'Demo operater', 'OPERATOR', organization);
     warden := pg_temp.user_assignment('warden', current_setting('demo.warden_subject'), 'Demo ribočuvar', 'WARDEN', organization);
