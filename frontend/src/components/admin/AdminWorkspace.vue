@@ -9,14 +9,14 @@ import AccountMenu from '../AccountMenu.vue'
 import ProfileView from '../ProfileView.vue'
 import AuthorView from '../AuthorView.vue'
 import { authorOpen } from '../../shared/api/posts'
-import { profileOpen } from '../../shared/api/profile'
+import { ensureOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../../shared/api/profile'
 import PostComposer from '../PostComposer.vue'
 import { composerOpen, publishedPost } from '../../shared/api/posts'
 import type { Post } from '../../shared/api/posts'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
 // With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
-defineProps<{ userName?: string | null; accountUrl?: string | null }>()
+const props = defineProps<{ userName?: string | null; accountUrl?: string | null }>()
 const emit = defineEmits<{ 'sign-out': []; identity: [shown: boolean] }>()
 const contexts = ref<AccessContext[]>([])
 const selectedId = ref('')
@@ -61,6 +61,18 @@ function goHome() {
   profileOpen.value = false
   authorOpen.value = null
   view.value = 'home'
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+// The panel's last button opens the user's own profile, shown with their photo, as on a social network.
+const brokenOwnPhoto = ref(false)
+const ownPhoto = computed(() => ownProfile.value && !brokenOwnPhoto.value ? ownPhotoUrl(ownProfile.value) : null)
+watch(() => ownProfile.value?.photoUpdatedAt, () => { brokenOwnPhoto.value = false })
+const ownInitials = computed(() => (ownProfile.value?.name ?? props.userName ?? '').split(/\s+/).filter(Boolean).slice(0, 2)
+  .map(word => word[0]).join('').toUpperCase())
+function goProfile() {
+  authorOpen.value = null
+  profileOpen.value = true
+  void ensureOwnProfile()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 function openAssociation(id: string) { siteTarget.value = id; view.value = 'site'; authorOpen.value = null }
@@ -160,6 +172,11 @@ onMounted(refresh)
       <button type="button" class="floating-home floating-add" aria-label="Dodaj post" data-tooltip="Dodaj post" :disabled="busy"
         @click="composerOpen = true">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></svg>
+      </button>
+      <button type="button" class="floating-home floating-profile" :class="{ active: profileOpen }" aria-label="Moj profil" data-tooltip="Moj profil"
+        :aria-current="profileOpen ? 'page' : undefined" :disabled="busy" @click="goProfile">
+        <img v-if="ownPhoto" class="floating-avatar" :src="ownPhoto" alt="" @error="brokenOwnPhoto = true">
+        <span v-else class="floating-avatar" aria-hidden="true">{{ ownInitials }}</span>
       </button>
     </nav>
     <p v-if="!loading && !error && !profileOpen && !authorOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>

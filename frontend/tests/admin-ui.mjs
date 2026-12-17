@@ -963,6 +963,17 @@ try {
   await house.click()
   await home.getByText('Klen sa Vrbasa').waitFor()
   assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna')
+  // The panel's last button, the user's photo or initials, opens their own profile; the house leaves it.
+  const panel = page.getByRole('navigation', { name: 'Brza navigacija' })
+  assert.deepEqual(await panel.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
+    ['Početna', 'Dodaj post', 'Moj profil'])
+  await panel.getByRole('button', { name: 'Moj profil' }).click()
+  await page.locator('.profile-card').waitFor()
+  assert.equal(await panel.getByRole('button', { name: 'Moj profil' }).getAttribute('aria-current'), 'page')
+  assert.equal(await house.getAttribute('aria-current'), null)
+  await house.click()
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  assert.equal(await page.locator('.profile-card').count(), 0)
   await toWork(page)
   // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
   for (const role of [sys, association]) {

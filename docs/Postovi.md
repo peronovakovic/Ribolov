@@ -27,7 +27,7 @@ Vrstu fajla određuje njegov sadržaj, a ne ime ili ono što preglednik prijavi.
 
 ## Kako se objavljuje
 
-Dugme **„Dodaj post”** (kvadrat sa znakom plus) stoji u plutajućem panelu na dnu ekrana, desno od kućice za Početnu, kao na Instagramu. Na prelaz mišem piše „Dodaj post”. Vidi se u svim dijelovima aplikacije, pa korisnik post dodaje odakle god da je.
+Dugme **„Dodaj post”** (kvadrat sa znakom plus) stoji u plutajućem panelu na dnu ekrana, desno od kućice za Početnu, kao na Instagramu. Na prelaz mišem piše „Dodaj post”. Desno od njega je dugme **„Moj profil”**, s malom profilnom slikom korisnika (ili inicijalima), koje otvara vlastiti profil; dok je profil otvoren, slika je zaokružena. Vidi se u svim dijelovima aplikacije, pa korisnik post dodaje odakle god da je.
 
 Dugme otvara prozor „Novi post”. Kad korisnik objavi post, prozor se zatvara i otvara se kartica „Web site” sa stranicom udruženja koje je označio, gdje je novi post prvi.
 
