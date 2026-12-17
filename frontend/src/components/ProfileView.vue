@@ -68,7 +68,6 @@ onMounted(load)
         <button v-if="profile.photoUpdatedAt" type="button" class="text-button" :disabled="saving" @click="save(null)">Ukloni sliku</button>
         <input ref="file" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Slika profila" tabindex="-1" @change="choose">
       </div>
-      <small>PNG, JPEG ili WebP, do 256 KB. Ime i članstvo vodi udruženje.</small>
     </article>
     <!-- The user's own posts, and only theirs. -->
     <PostFeed v-if="profile" mine @removed="posts = posts === null ? null : Math.max(0, posts - 1)" />
