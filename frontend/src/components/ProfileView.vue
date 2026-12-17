@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ApiError } from '../shared/api/admin'
 import { changeOwnPhoto, loadOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../shared/api/profile'
 import type { OwnProfile } from '../shared/api/profile'
+import PostFeed from './PostFeed.vue'
 
 // The personal profile: the photo, the name and the associations whose member the user is now, or "Gost". The name and
 // the membership are kept by the associations; only the photo is changed here.
@@ -71,5 +72,7 @@ onMounted(load)
       </div>
       <small>PNG, JPEG ili WebP, do 256 KB. Ime i članstvo vodi udruženje.</small>
     </article>
+    <!-- The user's own posts, and only theirs. -->
+    <PostFeed v-if="profile" mine />
   </section>
 </template>

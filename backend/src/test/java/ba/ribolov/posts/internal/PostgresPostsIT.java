@@ -92,16 +92,20 @@ class PostgresPostsIT {
         assertThat(files()).isEqualTo(filesBefore + 2);
 
         // The site of A shows it to everyone, marking the author's own; the site of B does not.
-        assertThat(board.posts(caller(author), a, null)).singleElement().satisfies(view -> assertThat(view.own()).isTrue());
-        assertThat(board.posts(caller(other), a, null)).singleElement().satisfies(view -> assertThat(view.own()).isFalse());
-        assertThat(board.posts(caller(other), b, null)).isEmpty();
+        assertThat(board.posts(caller(author), a, null, false)).singleElement().satisfies(view -> assertThat(view.own()).isTrue());
+        assertThat(board.posts(caller(other), a, null, false)).singleElement().satisfies(view -> assertThat(view.own()).isFalse());
+        assertThat(board.posts(caller(other), b, null, false)).isEmpty();
         // The home page shows the posts of every association; a page continues with the earlier ones.
         var second = board.publish(caller(other), b, "Na drugoj vodi", List.of(new Bytes(PNG)));
-        var home = board.posts(caller(author), null, null).stream().filter(view -> Set.of(post.id(), second.id()).contains(view.id())).toList();
+        var home = board.posts(caller(author), null, null, false).stream().filter(view -> Set.of(post.id(), second.id()).contains(view.id())).toList();
         assertThat(home).extracting(PostBoard.PostView::id).containsExactly(second.id(), post.id());
         assertThat(home).extracting(PostBoard.PostView::own).containsExactly(false, true);
-        assertThat(board.posts(caller(author), null, second.createdAt())).extracting(PostBoard.PostView::id)
+        assertThat(board.posts(caller(author), null, second.createdAt(), false)).extracting(PostBoard.PostView::id)
                 .contains(post.id()).doesNotContain(second.id());
+        // The profile shows only the user's own posts.
+        assertThat(board.posts(caller(other), null, null, true)).extracting(PostBoard.PostView::id).containsExactly(second.id());
+        assertThat(board.posts(caller(author), null, null, true)).extracting(PostBoard.PostView::id).containsExactly(post.id());
+        assertThat(board.posts(new PortalAccounts.Caller(ISSUER, UUID.randomUUID().toString(), null, false, null), null, null, true)).isEmpty();
         var file = board.media(caller(other), post.id(), post.media().get(1).id());
         assertThat(file.contentType()).isEqualTo("video/mp4");
         assertThat(Files.readAllBytes(file.path())).isEqualTo(MP4);
@@ -129,8 +133,8 @@ class PostgresPostsIT {
         board.removeOwn(caller(author), mine.id());
         assertThatThrownBy(() -> board.removeOwn(caller(author), mine.id())).isInstanceOf(IllegalStateException.class);
         board.removeAsAdministrator(staff(adminA), adminA, second.id(), new PostBoard.Removal("Nije u vezi s ribolovom."));
-        assertThat(board.posts(caller(other), a, null)).isEmpty();
-        assertThat(board.posts(caller(other), null, null)).extracting(PostBoard.PostView::id).doesNotContain(mine.id(), second.id());
+        assertThat(board.posts(caller(other), a, null, false)).isEmpty();
+        assertThat(board.posts(caller(other), null, null, false)).extracting(PostBoard.PostView::id).doesNotContain(mine.id(), second.id());
         assertThatThrownBy(() -> board.media(caller(other), mine.id(), mine.media().getFirst().id())).isInstanceOf(EntityNotFoundException.class);
         assertThat(rows("SELECT count(*) FROM posts.post WHERE id = '" + second.id() + "' AND NOT removed_by_author AND removed_by_id = '" + adminA
                 + "' AND removal_reason = 'Nije u vezi s ribolovom.'")).isOne();

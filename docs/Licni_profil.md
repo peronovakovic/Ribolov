@@ -22,6 +22,8 @@ Profil ima samo tri podatka:
 
 Ime i članstvo se ne mijenjaju na profilu, jer ih vodi udruženje.
 
+Ispod toga profil prikazuje **„Moje objave”**: samo objave koje je korisnik sam objavio. Vidi [Postovi](Postovi.md#moje-objave-na-profilu).
+
 ## Pristup u bazi
 
 Profil se čita i mijenja samo s identitetom prijavljenog korisnika, bez izabrane uloge (`ribolov.own_account = on`). Migracija V022 dodaje sljedeće:

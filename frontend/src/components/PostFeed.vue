@@ -6,7 +6,9 @@ import type { Post } from '../shared/api/posts'
 // The posts, newest first: of every association on the home page, or of one on its site. The author removes their own,
 // and the administrator of the post's association removes any of them with a reason; `moderation` maps an association to
 // the role context in which its administrator acts.
-const props = defineProps<{ associationId?: string | null; associationName?: string; moderation?: Record<string, string> }>()
+// With `mine` only the user's own posts, for their profile. `linkAssociations` makes a post's association open its site.
+const props = defineProps<{ associationId?: string | null; associationName?: string; moderation?: Record<string, string>
+  mine?: boolean; linkAssociations?: boolean }>()
 const emit = defineEmits<{ 'open-association': [associationId: string] }>()
 const more = ref(false)
 const loadingMore = ref(false)
@@ -22,7 +24,7 @@ async function load() {
   request?.abort(); request = new AbortController()
   loading.value = true; error.value = ''
   try {
-    posts.value = await loadPosts(props.associationId, undefined, request.signal)
+    posts.value = await loadPosts({ associationId: props.associationId, mine: props.mine }, request.signal)
     more.value = posts.value.length >= POST_PAGE
     published(publishedPost.value)
   }
@@ -36,7 +38,7 @@ async function loadMore() {
   if (!last || loadingMore.value) return
   loadingMore.value = true; error.value = ''
   try {
-    const earlier = (await loadPosts(props.associationId, last.createdAt)).filter(post => !posts.value.some(item => item.id === post.id))
+    const earlier = (await loadPosts({ associationId: props.associationId, mine: props.mine, before: last.createdAt })).filter(post => !posts.value.some(item => item.id === post.id))
     posts.value = [...posts.value, ...earlier]
     more.value = earlier.length >= POST_PAGE
   } catch (cause) {
@@ -74,14 +76,16 @@ onBeforeUnmount(() => request?.abort())
 </script>
 
 <template>
-  <section class="posts" :class="{ home: !associationId }" aria-labelledby="posts-heading">
-    <h3 v-if="!associationId" id="posts-heading">Objave</h3>
+  <section class="posts" :class="{ home: !associationId && !mine, mine }" aria-labelledby="posts-heading">
+    <h3 v-if="mine" id="posts-heading">Moje objave</h3>
+    <h3 v-else-if="!associationId" id="posts-heading">Objave</h3>
     <h4 v-else id="posts-heading">Postovi</h4>
     <p v-if="notice" class="admin-notice" role="status">{{ notice.text }}</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <button class="secondary" @click="load">Pokušaj ponovo</button></div>
     <p v-if="loading" role="status">Učitavanje objava…</p>
-    <p v-else-if="!posts.length && !error" class="scope-label">{{ associationId ? 'Još nema postova o udruženju ' + associationName + '.'
+    <p v-else-if="!posts.length && !error" class="scope-label">{{ mine ? 'Još niste ništa objavili. Objavu dodajete dugmetom „+” pored svoje slike.'
+      : associationId ? 'Još nema postova o udruženju ' + associationName + '.'
       : 'Još nema objava. Objavite prvu dugmetom „+” pored svoje slike.' }}</p>
     <ul v-else class="post-list">
       <li v-for="post in posts" :key="post.id" class="post">
@@ -92,7 +96,7 @@ onBeforeUnmount(() => request?.abort())
             <img v-else :src="postMediaUrl(post, item)" alt="" loading="lazy">
           </template>
         </div>
-        <p class="post-association"><button v-if="!associationId" type="button" class="link-button"
+        <p class="post-association"><button v-if="linkAssociations && !associationId" type="button" class="link-button"
           :title="'Otvori stranicu udruženja ' + post.associationName" @click="emit('open-association', post.associationId)">{{ post.associationName }}</button>
           <template v-else>{{ post.associationName }}</template></p>
         <p class="post-description">{{ post.description }}</p>

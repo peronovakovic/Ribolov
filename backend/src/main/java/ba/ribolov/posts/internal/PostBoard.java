@@ -100,12 +100,14 @@ public class PostBoard {
     }
 
     /**
-     * The shown posts, newest first: of every active association on the home page, or of one on its web site. A page
-     * holds {@link #PAGE} posts; {@code before} continues with those published earlier.
+     * The shown posts, newest first: of every active association on the home page, or of one on its web site; with
+     * {@code mine} only the caller's own, for their profile. A page holds {@link #PAGE} posts; {@code before} continues
+     * with those published earlier.
      */
-    public List<PostView> posts(PortalAccounts.Caller caller, UUID associationId, Instant before) {
+    public List<PostView> posts(PortalAccounts.Caller caller, UUID associationId, Instant before, boolean mine) {
         return reading.execute(status -> {
             var me = own.account(caller).map(user -> user.getId()).orElse(null);
+            if (mine && me == null) return List.<PostView>of();
             portal.requireSiteReader(caller);
             Organization association = null;
             if (associationId != null) {
@@ -117,10 +119,12 @@ public class PostBoard {
             var query = em.createQuery("select p from Post p join fetch p.organization o where p.removedAt is null"
                             + " and o.type = :type and o.status = :status"
                             + (association == null ? "" : " and p.organization = :association")
+                            + (mine ? " and p.author.id = :me" : "")
                             + (before == null ? "" : " and p.createdAt < :before")
                             + " order by p.createdAt desc, p.id", Post.class)
                     .setParameter("type", OrganizationType.ASSOCIATION).setParameter("status", OrganizationStatus.ACTIVE);
             if (association != null) query.setParameter("association", association);
+            if (mine) query.setParameter("me", me);
             if (before != null) query.setParameter("before", before);
             var posts = query.setMaxResults(PAGE).getResultList();
             if (!posts.isEmpty()) em.createQuery("select m from PostMedia m where m.post in :posts", PostMedia.class)

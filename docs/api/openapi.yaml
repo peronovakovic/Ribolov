@@ -4797,6 +4797,11 @@ paths:
         required: false
         description: Bez parametra vraća postove svih aktivnih udruženja, za početnu stranicu
         schema: {type: string, format: uuid}
+      - name: mine
+        in: query
+        required: false
+        description: Samo postovi prijavljenog korisnika, za njegov profil
+        schema: {type: boolean, default: false}
       - name: before
         in: query
         required: false

@@ -24,11 +24,12 @@ class PostController {
     private final PostBoard board;
     PostController(PostBoard board) { this.board = board; }
 
-    /** Without {@code association} the posts of every association, for the home page. */
+    /** Without {@code association} the posts of every association, for the home page; with {@code mine} only one's own. */
     @GetMapping
     ResponseEntity<List<PostBoard.PostView>> list(@AuthenticationPrincipal OidcUser user,
-            @RequestParam(required = false) UUID association, @RequestParam(required = false) java.time.Instant before) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.posts(PortalAccounts.Caller.from(user), association, before));
+            @RequestParam(required = false) UUID association, @RequestParam(required = false) java.time.Instant before,
+            @RequestParam(defaultValue = "false") boolean mine) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.posts(PortalAccounts.Caller.from(user), association, before, mine));
     }
 
     /** A multipart form: the association, the description and the files under {@code files}. */

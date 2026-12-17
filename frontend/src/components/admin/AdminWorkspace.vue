@@ -37,12 +37,14 @@ const selected = computed(() => administrative.value.find(c => c.id === selected
 // The home page comes first: after signing in every user sees the posts of all users.
 type View = 'home' | 'work' | 'own' | 'site'
 const view = ref<View>('home')
+const siteAllowed = computed(() => contexts.value.some(c => c.role === 'ASSOCIATION_ADMIN'))
 const views = computed(() => {
   const shown: { id: View; name: string }[] = [{ id: 'home', name: 'Početna' }]
   if (administrative.value.length) shown.push({ id: 'work', name: selected.value?.role === 'WARDEN' ? 'Provjera dozvola' : 'Administracija' })
   else if (others.value.length) shown.push({ id: 'work', name: 'Ovlaštenja' })
   if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' })
-  shown.push({ id: 'site', name: 'Web site' })
+  // The web site of associations is for association administrators.
+  if (siteAllowed.value) shown.push({ id: 'site', name: 'Web site' })
   return shown
 })
 const shownView = computed<View>(() => views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
@@ -123,7 +125,7 @@ onMounted(refresh)
         <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
           :disabled="busy" @click="view = item.id">{{ item.name }}</button>
       </nav>
-      <PostFeed v-if="shownView === 'home'" :moderation="moderation" @open-association="openAssociation" />
+      <PostFeed v-if="shownView === 'home'" :moderation="moderation" :link-associations="siteAllowed" @open-association="openAssociation" />
       <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
       <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" />
       <template v-else-if="administrative.length">
@@ -135,6 +137,6 @@ onMounted(refresh)
         <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
       </ul>
     </div>
-    <p v-if="!loading && !error && !profileOpen && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja; stranice udruženja vidite u kartici „Web site”.</p>
+    <p v-if="!loading && !error && !profileOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
   </section>
 </template>

@@ -51,3 +51,4 @@ tr.row-paid>td{background:#e6f4ea}tr.row-unpaid>td{background:#fbe9e7}
 .post-field{display:grid;gap:6px}
 .post-dialog .post-field label{display:block}
 .posts.home{max-width:720px}.posts.home h3{margin:0;font-size:22px}.link-button{background:transparent;border:0;padding:0;font:inherit;font-weight:700;color:#174b3c;cursor:pointer;text-align:left}.link-button:hover,.link-button:focus-visible{text-decoration:underline;text-underline-offset:3px}.load-more{justify-self:center}
+.posts.mine{width:100%;max-width:720px;margin-top:12px}.posts.mine h3{margin:0;font-size:22px}

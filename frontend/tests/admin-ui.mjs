@@ -248,9 +248,10 @@ try {
       if (path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
       if (req.method() === 'GET') {
         assert.ok(!req.headers()['x-access-context'], 'Posts are read without a role')
-        const association = new URL(req.url()).searchParams.get('association')
+        const query = new URL(req.url()).searchParams
+        const association = query.get('association')
         calls.push({ method: 'GET', resource: 'posts', context: '', query: new URL(req.url()).search })
-        return respond(sitePosts.filter(post => !association || post.associationId === association))
+        return respond(sitePosts.filter(post => (!association || post.associationId === association) && (query.get('mine') !== 'true' || post.own)))
       }
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       if (path === '/api/v1/posts') {
@@ -1028,6 +1029,12 @@ try {
   await checkText(page, 'Slika je uklonjena.')
   assert.deepEqual(calls.at(-1).body, { image: null })
   await checkText(page, 'Član udruženja ' + org.name)
+  // The profile lists the user's own posts, and only theirs.
+  const mine = page.locator('.posts.mine')
+  await mine.getByRole('heading', { name: 'Moje objave' }).waitFor()
+  await checkText(page, 'Još niste ništa objavili. Objavu dodajete dugmetom „+” pored svoje slike.')
+  assert.ok(calls.some(call => call.resource === 'posts' && call.query === '?mine=true'), 'The profile reads only the own posts of the user')
+  assert.equal(await mine.getByText('Klen sa Vrbasa').count(), 0, 'Posts of others are not on the profile')
   await page.getByRole('button', { name: 'Nazad', exact: true }).click()
   await page.locator('.admin-tabs').waitFor()
   // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
@@ -1988,7 +1995,12 @@ try {
   await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
   assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'An angler has no role of an association to choose')
   assert.equal(await page.getByRole('button', { name: 'Administracija', exact: true }).count(), 0, 'An angler has no administration')
-  await page.getByRole('button', { name: 'Web site', exact: true }).waitFor()
+  // The web site of associations is for association administrators; an angler has the home page and their permits.
+  assert.deepEqual(await page.locator('.workspace-tabs button').allInnerTexts(), ['Početna', 'Moje dozvole'])
+  await page.locator('.workspace-tabs button').first().click()
+  await page.locator('.posts.home .post').first().waitFor()
+  assert.equal(await page.locator('.posts.home .post-association button').count(), 0, 'Without the web site an association is no link')
+  await page.locator('.workspace-tabs button').nth(1).click()
   // Once linked, a current permit shows its QR for the warden, the bans in its coverage and the earlier permits apart.
   anglerLinked = true
   await page.getByRole('button', { name: 'Osvježi', exact: true }).click()

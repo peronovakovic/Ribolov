@@ -36,11 +36,15 @@ Dugme otvara prozor „Novi post”. Kad korisnik objavi post, prozor se zatvara
 Poslije prijave svaki korisnik dolazi na karticu **„Početna”**, prvu u aplikaciji. Ona pokazuje objave svih korisnika sistema, iz svih aktivnih udruženja, najnovije prve:
 
 - odjednom se učita 50 objava, a dugme „Učitaj starije objave” dodaje sljedećih 50;
-- naziv udruženja na objavi je link: otvara web stranicu tog udruženja;
+- za administratora udruženja naziv udruženja na objavi je link koji otvara web stranicu tog udruženja; ostali korisnici nemaju karticu „Web site”, pa im naziv nije link;
 - nova objava se pojavi prva na početnoj stranici, s porukom „Post je objavljen.”;
 - autor uklanja svoju objavu i ovdje, a administrator udruženja objave svog udruženja.
 
 Ostale kartice (Administracija, Provjera dozvola, Moje dozvole, Web site) su iza nje.
+
+## Moje objave na profilu
+
+Na ličnom profilu (meni na imenu → „Moj profil”), ispod slike, imena i članstva, korisnik vidi odjeljak **„Moje objave”**. Tu su samo objave koje je on objavio, najnovije prve, i odatle ih može ukloniti. Tuđe objave se na profilu ne prikazuju.
 
 ## Gdje se vidi
 
