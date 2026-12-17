@@ -35,6 +35,7 @@ Dugme otvara prozor „Novi post”. Kad korisnik objavi post, prozor se zatvara
 
 Poslije prijave svaki korisnik dolazi na karticu **„Početna”**, prvu u aplikaciji. Ona pokazuje objave svih korisnika sistema, iz svih aktivnih udruženja, najnovije prve:
 
+- dugme u obliku kućice pluta na dnu ekrana, kao na Instagramu, i iz bilo kog dijela aplikacije (profil, profil autora, druge kartice) vraća na Početnu; ispunjeno je dok je Početna otvorena;
 - odjednom se učita 50 objava, a dugme „Učitaj starije objave” dodaje sljedećih 50;
 - za administratora udruženja naziv udruženja na objavi je link koji otvara web stranicu tog udruženja; ostali korisnici nemaju karticu „Web site”, pa im naziv nije link;
 - nova objava se pojavi prva na početnoj stranici, s porukom „Post je objavljen.”;

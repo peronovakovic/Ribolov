@@ -55,6 +55,14 @@ const roleAssociation = computed(() => selected.value?.organization?.id ?? null)
 // A post on the home page opens the site of its association; otherwise the site opens on the association of the role.
 const siteTarget = ref<string | null>(null)
 const siteAssociation = computed(() => siteTarget.value ?? roleAssociation.value)
+// The floating house returns to the home page from anywhere: a profile, an author's profile or any tab.
+const atHome = computed(() => !profileOpen.value && !authorOpen.value && shownView.value === 'home')
+function goHome() {
+  profileOpen.value = false
+  authorOpen.value = null
+  view.value = 'home'
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
 function openAssociation(id: string) { siteTarget.value = id; view.value = 'site'; authorOpen.value = null }
 // The account menu's profile and a new post leave an author's profile.
 watch(profileOpen, open => { if (open) authorOpen.value = null })
@@ -143,6 +151,12 @@ onMounted(refresh)
         <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
       </ul>
     </div>
+    <nav v-if="!loading && !error" class="floating-nav" aria-label="Brza navigacija">
+      <button type="button" class="floating-home" :class="{ active: atHome }" aria-label="Početna" title="Početna"
+        :aria-current="atHome ? 'page' : undefined" :disabled="busy" @click="goHome">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+    </nav>
     <p v-if="!loading && !error && !profileOpen && !authorOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
   </section>
 </template>

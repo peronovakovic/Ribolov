@@ -949,6 +949,20 @@ try {
   assert.ok(!(await page.locator('.workspace-body').isVisible()), 'The profile takes the place of the tabs')
   await authorPage.getByRole('button', { name: 'Nazad' }).click()
   await home.getByText('Smuđ na Uni').waitFor()
+  // The floating house leads home from anywhere: from an author's profile and from another tab; it is marked there.
+  const house = page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' })
+  assert.equal(await house.getAttribute('aria-current'), 'page')
+  assert.equal(await page.locator('.floating-nav').evaluate(nav => getComputedStyle(nav).position), 'fixed', 'The house floats over the page')
+  await home.locator('.post').filter({ hasText: 'Klen sa Vrbasa' }).getByRole('button', { name: 'Ana Marić' }).click()
+  await authorPage.getByRole('heading', { name: 'Ana Marić' }).waitFor()
+  assert.equal(await house.getAttribute('aria-current'), null)
+  await house.click()
+  await home.getByText('Smuđ na Uni').waitFor()
+  assert.equal(await page.locator('.author-profile').count(), 0)
+  await toWork(page)
+  await house.click()
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna')
   await toWork(page)
   // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
   for (const role of [sys, association]) {
