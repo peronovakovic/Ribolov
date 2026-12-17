@@ -4785,6 +4785,153 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Svaki prijavljeni korisnik mijenja samo svoju sliku, bez izabrane uloge, uz CSRF token. Korisnik bez lokalnog naloga pri tome dobija nalog bez uloge. Deaktiviran nalog se ne otvara ponovo.
+  /api/v1/posts:
+    get:
+      operationId: listPosts
+      summary: Postovi na web stranici udruženja
+      security:
+      - webSession: []
+      parameters:
+      - name: association
+        in: query
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Najnovijih 50 postova, najnoviji prvi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Post'
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Udruženje nije aktivno ili ne postoji
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Čita svaki prijavljeni korisnik, bez izabrane uloge. Uklonjeni postovi se ne prikazuju.
+    post:
+      operationId: publishPost
+      summary: Objava posta
+      security:
+      - webSession: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [association, description, files]
+              properties:
+                association:
+                  type: string
+                  format: uuid
+                  description: Ribolovačko udruženje na koje se post odnosi; bez njega post se ne objavljuje
+                description: {type: string, maxLength: 2000}
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  description: Slike PNG, JPEG ili WebP do 5 MB i video MP4, WebM ili MOV do 50 MB; ukupno do 100 MB. Vrsta se određuje po sadržaju fajla.
+                  items: {type: string, format: binary}
+      responses:
+        '201':
+          description: Objavljen post
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          description: Nije označeno aktivno udruženje, nema opisa ili fajla, ili fajl nije dozvoljen
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nalog nije aktivan, ili nedostaje CSRF token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Post je prevelik
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Objavljuje svaki prijavljeni korisnik, bez izabrane uloge, uz CSRF token. Korisnik bez lokalnog naloga pri tome dobija nalog bez uloge.
+  /api/v1/posts/{id}/removal:
+    post:
+      operationId: removePost
+      summary: Uklanjanje posta
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: X-Access-Context
+        in: header
+        required: false
+        schema: {type: string, format: uuid}
+        description: Bez zaglavlja autor uklanja svoj post. Sa zaglavljem administrator udruženja označenog na postu uklanja post u toj ulozi, uz razlog.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '204':
+          description: Post je uklonjen; ostaje zapisan, ali se više ne prikazuje
+        '400':
+          description: Administrator nije naveo razlog
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Uloga nije administrator udruženja, ili nedostaje CSRF token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Post nije dostupan ovom korisniku
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Post je već uklonjen
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/posts/{postId}/media/{mediaId}:
+    get:
+      operationId: getPostMedia
+      summary: Slika ili video posta
+      security:
+      - webSession: []
+      parameters:
+      - {name: postId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: mediaId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Fajl; video se može čitati u dijelovima (Range)
+        '206':
+          description: Traženi dio videa
+        '404':
+          description: Post je uklonjen ili fajl ne postoji
   /api/v1/site/associations:
     get:
       operationId: listSiteAssociations
@@ -8916,6 +9063,29 @@ components:
           description: Zabrane na obuhvatu važeće ili buduće dozvole, od sada ili od njenog početka do kraja važenja; ostale dozvole ih nemaju.
           items:
             $ref: '#/components/schemas/PermitCheckBan'
+    Post:
+      type: object
+      required: [id, associationId, associationName, authorName, description, createdAt, own, media]
+      properties:
+        id: {type: string, format: uuid}
+        associationId: {type: string, format: uuid}
+        associationName: {type: string}
+        authorName: {type: string}
+        description: {type: string}
+        createdAt: {type: string, format: date-time}
+        own:
+          type: boolean
+          description: Post prijavljenog korisnika, koji ga može ukloniti
+        media:
+          type: array
+          items:
+            type: object
+            required: [id, kind, contentType, size]
+            properties:
+              id: {type: string, format: uuid}
+              kind: {type: string, enum: [IMAGE, VIDEO]}
+              contentType: {type: string}
+              size: {type: integer, format: int64}
     OwnProfile:
       type: object
       required: [name, photoUpdatedAt, memberOf]

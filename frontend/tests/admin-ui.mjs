@@ -92,6 +92,8 @@ const obligationView = item => {
 const obligationDetails = item => ({ obligation: obligationView(item), createdAt: date, decidedAt: item.decidedAt ?? null, decidedBy: item.decidedBy ?? null,
   decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
 let ownPhoto = null, ownMember = false
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+let sitePosts = null
 const businessToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sarajevo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const shiftDay = (value, days) => { const day = new Date(value + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + days); return day.toISOString().slice(0, 10) }
 const dayLabel = value => value.slice(8, 10) + '.' + value.slice(5, 7) + '.' + value.slice(0, 4) + '.'
@@ -230,6 +232,37 @@ try {
       assert.equal(req.headers()['x-access-context'], anglerRole, 'The portal acts in the angler role')
       calls.push({ method: 'GET', resource: 'portal/permits', context: anglerRole })
       return respond(ownPermits())
+    }
+    if (path === '/api/v1/posts' || path.startsWith('/api/v1/posts/')) {
+      // Posts are read and published without a role; the association administrator removes one in their role.
+      sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorName: 'Ana Marić', description: 'Klen sa Vrbasa',
+        createdAt: date, own: false, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
+      if (path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
+      if (req.method() === 'GET') {
+        assert.ok(!req.headers()['x-access-context'], 'Posts are read without a role')
+        const association = new URL(req.url()).searchParams.get('association')
+        calls.push({ method: 'GET', resource: 'posts', context: '' })
+        return respond(sitePosts.filter(post => post.associationId === association))
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      if (path === '/api/v1/posts') {
+        assert.ok(!req.headers()['x-access-context'], 'A post is published without a role')
+        const body = req.postDataBuffer().toString('latin1')
+        const field = name => (body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)')) ?? [])[1]
+        const association = field('association')
+        assert.ok(association, 'A post is published only with an association')
+        const files = [...body.matchAll(/name="files"; filename="([^"]+)"\r\nContent-Type: ([^\r]+)/g)]
+        const post = { id: uuid(1510 + sitePosts.length), associationId: association, associationName: association === orgId ? org.name : 'Udruženje Una',
+          authorName: 'Test administrator', description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true,
+          media: files.map((file, index) => ({ id: uuid(1520 + index), kind: file[2].startsWith('video/') ? 'VIDEO' : 'IMAGE', contentType: file[2], size: 68 })) }
+        calls.push({ method: 'POST', resource: 'posts', context: '', body: { association, description: post.description, files: files.map(file => file[1]) } })
+        sitePosts.unshift(post)
+        return respond(post, 201)
+      }
+      const id = path.split('/')[4]
+      calls.push({ method: 'POST', resource: 'posts/removal', context: req.headers()['x-access-context'] ?? '', body: req.postDataJSON() })
+      sitePosts = sitePosts.filter(post => post.id !== id)
+      return route.fulfill({ status: 204 })
     }
     if (path.startsWith('/api/v1/site/')) {
       // The web site of associations is read by every signed-in user without a role, and nothing on it is changed.
@@ -868,7 +901,47 @@ try {
   for (const text of ['vrbas@example.test', '051 123 456', 'Vrbas – donji tok', 'Zabrana ribolova:', 'Mrijest', 'Nema zabrane ribolova',
     'Dnevna dozvola', '15,00 KM', 'Ribolov s obale.', 'Besplatna', 'Djeca do 14 godina', 'Samo za članove udruženja', 'Redovni član', '50,00 KM'])
     assert.ok((await sitePage.innerText()).includes(text), 'The web site shows ' + text)
-  assert.equal(await sitePage.getByRole('button').count(), 0, 'Nothing on the web site is changed')
+  assert.equal(await sitePage.locator(':scope > :not(.posts)').getByRole('button').count(), 0, 'Nothing on the web site is changed')
+  // Posts: every user publishes one, and it is not published until a fishing association is chosen from the list. The
+  // administrator of this association removes a post from its site with a reason, in their role.
+  const posts = sitePage.locator('.posts')
+  await posts.getByText('Klen sa Vrbasa').waitFor()
+  await posts.locator('.post img').first().waitFor()
+  await posts.getByRole('button', { name: 'Ukloni', exact: true }).click()
+  const removeButton = posts.getByRole('button', { name: 'Ukloni post', exact: true })
+  assert.ok(await removeButton.isDisabled(), 'The administrator gives a reason')
+  await posts.getByLabel('Razlog uklanjanja').fill('Fotografija nije s ribolova.')
+  await removeButton.click()
+  await checkText(page, 'Post je uklonjen.')
+  assert.ok(calls.at(-1).context, 'The administrator removes a post in their role')
+  assert.deepEqual(calls.at(-1).body, { reason: 'Fotografija nije s ribolova.' })
+  await checkText(page, 'Još nema postova o udruženju ' + org.name + '.')
+  await posts.getByRole('button', { name: 'Objavi post', exact: true }).click()
+  const composer = posts.locator('.post-composer')
+  const publishButton = composer.getByRole('button', { name: 'Objavi post', exact: true })
+  assert.equal(await composer.getByLabel(/Ribolovačko udruženje/).inputValue(), '', 'No association is chosen in advance')
+  await composer.getByLabel('Opis').fill('Šaran od 8 kg, Una kod Bihaća')
+  await composer.getByLabel('Slike i video posta').setInputFiles([
+    { name: 'saran.png', mimeType: 'image/png', buffer: Buffer.from(PIXEL, 'base64') },
+    { name: 'ulov.mp4', mimeType: 'video/mp4', buffer: Buffer.from('000000186674797069736f6d', 'hex') }])
+  await composer.locator('.post-previews li').nth(1).waitFor()
+  assert.ok(await publishButton.isDisabled(), 'A post is not published without an association')
+  await checkText(page, 'Da biste objavili post, označite udruženje.')
+  assert.ok(!calls.some(call => call.method === 'POST' && call.resource === 'posts'))
+  await composer.getByLabel(/Ribolovačko udruženje/).selectOption({ label: 'Udruženje Una' })
+  await publishButton.click()
+  await checkText(page, 'Post je objavljen na stranici udruženja Udruženje Una.')
+  assert.deepEqual(calls.at(-1).body, { association: uuid(990), description: 'Šaran od 8 kg, Una kod Bihaća', files: ['saran.png', 'ulov.mp4'] })
+  await posts.getByRole('button', { name: 'Otvori tu stranicu', exact: true }).click()
+  await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
+  await posts.getByText('Šaran od 8 kg, Una kod Bihaća').waitFor()
+  await posts.locator('.post video').waitFor()
+  // The author removes their own post, without a role.
+  await posts.getByRole('button', { name: 'Ukloni', exact: true }).click()
+  await checkText(page, 'Ukloniti ovaj post?')
+  await posts.getByRole('button', { name: 'Ukloni post', exact: true }).click()
+  await checkText(page, 'Post je uklonjen.')
+  assert.equal(calls.at(-1).context, '', 'The author removes their own post without a role')
   assert.equal(await page.locator('.admin-tabs').count(), 0, 'The web site shows no administration')
   await page.getByLabel('Udruženje', { exact: true }).selectOption({ label: 'Udruženje Una' })
   await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()

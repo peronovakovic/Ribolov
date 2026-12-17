@@ -29,7 +29,10 @@ Backend Keycloak poziva interno na `http://keycloak:8080/auth` (`OIDC_BACKCHANNE
   - `PUBLIC_HOST=91.98.35.123`, `PUBLIC_PORT=6810` i `WEB_PORT=6811`.
 - **Kako `.env` nastaje:** `install.sh` ga pravi pri prvoj instalaciji, sa pravima `600`. Tajne se ne ispisuju i ne prepisuju.
 - **Izdanja:** svako izdanje je u `/opt/ribolov/releases/<oznaka>`, a `/opt/ribolov/current` pokazuje na aktivno.
-- **Podaci:** baza je u Docker volumenu `ribolov_db-data` i ostaje između izdanja.
+- **Podaci:**
+  - baza je u Docker volumenu `ribolov_db-data` i ostaje između izdanja;
+  - slike i video [postova](../../docs/Postovi.md) su u `/opt/ribolov/media` i takođe ostaju između izdanja. Kopiju tog direktorija treba čuvati zajedno s kopijom baze.
+- **Veličina zahtjeva:** nginx prima do 101 MB, za post s videom.
 - **Compose projekat** se zove `ribolov` i sadrži kontejnere `ribolov-db-1`, `-keycloak-1`, `-api-1`, `-web-1` i `-mailpit-1`.
 - **Memorija:** svaki kontejner ima `mem_limit`. Server ima 4 GB RAM-a koje dijeli s drugim projektima.
 - **Caddy blok** je dodat na kraj `/opt/edge/Caddyfile`. Kopija prethodnog fajla je `/opt/edge/Caddyfile.bak-20261210-ribolov`. Fajl se mijenja samo na licu mjesta (`cat novi > Caddyfile`), jer ga kontejner montira kao jedan fajl. Prije `caddy reload` uvijek pokreni `caddy validate`.
@@ -68,7 +71,7 @@ Skripta `demo/seed-demo.sh` iz izdanja pravi izmišljeno „Demo udruženje Vrba
 
 Šta pravi:
 - **Naloge:**
-  - `demo.admin@ribolov.local` (administrator udruženja);
+  - `demo.admin@ribolov.local` (administrator udruženja, povezan s osobom „Demo Administrator”, članom udruženja, pa mu [lični profil](../../docs/Licni_profil.md) pokazuje članstvo);
   - `demo.operater@ribolov.local` (operater);
   - `demo.ribocuvar@ribolov.local` (ribočuvar za Vrbas i Bočac, ne i za Ukrinu);
   - `demo.ribolovac@ribolov.local` (ribolovac, povezan s osobom Jelena Kovačević, koja ima godišnju dozvolu, za probu [portala ribolovca](../../docs/Portal_ribolovca.md)).
@@ -76,8 +79,8 @@ Skripta `demo/seed-demo.sh` iz izdanja pravi izmišljeno „Demo udruženje Vrba
   Lozinke se generišu pri prvom pokretanju i čuvaju samo u `/opt/ribolov/demo-accounts.txt`, s pravima `600`.
 - **Područja:** „Demo: rijeka Vrbas”, „Demo: rijeka Ukrina” i „Demo: jezero Bočac”, pod nadležnošću demo udruženja. Sistemski administrator ih vidi među ostalim područjima.
 - **Proizvode:** dnevnu dozvolu za Vrbas, sedmičnu, godišnju, dnevnu za Ukrinu i besplatnu dječju.
-- **Osobe:** deset osoba. Sara Tomić nema provjeren identitet, a Petar Ilić nema dozvolu, za probu unosa.
-- **Članove tekuće godine:** kategoriju „Redovni član” s cijenom od 50 KM od 1. januara i četiri člana s izmišljenim JMBG-om i brojem lične karte. Ana Marić i Milica Đurić platile su godišnju članarinu, a Marko Petrović i Nikola Jovanović nisu. U kartici „Članstvo” zato se vide i zeleni i crveni redovi.
+- **Osobe:** jedanaest osoba, uz osobu demo administratora. Sara Tomić nema provjeren identitet, a Petar Ilić nema dozvolu, za probu unosa.
+- **Članove tekuće godine:** kategoriju „Redovni član” s cijenom od 50 KM od 1. januara i pet članova s izmišljenim JMBG-om i brojem lične karte. Demo Administrator, Ana Marić i Milica Đurić platili su godišnju članarinu, a Marko Petrović i Nikola Jovanović nisu. U kartici „Članstvo” zato se vide i zeleni i crveni redovi.
 - **Dozvole od danas:**
   - važeće;
   - jednu koja počinje sutra;

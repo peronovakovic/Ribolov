@@ -28,6 +28,10 @@ class OwnAccountService implements OwnAccounts {
                 .setParameter("issuer", caller.issuer()).setParameter("subject", caller.subject()).getResultStream().findFirst();
     }
 
+    public ApplicationUser ensureAccount(PortalAccounts.Caller caller) {
+        return account(caller).orElseGet(() -> create(caller));
+    }
+
     public Optional<Photo> photo(PortalAccounts.Caller caller) {
         return account(caller).map(user -> em.find(AccountPhoto.class, user.getId()))
                 .map(photo -> new Photo(photo.getContentType(), photo.getContent(), photo.getUpdatedAt()));
@@ -35,7 +39,7 @@ class OwnAccountService implements OwnAccounts {
 
     public Instant changePhoto(PortalAccounts.Caller caller, byte[] image, Instant now) {
         String type = image == null ? null : imageType(image);
-        var user = account(caller).orElseGet(() -> create(caller));
+        var user = ensureAccount(caller);
         var current = em.find(AccountPhoto.class, user.getId());
         if (image == null) {
             if (current != null) em.remove(current);

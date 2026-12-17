@@ -6,10 +6,13 @@ import { calendarDate } from '../shared/api/people'
 import { durations } from '../shared/api/permits'
 import { loadSite, loadSiteAssociations, siteEmblemUrl } from '../shared/api/site'
 import type { Site, SiteAssociation, SiteBan, SiteOffer } from '../shared/api/site'
+import PostFeed from './PostFeed.vue'
 
 // The web site of an association, as every signed-in user sees it. Nothing is changed here: the association changes its
 // data in the administration.
-const props = defineProps<{ preferredId?: string | null }>()
+// The administrator of an association removes posts from its site in their role: `moderation` maps an association to
+// the role context in which its administrator acts.
+const props = defineProps<{ preferredId?: string | null; moderation?: Record<string, string> }>()
 const associations = ref<SiteAssociation[]>([])
 const selectedId = ref('')
 const site = ref<Site>()
@@ -142,6 +145,9 @@ function previousDay(value: string) {
         </table></div>
         <small>Članarina važi za kalendarsku godinu, od 01.01. do 31.12.</small>
       </section>
+
+      <PostFeed :association-id="site.id" :association-name="site.name" :associations="associations"
+        :moderator-context="moderation?.[site.id] ?? null" @open="selectedId = $event" />
     </article>
   </section>
 </template>

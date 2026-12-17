@@ -43,6 +43,9 @@ const views = computed(() => {
 const shownView = computed<View>(() => views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
 // The site opens on the association of the chosen role, when it has one.
 const siteAssociation = computed(() => selected.value?.organization?.id ?? null)
+// The association administrator removes posts from the site of their association, in that role.
+const moderation = computed(() => Object.fromEntries(contexts.value
+  .filter(c => c.role === 'ASSOCIATION_ADMIN' && c.organization).map(c => [c.organization!.id, c.id])))
 // An emblem that fails to load falls back to the initials until another emblem or role is shown.
 const brokenEmblem = ref(false)
 watch(() => selected.value && emblemUrl(selected.value), () => { brokenEmblem.value = false })
@@ -102,7 +105,7 @@ onMounted(refresh)
         <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
           :disabled="busy" @click="view = item.id">{{ item.name }}</button>
       </nav>
-      <SiteView v-if="shownView === 'site'" :key="siteAssociation ?? 'none'" :preferred-id="siteAssociation" />
+      <SiteView v-if="shownView === 'site'" :key="siteAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
       <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" />
       <template v-else-if="administrative.length">
         <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />

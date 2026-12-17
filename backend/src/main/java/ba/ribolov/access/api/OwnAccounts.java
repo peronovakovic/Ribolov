@@ -18,6 +18,14 @@ public interface OwnAccounts {
      */
     Optional<ApplicationUser> account(PortalAccounts.Caller caller);
 
+    /**
+     * The caller's own active local account, created with no role when they have none yet, for a record that must name
+     * its author.
+     *
+     * @throws AccessDeniedException when the caller's local account was deactivated
+     */
+    ApplicationUser ensureAccount(PortalAccounts.Caller caller);
+
     Optional<Photo> photo(PortalAccounts.Caller caller);
 
     /**

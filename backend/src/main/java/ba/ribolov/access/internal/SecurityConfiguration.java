@@ -107,6 +107,8 @@ class SecurityConfiguration {
                         // The signed-in user's own profile: read without a role; only the user's own photo is changed.
                         .requestMatchers(HttpMethod.GET, "/api/v1/me/profile", "/api/v1/me/photo").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/me/photo").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/posts", "/api/v1/posts/*/media/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/posts", "/api/v1/posts/*/removal").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/code",
                                 "/api/v1/account-invitations/accept").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()

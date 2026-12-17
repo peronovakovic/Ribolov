@@ -1,0 +1,61 @@
+import { ApiError } from './admin'
+
+export interface PostMedia { id: string; kind: 'IMAGE' | 'VIDEO'; contentType: string; size: number }
+/** `own` marks the signed-in user's own post, which they may remove. */
+export interface Post { id: string; associationId: string; associationName: string; authorName: string; description: string
+  createdAt: string; own: boolean; media: PostMedia[] }
+
+export const POST_LIMITS = { files: 10, image: 5 * 1024 * 1024, video: 50 * 1024 * 1024, total: 100 * 1024 * 1024, description: 2000 }
+export const POST_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime']
+
+// Posts are read and published without a selected role; the administrator of the marked association removes one in
+// their role.
+export async function loadPosts(associationId: string, signal?: AbortSignal): Promise<Post[]> {
+  const response = await send('/api/v1/posts?association=' + encodeURIComponent(associationId), { signal })
+  return response.json() as Promise<Post[]>
+}
+/** The association is required: a post is not published without it. */
+export async function publishPost(associationId: string, description: string, files: File[]): Promise<Post> {
+  const form = new FormData()
+  form.append('association', associationId)
+  form.append('description', description)
+  for (const file of files) form.append('files', file, file.name)
+  const response = await send('/api/v1/posts', { method: 'POST', headers: await csrf(), body: form })
+  return response.json() as Promise<Post>
+}
+/** Without `context` the author removes their own post; with it, the administrator of the association, with a reason. */
+export async function removePost(id: string, context?: string, reason?: string): Promise<void> {
+  const headers: Record<string, string> = { ...(await csrf()), 'Content-Type': 'application/json' }
+  if (context) headers['X-Access-Context'] = context
+  await send('/api/v1/posts/' + encodeURIComponent(id) + '/removal', { method: 'POST', headers, body: JSON.stringify({ reason: reason ?? null }) })
+}
+export function postMediaUrl(post: Post, media: PostMedia): string {
+  return '/api/v1/posts/' + encodeURIComponent(post.id) + '/media/' + encodeURIComponent(media.id)
+}
+
+async function csrf(): Promise<Record<string, string>> {
+  const response = await send('/api/v1/csrf', {})
+  const token = await response.json()
+  if (typeof token.headerName !== 'string' || typeof token.token !== 'string') throw new Error('Zaštita zahtjeva nije dostupna. Osvježite stranicu.')
+  return { [token.headerName]: token.token }
+}
+async function send(input: string, init: RequestInit): Promise<Response> {
+  let response: Response
+  try { response = await fetch(input, { ...init, credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', ...init.headers } }) }
+  catch (cause) {
+    if (init.signal?.aborted) throw cause
+    throw new ApiError('Veza sa serverom nije uspjela. Provjerite mrežu i pokušajte ponovo.', 0)
+  }
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}))
+    throw new ApiError(typeof problem.detail === 'string' ? problem.detail
+      : response.status === 401 ? 'Sesija je istekla. Prijavite se ponovo.'
+      : response.status === 413 ? 'Post može imati ukupno najviše 100 MB, a video najviše 50 MB.'
+      : 'Zahtjev nije uspio. Pokušajte ponovo.', response.status, response.status === 401, problem)
+  }
+  return response
+}
+
+export function sizeLabel(bytes: number): string {
+  return bytes >= 1024 * 1024 ? (bytes / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB'
+}

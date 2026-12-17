@@ -53,8 +53,9 @@ BEGIN
     RETURN assignment;
 END $$;
 
--- The angler's own account with the angler role, linked to a person of the association as an accepted invitation links
--- it (OSO-07), so that the portal shows that person's permits. An existing link of either side is kept.
+-- An account with the angler role, linked to a person of the association as an accepted invitation links it (OSO-07),
+-- so that the portal shows that person's permits and the profile their membership. An existing link of either side is
+-- kept.
 CREATE FUNCTION pg_temp.angler(ref_key text, account_subject text, account_name text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE account uuid; holder uuid := pg_temp.ref(ref_key);
 BEGIN
@@ -70,7 +71,7 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM people.person_account a WHERE a.user_id = account AND a.ended_at IS NULL) THEN RETURN; END IF;
     IF EXISTS (SELECT 1 FROM people.person_account a WHERE a.person_id = holder AND a.ended_at IS NULL) THEN
-        RAISE NOTICE 'Preskočeno: osoba za demo ribolovca već ima povezan drugi nalog.';
+        RAISE NOTICE 'Preskočeno: osoba za nalog % već ima povezan drugi nalog.', account_name;
         RETURN;
     END IF;
     INSERT INTO people.person_account(id, person_id, user_id, linked_at) VALUES (gen_random_uuid(), holder, account, now());
@@ -348,8 +349,12 @@ BEGIN
     PERFORM pg_temp.person('luka', 'Luka', 'Marić', DATE '2015-05-02', true);
     PERFORM pg_temp.person('petar', 'Petar', 'Ilić', DATE '1990-02-10', true);
     PERFORM pg_temp.person('sara', 'Sara', 'Tomić', DATE '2001-08-19', false);
+    -- The demo administrator is also a person of the association, so that their own profile shows a member.
+    PERFORM pg_temp.person('administrator', 'Demo', 'Administrator', DATE '1980-05-14', true);
     -- The demo angler is Jelena, whose yearly permit covers the lake under a ban.
     PERFORM pg_temp.angler('jelena', current_setting('demo.angler_subject'), 'Demo ribolovac');
+    -- Linked as an accepted invitation links it, which also gives the administrator's account the angler role.
+    PERFORM pg_temp.angler('administrator', current_setting('demo.admin_subject'), 'Demo administrator');
 END $$;
 
 -- Members of the current calendar year: two have paid the yearly fee and two have not. Run again in a new year, it
@@ -361,6 +366,7 @@ BEGIN
     PERFORM pg_temp.member('marko', 'regular', '0309979100036', 'DEMO0002', false);
     PERFORM pg_temp.member('milica', 'regular', '1503995105026', 'DEMO0003', true);
     PERFORM pg_temp.member('nikola', 'regular', '3006985100046', 'DEMO0004', false);
+    PERFORM pg_temp.member('administrator', 'regular', '1405980100077', 'DEMO0005', true);
 END $$;
 
 -- The permits of today. Each case stands alone: one that cannot be issued is reported and the others go on.
