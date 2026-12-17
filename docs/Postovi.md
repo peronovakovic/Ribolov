@@ -59,9 +59,20 @@ Svaki post redom prikazuje:
 4. opis;
 5. komentari: „Pogledaj komentare (n)” ih otvara, od najstarijeg, a polje „Dodajte komentar…” dodaje novi (do 1000 znakova).
 
+## Plutajući panel i pretraga
+
+Na dnu ekrana, u svim dijelovima aplikacije, pluta panel s četiri dugmeta, kao na Instagramu: **Početna** (kućica), **Pretraga** (lupa), **Dodaj post** i **Moj profil**. Profili nemaju dugme „Nazad”; panel vodi svuda.
+
+Lupa otvara polje „Pretražite udruženja i korisnike”. Rezultati se pojavljuju dok se kuca, u dvije grupe:
+
+- **Udruženja** – aktivna udruženja čiji naziv sadrži upisani tekst; klik otvara web stranicu udruženja, i korisniku koji nema karticu „Web site”;
+- **Korisnici** – najviše 20 korisnika koji se na stranici vide po objavi, komentaru ili sviđanju, sa slikom i brojem objava; klik otvara profil. Ostali nalozi se pretragom ne mogu naći.
+
+Velika i mala slova i kvačice se ne razlikuju: „trebisnjica” nalazi „Trebišnjica”, a „dj” nalazi „đ”.
+
 ## Profil autora
 
-Klik na ime ili profilnu sliku autora objave, ili na ime autora komentara, otvara njegov javni profil, složen kao vlastiti: profilna slika lijevo, desno ime, ispod broj objava, ispod toga udruženje čiji je član danas ili „Gost”, a ispod njegove prikazane objave, od najnovije. Ostali podaci naloga (dozvole, e-mail, pojedinosti članstva) nisu javni; članstvo se pokazuje samo za korisnika koji se na stranici vidi po objavi, komentaru ili sviđanju (migracija V027). Javni profil postoji dok korisnik ima bar jednu prikazanu objavu ili komentar. Klik na svoje ime otvara vlastiti profil. „Nazad” vraća na prethodnu stranicu.
+Klik na ime ili profilnu sliku autora objave, ili na ime autora komentara, otvara njegov javni profil, složen kao vlastiti: profilna slika lijevo, desno ime, ispod broj objava, ispod toga udruženje čiji je član danas ili „Gost”, a ispod njegove prikazane objave, od najnovije. Ostali podaci naloga (dozvole, e-mail, pojedinosti članstva) nisu javni; članstvo se pokazuje samo za korisnika koji se na stranici vidi po objavi, komentaru ili sviđanju (migracija V027). Javni profil postoji dok korisnik ima bar jednu prikazanu objavu ili komentar. Klik na svoje ime otvara vlastiti profil.
 
 ## Sviđanja i komentari
 

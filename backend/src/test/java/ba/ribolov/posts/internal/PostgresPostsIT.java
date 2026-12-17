@@ -172,6 +172,11 @@ class PostgresPostsIT {
         assertThat(board.posts(caller(other), null, author, null, false)).extracting(PostBoard.PostView::id).containsExactly(post.id());
         assertThat(board.posts(caller(other), null, other, null, false)).isEmpty();
         assertThatThrownBy(() -> board.author(caller(author), other)).isInstanceOf(EntityNotFoundException.class);
+        // A search finds a shown user by part of the name, without case or diacritics; a blank search finds nobody.
+        String part = post.authorName().substring(0, Math.min(3, post.authorName().length())).toUpperCase(java.util.Locale.ROOT);
+        assertThat(board.searchAuthors(caller(other), part)).extracting(PostBoard.AuthorView::id).contains(author);
+        assertThat(board.searchAuthors(caller(other), " ")).isEmpty();
+        assertThat(PostBoard.fold("Šarić Đurić")).isEqualTo("saric djuric");
 
         // A removed post takes no likes or comments.
         board.removeOwn(caller(author), post.id());

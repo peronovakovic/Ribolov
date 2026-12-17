@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { authorOpen, authorProfilePhotoUrl, loadAuthor, loadMemberships } from '../shared/api/posts'
+import { authorProfilePhotoUrl, loadAuthor, loadMemberships } from '../shared/api/posts'
 import ProfileHeader from './ProfileHeader.vue'
 import type { Author } from '../shared/api/posts'
 import PostFeed from './PostFeed.vue'
@@ -33,7 +33,6 @@ onBeforeUnmount(() => request?.abort())
 
 <template>
   <section class="profile author-profile" aria-labelledby="author-heading">
-    <button type="button" class="text-button" @click="authorOpen = null">Nazad</button>
     <p v-if="loading" role="status">Učitavanje profila…</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <button class="secondary" @click="load">Pokušaj ponovo</button></div>

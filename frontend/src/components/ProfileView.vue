@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ApiError } from '../shared/api/admin'
-import { changeOwnPhoto, loadOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../shared/api/profile'
+import { changeOwnPhoto, loadOwnProfile, ownPhotoUrl, ownProfile } from '../shared/api/profile'
 import type { OwnProfile } from '../shared/api/profile'
 import PostFeed from './PostFeed.vue'
 import ProfileHeader from './ProfileHeader.vue'
@@ -55,7 +55,6 @@ onMounted(load)
 
 <template>
   <section class="profile" aria-labelledby="profile-heading">
-    <button type="button" class="text-button" :disabled="saving" @click="profileOpen = false">Nazad</button>
     <p v-if="loading" role="status">Učitavanje profila…</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <button v-if="!profile" class="secondary" @click="load">Pokušaj ponovo</button></div>

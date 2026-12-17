@@ -38,6 +38,13 @@ class PostController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(java.util.Map.of("posts", board.ownCount(PortalAccounts.Caller.from(user))));
     }
 
+    /** Users shown on the site whose name holds the search, at most twenty. */
+    @GetMapping("/authors")
+    ResponseEntity<List<PostBoard.AuthorView>> searchAuthors(@AuthenticationPrincipal OidcUser user,
+            @RequestParam(required = false) String search) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.searchAuthors(PortalAccounts.Caller.from(user), search));
+    }
+
     /** The public profile of a user with shown posts or comments. */
     @GetMapping("/authors/{userId}")
     ResponseEntity<PostBoard.AuthorView> author(@AuthenticationPrincipal OidcUser user, @PathVariable UUID userId) {

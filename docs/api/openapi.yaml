@@ -4970,6 +4970,30 @@ paths:
                   properties:
                     id: {type: string, format: uuid}
                     name: {type: string}
+  /api/v1/posts/authors:
+    get:
+      operationId: searchPostAuthors
+      summary: Pretraga korisnika koji se na stranici vide po objavi, komentaru ili sviđanju
+      description: Bez obzira na velika i mala slova i kvačice; najviše 20, po imenu. Prazna pretraga ne nalazi nikoga.
+      security:
+      - webSession: []
+      parameters:
+      - {name: search, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: Korisnici, kao javni profil
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, photoUpdatedAt, posts]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
+                    photoUpdatedAt: {type: [string, 'null'], format: date-time}
+                    posts: {type: integer, minimum: 0}
   /api/v1/posts/authors/{userId}:
     get:
       operationId: getPostAuthor

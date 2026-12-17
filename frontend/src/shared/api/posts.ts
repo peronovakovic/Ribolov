@@ -23,6 +23,12 @@ export const POST_PAGE = 50
  * Without `associationId` the posts of every association, for the home page; with `mine` only the user's own, for their
  * profile. `before` continues with earlier ones.
  */
+/** The search of associations and users, open in the workspace. */
+export const searchOpen = ref(false)
+/** Users shown on the site whose name holds the search, at most twenty. */
+export async function searchAuthors(search: string, signal?: AbortSignal): Promise<Author[]> {
+  return (await send('/api/v1/posts/authors?search=' + encodeURIComponent(search), { signal })).json() as Promise<Author[]>
+}
 /** How many of the user's own posts are shown, for their profile. */
 export async function loadOwnPostCount(): Promise<number> {
   return ((await send('/api/v1/posts/mine/count', {})).json() as Promise<{ posts: number }>).then(body => body.posts)

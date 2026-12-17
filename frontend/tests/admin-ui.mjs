@@ -252,6 +252,13 @@ try {
         { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorId: uuid(1601), authorName: 'Nikola Jovanović', authorPhotoUpdatedAt: null, description: 'Smuđ na Uni',
           createdAt: date, own: false, likes: 0, liked: false, comments: 0, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
       // The public profile of an author: name, photo and how many posts are shown.
+      if (path === '/api/v1/posts/authors') {
+        const wanted = (url.searchParams.get('search') ?? '').toLowerCase()
+        calls.push({ method: 'GET', resource: 'posts/authors/search', context: '', query: url.search })
+        const shown = new Map(sitePosts.map(post => [post.authorId, { id: post.authorId, name: post.authorName, photoUpdatedAt: post.authorPhotoUpdatedAt,
+          posts: sitePosts.filter(item => item.authorId === post.authorId).length }]))
+        return respond([...shown.values()].filter(user => wanted && user.name.toLowerCase().includes(wanted)))
+      }
       if (path === '/api/v1/posts/mine/count') return respond({ posts: sitePosts.filter(post => post.own).length })
       if (path.startsWith('/api/v1/posts/authors/')) {
         if (path.endsWith('/photo')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
@@ -327,7 +334,7 @@ try {
       assert.ok(!req.headers()['x-access-context'], 'The web site is read without a role')
       calls.push({ method: 'GET', resource: path.replace('/api/v1/', ''), context: '' })
       if (path === '/api/v1/site/associations') return respond([{ id: orgId, name: org.name, emblemUpdatedAt: null },
-        { id: uuid(990), name: 'Udruženje Una', emblemUpdatedAt: null }])
+        { id: uuid(990), name: 'Udruženje Una', emblemUpdatedAt: null }].filter(item => item.name.toLowerCase().includes((url.searchParams.get('search') ?? '').toLowerCase())))
       const day = businessToday
       if (path === '/api/v1/site/associations/' + orgId) return respond({ id: orgId, name: org.name, contactEmail: org.contactEmail, contactPhone: '051 123 456',
         emblemUpdatedAt: null, day,
@@ -948,7 +955,7 @@ try {
   await home.getByText('Klen sa Vrbasa').waitFor()
   await home.getByText('Smuđ na Uni').waitFor()
   assert.equal(calls.find(call => call.resource === 'posts').query, '', 'The home page reads the posts of every association')
-  // The name of an author opens their public profile: photo, name and their posts only; "Nazad" returns.
+  // The name of an author opens their public profile: photo, name and their posts only; the house returns.
   await home.locator('.post').filter({ hasText: 'Klen sa Vrbasa' }).getByRole('button', { name: 'Ana Marić' }).click()
   const authorPage = page.locator('.author-profile')
   await authorPage.getByRole('heading', { name: 'Ana Marić' }).waitFor()
@@ -964,7 +971,8 @@ try {
   assert.equal(await authorPage.getByText('Smuđ na Uni').count(), 0, 'Only the author’s posts are on their profile')
   assert.ok(calls.some(call => call.resource === 'posts' && call.query === '?author=' + uuid(1600)))
   assert.ok(!(await page.locator('.workspace-body').isVisible()), 'The profile takes the place of the tabs')
-  await authorPage.getByRole('button', { name: 'Nazad' }).click()
+  assert.equal(await authorPage.getByRole('button', { name: 'Nazad' }).count(), 0, 'A profile has no back button')
+  await page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' }).click()
   await home.getByText('Smuđ na Uni').waitFor()
   // The floating house leads home from anywhere: from an author's profile and from another tab; it is marked there.
   const house = page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' })
@@ -983,7 +991,32 @@ try {
   // The panel's last button, the user's photo or initials, opens their own profile; the house leaves it.
   const panel = page.getByRole('navigation', { name: 'Brza navigacija' })
   assert.deepEqual(await panel.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
-    ['Početna', 'Dodaj post', 'Moj profil'])
+    ['Početna', 'Pretraga', 'Dodaj post', 'Moj profil'])
+  // The magnifier searches associations and users: an association opens its site, a user their profile.
+  await panel.getByRole('button', { name: 'Pretraga' }).click()
+  const search = page.locator('.search-view')
+  assert.ok(await search.getByLabel('Pretraga').evaluate(input => input === document.activeElement), 'The search field takes the cursor')
+  assert.equal(await panel.getByRole('button', { name: 'Pretraga' }).getAttribute('aria-current'), 'page')
+  await search.getByLabel('Pretraga').fill('vrb')
+  await search.getByRole('region', { name: 'Udruženja' }).getByText(org.name).waitFor()
+  assert.equal(await search.getByRole('region', { name: 'Korisnici' }).count(), 0)
+  await search.getByLabel('Pretraga').fill('mar')
+  await search.getByRole('region', { name: 'Korisnici' }).getByText('Ana Marić').waitFor()
+  await checkText(search, '1 objava')
+  assert.ok(calls.some(call => call.resource === 'posts/authors/search' && call.query === '?search=mar'))
+  await search.getByRole('button', { name: /Ana Marić/ }).click()
+  await page.locator('.author-profile').getByRole('heading', { name: 'Ana Marić' }).waitFor()
+  assert.equal(await page.locator('.search-view').count(), 0)
+  await panel.getByRole('button', { name: 'Pretraga' }).click()
+  await search.getByLabel('Pretraga').fill('una')
+  await search.getByRole('button', { name: /Udruženje Una/ }).click()
+  await page.locator('.site-header').getByText('Udruženje Una').waitFor()
+  await search.getByLabel('Pretraga').waitFor({ state: 'detached' })
+  await panel.getByRole('button', { name: 'Pretraga' }).click()
+  await search.getByLabel('Pretraga').fill('nema takvog')
+  await checkText(search, 'Nema rezultata za „nema takvog”.')
+  await house.click()
+  await home.getByText('Klen sa Vrbasa').waitFor()
   await panel.getByRole('button', { name: 'Moj profil' }).click()
   await page.locator('.profile-card').waitFor()
   assert.equal(await panel.getByRole('button', { name: 'Moj profil' }).getAttribute('aria-current'), 'page')
@@ -1172,7 +1205,8 @@ try {
   await checkText(page, 'Još niste ništa objavili. Objavu dodajete dugmetom „Dodaj post” na dnu ekrana.')
   assert.ok(calls.some(call => call.resource === 'posts' && call.query === '?mine=true'), 'The profile reads only the own posts of the user')
   assert.equal(await mine.getByText('Klen sa Vrbasa').count(), 0, 'Posts of others are not on the profile')
-  await page.getByRole('button', { name: 'Nazad', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' }).click()
+  await toWork(page)
   await page.locator('.admin-tabs').waitFor()
   // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
   await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))

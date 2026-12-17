@@ -60,15 +60,24 @@ public class AssociationSite {
         this.em = em; this.accounts = accounts; this.organizations = organizations; this.offers = offers; this.bans = bans; this.clock = clock;
     }
 
-    /** Active associations whose name contains the search, by name. */
+    /** The name in lower case without the diacritics of the local letters, as {@link #fold} leaves the search. */
+    private static final String FOLDED_NAME = "replace(replace(replace(replace(replace(lower(o.name), 'š', 's'), 'č', 'c'), 'ć', 'c'), 'ž', 'z'), 'đ', 'dj')";
+
+    /** Lower case without diacritics; đ is dj ("trebisnjica" finds "Trebišnjica"). */
+    static String fold(String value) {
+        return java.text.Normalizer.normalize(value.toLowerCase(java.util.Locale.ROOT).replace("đ", "dj"), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+    }
+
+    /** Active associations whose name contains the search, without case or diacritics, by name. */
     public List<Association> associations(PortalAccounts.Caller caller, String search) {
         accounts.requireSiteReader(caller);
         var term = search == null ? "" : search.strip();
         if (term.length() > 120) throw new IllegalArgumentException("Pretraga je preduga.");
         var found = em.createQuery("select o from Organization o where o.type = :type and o.status = :status"
-                        + " and lower(o.name) like :term order by lower(o.name), o.id", Organization.class)
+                        + " and " + FOLDED_NAME + " like :term order by lower(o.name), o.id", Organization.class)
                 .setParameter("type", OrganizationType.ASSOCIATION).setParameter("status", OrganizationStatus.ACTIVE)
-                .setParameter("term", "%" + term.toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+                .setParameter("term", "%" + fold(term).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
                 .setMaxResults(LIMIT).getResultList();
         var emblems = organizations.emblemUpdates(found.stream().map(Organization::getId).toList());
         return found.stream().map(o -> new Association(o.getId(), o.getName(), emblems.get(o.getId()))).toList();

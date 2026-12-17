@@ -85,11 +85,16 @@ class PostgresSiteIT {
     }
 
     @Test
-    void anySignedInUserReadsThePublicSiteOfAnActiveAssociation() {
+    void anySignedInUserReadsThePublicSiteOfAnActiveAssociation() throws Exception {
         assertThat(site.associations(caller(reader), tag)).extracting(AssociationSite.Association::name)
                 .containsExactly("Site A " + tag, "Site B " + tag);
         // A user who signed in but has no local account yet sees the site as well.
         assertThat(site.associations(caller(UUID.randomUUID()), tag)).hasSize(2);
+        // The search ignores case and the diacritics of the local letters.
+        UUID accented = organization("Trebišnjica Đurđevac " + tag, "ACTIVE");
+        assertThat(site.associations(caller(reader), "TREBISNJICA DJURDJEVAC " + tag)).extracting(AssociationSite.Association::id).containsExactly(accented);
+        assertThat(site.associations(caller(reader), "šnjica " + "đ")).extracting(AssociationSite.Association::id).contains(accented);
+        assertThat(AssociationSite.fold("Čačak Žepče Ćuprija")).isEqualTo("cacak zepce cuprija");
 
         var shown = site.site(caller(reader), a);
         assertThat(shown.name()).isEqualTo("Site A " + tag);

@@ -8,7 +8,8 @@ import PostFeed from '../PostFeed.vue'
 import AccountMenu from '../AccountMenu.vue'
 import ProfileView from '../ProfileView.vue'
 import AuthorView from '../AuthorView.vue'
-import { authorOpen } from '../../shared/api/posts'
+import SearchView from '../SearchView.vue'
+import { authorOpen, searchOpen } from '../../shared/api/posts'
 import { ensureOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../../shared/api/profile'
 import PostComposer from '../PostComposer.vue'
 import { composerOpen, publishedPost } from '../../shared/api/posts'
@@ -49,17 +50,19 @@ const views = computed(() => {
   if (siteAllowed.value) shown.push({ id: 'site', name: 'Web site' })
   return shown
 })
-const shownView = computed<View>(() => views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
+const shownView = computed<View>(() => view.value === 'site' && siteTarget.value ? 'site'
+  : views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
 // The site opens on the association of the chosen role, when it has one.
 const roleAssociation = computed(() => selected.value?.organization?.id ?? null)
 // A post on the home page opens the site of its association; otherwise the site opens on the association of the role.
 const siteTarget = ref<string | null>(null)
 const siteAssociation = computed(() => siteTarget.value ?? roleAssociation.value)
 // The floating house returns to the home page from anywhere: a profile, an author's profile or any tab.
-const atHome = computed(() => !profileOpen.value && !authorOpen.value && shownView.value === 'home')
+const atHome = computed(() => !profileOpen.value && !authorOpen.value && !searchOpen.value && shownView.value === 'home')
 function goHome() {
   profileOpen.value = false
   authorOpen.value = null
+  searchOpen.value = false
   view.value = 'home'
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
@@ -69,21 +72,32 @@ const ownPhoto = computed(() => ownProfile.value && !brokenOwnPhoto.value ? ownP
 watch(() => ownProfile.value?.photoUpdatedAt, () => { brokenOwnPhoto.value = false })
 const ownInitials = computed(() => (ownProfile.value?.name ?? props.userName ?? '').split(/\s+/).filter(Boolean).slice(0, 2)
   .map(word => word[0]).join('').toUpperCase())
+function goSearch() {
+  profileOpen.value = false
+  authorOpen.value = null
+  searchOpen.value = true
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
 function goProfile() {
   authorOpen.value = null
+  searchOpen.value = false
   profileOpen.value = true
   void ensureOwnProfile()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
-function openAssociation(id: string) { siteTarget.value = id; view.value = 'site'; authorOpen.value = null }
+function openAssociation(id: string) {
+  siteTarget.value = id; view.value = 'site'; authorOpen.value = null; searchOpen.value = false; profileOpen.value = false
+  window.scrollTo({ top: 0 })
+}
 // The account menu's profile and a new post leave an author's profile.
-watch(profileOpen, open => { if (open) authorOpen.value = null })
+watch(profileOpen, open => { if (open) { authorOpen.value = null; searchOpen.value = false } })
 watch(roleAssociation, () => { siteTarget.value = null })
 // A published post comes first on the home page, from wherever it was written.
 function published(post: Post) {
   composerOpen.value = false
   profileOpen.value = false
   authorOpen.value = null
+  searchOpen.value = false
   publishedPost.value = post
   view.value = 'home'
 }
@@ -144,11 +158,12 @@ onMounted(refresh)
     <p v-else-if="error" role="alert">{{ error }}</p>
     <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
     <ProfileView v-if="profileOpen && !loading && !error" />
+    <SearchView v-else-if="searchOpen && !loading && !error" @open-association="openAssociation" />
     <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
-    <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen" class="workspace-body">
+    <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen && !searchOpen" class="workspace-body">
       <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
         <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
-          :disabled="busy" @click="view = item.id; authorOpen = null">{{ item.name }}</button>
+          :disabled="busy" @click="view = item.id; authorOpen = null; searchOpen = false; siteTarget = item.id === 'site' ? siteTarget : null">{{ item.name }}</button>
       </nav>
       <PostFeed v-if="shownView === 'home'" :moderation="moderation" :link-associations="siteAllowed" @open-association="openAssociation" />
       <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
@@ -167,6 +182,10 @@ onMounted(refresh)
         :aria-current="atHome ? 'page' : undefined" :disabled="busy" @click="goHome">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
       </button>
+      <button type="button" class="floating-home floating-search" :class="{ active: searchOpen }" aria-label="Pretraga" data-tooltip="Pretraga"
+        :aria-current="searchOpen ? 'page' : undefined" :disabled="busy" @click="goSearch">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      </button>
       <!-- A new post is added from wherever the user is. -->
       <button type="button" class="floating-home floating-add" aria-label="Dodaj post" data-tooltip="Dodaj post" :disabled="busy"
         @click="composerOpen = true">
@@ -178,6 +197,6 @@ onMounted(refresh)
         <span v-else class="floating-avatar" aria-hidden="true">{{ ownInitials }}</span>
       </button>
     </nav>
-    <p v-if="!loading && !error && !profileOpen && !authorOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
+    <p v-if="!loading && !error && !profileOpen && !authorOpen && !searchOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
   </section>
 </template>

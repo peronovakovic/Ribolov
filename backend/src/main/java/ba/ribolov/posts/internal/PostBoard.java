@@ -223,6 +223,50 @@ public class PostBoard {
         });
     }
 
+    /** At most this many users are found by a search. */
+    static final int SEARCH_LIMIT = 20;
+
+    /**
+     * Finds users by name among those shown on the site by a post, comment or like, with the name they last showed there;
+     * letters are compared without case and diacritics ("sar" finds "Šarić"). Nobody else is found.
+     */
+    public List<AuthorView> searchAuthors(PortalAccounts.Caller caller, String search) {
+        String wanted = fold(search == null ? "" : search.strip());
+        if (wanted.isEmpty()) return List.of();
+        return reading.execute(status -> {
+            portal.requireSiteReader(caller);
+            String shown = " and p.removedAt is null and o.type = :type and o.status = :status";
+            var names = new java.util.HashMap<UUID, Object[]>();   // user -> {name, time}
+            var posts = new java.util.HashMap<UUID, Long>();
+            java.util.function.Consumer<Object[]> keep = row -> {
+                var known = names.get((UUID) row[0]);
+                if (known == null || ((Instant) row[2]).isAfter((Instant) known[1])) names.put((UUID) row[0], new Object[] {row[1], row[2]});
+            };
+            for (String query : List.of(
+                    "select p.author.id, p.authorName, p.createdAt from Post p join p.organization o where 1 = 1" + shown,
+                    "select c.author.id, c.authorName, c.createdAt from PostComment c join c.post p join p.organization o where c.removedAt is null" + shown,
+                    "select l.user.id, l.userName, l.createdAt from PostLike l join l.post p join p.organization o where 1 = 1" + shown)) {
+                em.createQuery(query, Object[].class).setParameter("type", OrganizationType.ASSOCIATION)
+                        .setParameter("status", OrganizationStatus.ACTIVE).getResultList().forEach(row -> {
+                            keep.accept(row);
+                            if (query.startsWith("select p.")) posts.merge((UUID) row[0], 1L, Long::sum);
+                        });
+            }
+            var found = names.entrySet().stream().filter(entry -> fold((String) entry.getValue()[0]).contains(wanted))
+                    .sorted(java.util.Comparator.comparing(entry -> fold((String) entry.getValue()[0])))
+                    .limit(SEARCH_LIMIT).toList();
+            var photos = own.photoUpdates(found.stream().map(java.util.Map.Entry::getKey).toList());
+            return found.stream().map(entry -> new AuthorView(entry.getKey(), (String) entry.getValue()[0], photos.get(entry.getKey()),
+                    posts.getOrDefault(entry.getKey(), 0L))).toList();
+        });
+    }
+
+    /** Lower case without diacritics; đ is dj, as in the association picker. */
+    static String fold(String value) {
+        return java.text.Normalizer.normalize(value.toLowerCase(java.util.Locale.ROOT).replace("đ", "dj"), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+    }
+
     /** How many of the caller's own posts are shown, for their profile. */
     public long ownCount(PortalAccounts.Caller caller) {
         return reading.execute(status -> {
