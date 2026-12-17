@@ -7,6 +7,9 @@ import SiteView from '../SiteView.vue'
 import AccountMenu from '../AccountMenu.vue'
 import ProfileView from '../ProfileView.vue'
 import { profileOpen } from '../../shared/api/profile'
+import PostComposer from '../PostComposer.vue'
+import { composerOpen, publishedPost } from '../../shared/api/posts'
+import type { Post } from '../../shared/api/posts'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
 // With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
@@ -43,6 +46,13 @@ const views = computed(() => {
 const shownView = computed<View>(() => views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
 // The site opens on the association of the chosen role, when it has one.
 const siteAssociation = computed(() => selected.value?.organization?.id ?? null)
+// A published post is shown on the web site of its association, from wherever it was written.
+function published(post: Post) {
+  composerOpen.value = false
+  profileOpen.value = false
+  publishedPost.value = post
+  view.value = 'site'
+}
 // The association administrator removes posts from the site of their association, in that role.
 const moderation = computed(() => Object.fromEntries(contexts.value
   .filter(c => c.role === 'ASSOCIATION_ADMIN' && c.organization).map(c => [c.organization!.id, c.id])))
@@ -96,6 +106,7 @@ onMounted(refresh)
       </div>
       <button v-else class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
     </div>
+    <PostComposer v-if="composerOpen" @published="published" @cancel="composerOpen = false" />
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <!-- The profile stands in for the work while it is open; the open records stay as they were. -->

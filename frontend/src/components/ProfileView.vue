@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ApiError } from '../shared/api/admin'
-import { changeOwnPhoto, loadOwnProfile, ownPhotoUrl, profileOpen } from '../shared/api/profile'
+import { changeOwnPhoto, loadOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../shared/api/profile'
 import type { OwnProfile } from '../shared/api/profile'
 
 // The personal profile: the photo, the name and the associations whose member the user is now, or "Gost". The name and
@@ -20,14 +20,14 @@ const initials = computed(() => (profile.value?.name ?? '').split(/\s+/).filter(
 
 async function load() {
   loading.value = true; error.value = ''
-  try { profile.value = await loadOwnProfile() }
+  try { profile.value = ownProfile.value = await loadOwnProfile() }
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Profil nije dostupan.' }
   finally { loading.value = false }
 }
 async function save(image: string | null) {
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    profile.value = await changeOwnPhoto(image)
+    profile.value = ownProfile.value = await changeOwnPhoto(image)
     brokenPhoto.value = false
     notice.value = image ? 'Slika je sačuvana.' : 'Slika je uklonjena.'
   } catch (cause) {

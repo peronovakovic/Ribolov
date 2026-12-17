@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { loadSiteAssociations } from '../shared/api/site'
 import { POST_LIMITS, POST_TYPES, publishPost, sizeLabel } from '../shared/api/posts'
 import type { Post } from '../shared/api/posts'
 import type { SiteAssociation } from '../shared/api/site'
 
 // A new post: photos, videos or both with a description. The fishing association is chosen from the list and is
-// required; until it is chosen the post is not published.
-const props = defineProps<{ associations: SiteAssociation[] }>()
+// required; until it is chosen the post is not published. It opens as a dialog over whatever the user was doing.
+const associations = ref<SiteAssociation[]>([])
+const dialog = ref<HTMLDialogElement>()
 const emit = defineEmits<{ published: [post: Post]; cancel: [] }>()
 const associationId = ref('')
 const description = ref('')
@@ -52,16 +54,26 @@ async function publish() {
     error.value = cause instanceof Error ? cause.message : 'Post nije objavljen.'
   } finally { saving.value = false }
 }
+onMounted(async () => {
+  dialog.value?.showModal()
+  try { associations.value = await loadSiteAssociations() }
+  catch (cause) { error.value = cause instanceof Error ? cause.message : 'Udruženja nisu dostupna.' }
+})
+function cancel(event?: Event) {
+  event?.preventDefault()
+  if (!saving.value) emit('cancel')
+}
 onBeforeUnmount(() => files.value.forEach(item => URL.revokeObjectURL(item.url)))
 </script>
 
 <template>
-  <form class="post-composer" aria-labelledby="post-composer-heading" @submit.prevent="publish">
+  <dialog ref="dialog" class="post-dialog" aria-labelledby="post-composer-heading" @cancel="cancel">
+  <form class="post-composer" @submit.prevent="publish">
     <h4 id="post-composer-heading">Novi post</h4>
-    <label>Ribolovačko udruženje <span class="required" aria-hidden="true">*</span>
+    <label><span>Ribolovačko udruženje <span class="required" aria-hidden="true">*</span></span>
       <select v-model="associationId" required :disabled="saving" aria-describedby="post-association-hint">
         <option value="" disabled>Odaberite udruženje…</option>
-        <option v-for="item in props.associations" :key="item.id" :value="item.id">{{ item.name }}</option>
+        <option v-for="item in associations" :key="item.id" :value="item.id">{{ item.name }}</option>
       </select>
       <small id="post-association-hint">Post se objavljuje na stranici označenog udruženja.</small>
     </label>
@@ -87,8 +99,9 @@ onBeforeUnmount(() => files.value.forEach(item => URL.revokeObjectURL(item.url))
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p></div>
     <p v-if="missing.length" class="scope-label" role="status">Da biste objavili post, {{ missing.join(', ') }}.</p>
     <div class="editor-actions">
-      <button type="submit" :disabled="saving || missing.length > 0">{{ saving ? 'Objavljivanje…' : 'Objavi post' }}</button>
-      <button type="button" class="text-button" :disabled="saving" @click="emit('cancel')">Odustani</button>
+      <button type="submit" class="primary compact" :disabled="saving || missing.length > 0">{{ saving ? 'Objavljivanje…' : 'Objavi post' }}</button>
+      <button type="button" class="text-button" :disabled="saving" @click="cancel()">Odustani</button>
     </div>
   </form>
+  </dialog>
 </template>

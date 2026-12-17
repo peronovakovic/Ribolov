@@ -906,6 +906,12 @@ try {
   // administrator of this association removes a post from its site with a reason, in their role.
   const posts = sitePage.locator('.posts')
   await posts.getByText('Klen sa Vrbasa').waitFor()
+  // The posts come first on the site; under the photos stands the association, then the description.
+  assert.deepEqual(await sitePage.evaluate(page => [...page.children].slice(0, 2).map(child => child.tagName + '.' + child.className)),
+    ['HEADER.site-header', 'SECTION.posts'])
+  assert.deepEqual(await posts.locator('.post').first().evaluate(post => [...post.children].map(child => child.className)),
+    ['', 'post-media single', 'post-association', 'post-description', 'editor-actions'])
+  assert.equal(await posts.locator('.post-association').first().innerText(), org.name)
   await posts.locator('.post img').first().waitFor()
   await posts.getByRole('button', { name: 'Ukloni', exact: true }).click()
   const removeButton = posts.getByRole('button', { name: 'Ukloni post', exact: true })
@@ -916,8 +922,16 @@ try {
   assert.ok(calls.at(-1).context, 'The administrator removes a post in their role')
   assert.deepEqual(calls.at(-1).body, { reason: 'Fotografija nije s ribolova.' })
   await checkText(page, 'Još nema postova o udruženju ' + org.name + '.')
-  await posts.getByRole('button', { name: 'Objavi post', exact: true }).click()
-  const composer = posts.locator('.post-composer')
+  // The "+" beside the user's photo adds a post, from wherever the user is.
+  const addPost = page.getByRole('button', { name: 'Dodaj post', exact: true })
+  assert.equal(await addPost.innerText(), '+')
+  assert.equal(await addPost.getAttribute('data-tooltip'), 'Dodaj post')
+  assert.ok(await page.locator('.account-menu').evaluate(menu => menu.firstElementChild.classList.contains('add-post')
+    && menu.children[1].querySelector('.account-avatar') !== null), 'The + stands right beside the photo of the user')
+  await addPost.hover()
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.add-post'), '::after').opacity === '1')
+  await addPost.click()
+  const composer = page.getByRole('dialog').locator('.post-composer')
   const publishButton = composer.getByRole('button', { name: 'Objavi post', exact: true })
   assert.equal(await composer.getByLabel(/Ribolovačko udruženje/).inputValue(), '', 'No association is chosen in advance')
   await composer.getByLabel('Opis').fill('Šaran od 8 kg, Una kod Bihaća')
@@ -930,10 +944,12 @@ try {
   assert.ok(!calls.some(call => call.method === 'POST' && call.resource === 'posts'))
   await composer.getByLabel(/Ribolovačko udruženje/).selectOption({ label: 'Udruženje Una' })
   await publishButton.click()
-  await checkText(page, 'Post je objavljen na stranici udruženja Udruženje Una.')
-  assert.deepEqual(calls.at(-1).body, { association: uuid(990), description: 'Šaran od 8 kg, Una kod Bihaća', files: ['saran.png', 'ulov.mp4'] })
-  await posts.getByRole('button', { name: 'Otvori tu stranicu', exact: true }).click()
+  // The published post opens the site of the association it is marked with.
   await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
+  await checkText(page, 'Post je objavljen.')
+  assert.equal(await page.getByRole('dialog').count(), 0, 'The dialog closes')
+  assert.ok(calls.some(call => call.resource === 'posts' && call.method === 'POST' && call.body.association === uuid(990)
+    && call.body.description === 'Šaran od 8 kg, Una kod Bihaća' && call.body.files.join() === 'saran.png,ulov.mp4'))
   await posts.getByText('Šaran od 8 kg, Una kod Bihaća').waitFor()
   await posts.locator('.post video').waitFor()
   // The author removes their own post, without a role.

@@ -22,11 +22,22 @@ Dozvoljeni fajlovi:
 
 Vrstu fajla određuje njegov sadržaj, a ne ime ili ono što preglednik prijavi.
 
+## Kako se objavljuje
+
+Okruglo dugme **„+”** stoji u zaglavlju, odmah lijevo od slike profila i imena korisnika. Na prelaz mišem piše „Dodaj post”. Vidi se u svim dijelovima aplikacije, pa korisnik post dodaje odakle god da je.
+
+Dugme otvara prozor „Novi post”. Kad korisnik objavi post, prozor se zatvara i otvara se kartica „Web site” sa stranicom udruženja koje je označio, gdje je novi post prvi.
+
 ## Gdje se vidi
 
-Post se prikazuje na **web stranici označenog udruženja**: kartica „Web site”, odjeljak „Postovi”, ispod članarine. Prikazuje se do 50 najnovijih postova, najnoviji prvi, s imenom autora i vremenom objave. Video se pušta na stranici.
+Post se prikazuje na **web stranici označenog udruženja**: kartica „Web site”, odjeljak „Postovi”, prvi na stranici, odmah ispod naziva udruženja. Prikazuje se do 50 najnovijih postova, najnoviji prvi.
 
-Korisnik objavljuje post sa stranice bilo kojeg udruženja, dugmetom „Objavi post”. Ako označi drugo udruženje, poruka mu nudi da otvori stranicu tog udruženja.
+Svaki post redom prikazuje:
+
+1. autora i vrijeme objave;
+2. slike i video, a video se pušta na stranici;
+3. udruženje;
+4. opis.
 
 ## Uklanjanje
 
@@ -60,5 +71,5 @@ API: `GET /api/v1/posts?association=…`, `POST /api/v1/posts` (multipart), `POS
 | --- | --- |
 | Backend testovi bez PostgreSQL-a | Prošlo 98 |
 | PostgreSQL integracijski testovi | Prošlo 69, od toga 3 za postove: objava i odbijanje bez udruženja, uklanjanje, pravila u bazi |
-| UI testovi | Prošli, uz onemogućenu objavu bez udruženja, objavu slike i videa, uklanjanje od strane autora i administratora |
+| UI testovi | Prošli, uz dugme „+” pored slike profila, postove na vrhu stranice i redoslijed slika, udruženje, opis, onemogućenu objavu bez udruženja, objavu slike i videa, uklanjanje od strane autora i administratora |
 | Lokalna aplikacija | Demo ribolovac je objavio post za Demo udruženje Vrbas, a demo administrator ga je uklonio uz razlog |

@@ -18,3 +18,10 @@ export function ownPhotoUrl(profile: OwnProfile): string | null {
 
 // The profile opens from the account menu, which stands in the page header or in the association's heading.
 export const profileOpen = ref(false)
+// The user's own profile, for their photo next to their name; loaded once and kept current by the profile page.
+export const ownProfile = ref<OwnProfile>()
+let loadingProfile: Promise<void> | undefined
+export function ensureOwnProfile(): Promise<void> {
+  loadingProfile ??= loadOwnProfile().then(profile => { ownProfile.value = profile }).catch(() => { loadingProfile = undefined })
+  return loadingProfile
+}
