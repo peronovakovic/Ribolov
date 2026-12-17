@@ -4802,6 +4802,11 @@ paths:
         required: false
         description: Samo postovi prijavljenog korisnika, za njegov profil
         schema: {type: boolean, default: false}
+      - name: author
+        in: query
+        required: false
+        description: Samo prikazani postovi tog korisnika, za njegov javni profil
+        schema: {type: string, format: uuid}
       - name: before
         in: query
         required: false
@@ -4927,6 +4932,44 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/posts/authors/{userId}:
+    get:
+      operationId: getPostAuthor
+      summary: Javni profil korisnika s prikazanim objavama ili komentarima
+      security:
+      - webSession: []
+      parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Ime, slika i broj prikazanih objava
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, photoUpdatedAt, posts]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+                  photoUpdatedAt: {type: [string, 'null'], format: date-time}
+                  posts: {type: integer, minimum: 0}
+        '404': {description: Korisnik nema prikazanih objava ni komentara}
+  /api/v1/posts/authors/{userId}/photo:
+    get:
+      operationId: getPostAuthorProfilePhoto
+      summary: Profilna slika korisnika s javnim profilom
+      security:
+      - webSession: []
+      parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '404': {description: Nema slike ili javnog profila}
   /api/v1/posts/{id}/like:
     put:
       operationId: likePost
@@ -9199,9 +9242,10 @@ components:
         liked: {type: boolean}
     PostComment:
       type: object
-      required: [id, authorName, authorPhotoUpdatedAt, text, createdAt, own]
+      required: [id, authorId, authorName, authorPhotoUpdatedAt, text, createdAt, own]
       properties:
         id: {type: string, format: uuid}
+        authorId: {type: string, format: uuid}
         authorName: {type: string}
         authorPhotoUpdatedAt: {type: [string, 'null'], format: date-time}
         text: {type: string, maxLength: 1000}
@@ -9209,11 +9253,12 @@ components:
         own: {type: boolean, description: Komentar prijavljenog korisnika, koji ga može ukloniti}
     Post:
       type: object
-      required: [id, associationId, associationName, authorName, authorPhotoUpdatedAt, description, createdAt, own, media, likes, liked, comments]
+      required: [id, associationId, associationName, authorId, authorName, authorPhotoUpdatedAt, description, createdAt, own, media, likes, liked, comments]
       properties:
         id: {type: string, format: uuid}
         associationId: {type: string, format: uuid}
         associationName: {type: string}
+        authorId: {type: string, format: uuid}
         authorName: {type: string}
         authorPhotoUpdatedAt:
           type: [string, 'null']

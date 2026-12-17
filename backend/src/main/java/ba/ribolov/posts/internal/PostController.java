@@ -28,8 +28,19 @@ class PostController {
     @GetMapping
     ResponseEntity<List<PostBoard.PostView>> list(@AuthenticationPrincipal OidcUser user,
             @RequestParam(required = false) UUID association, @RequestParam(required = false) java.time.Instant before,
-            @RequestParam(defaultValue = "false") boolean mine) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.posts(PortalAccounts.Caller.from(user), association, before, mine));
+            @RequestParam(defaultValue = "false") boolean mine, @RequestParam(required = false) UUID author) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(board.posts(PortalAccounts.Caller.from(user), association, author, before, mine));
+    }
+
+    /** The public profile of a user with shown posts or comments. */
+    @GetMapping("/authors/{userId}")
+    ResponseEntity<PostBoard.AuthorView> author(@AuthenticationPrincipal OidcUser user, @PathVariable UUID userId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.author(PortalAccounts.Caller.from(user), userId));
+    }
+    @GetMapping("/authors/{userId}/photo")
+    ResponseEntity<byte[]> authorProfilePhoto(@AuthenticationPrincipal OidcUser user, @PathVariable UUID userId) {
+        return photo(board.authorPhotoOf(PortalAccounts.Caller.from(user), userId));
     }
 
     /** A multipart form: the association, the description and the files under {@code files}. */

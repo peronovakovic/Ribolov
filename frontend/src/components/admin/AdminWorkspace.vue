@@ -7,6 +7,8 @@ import SiteView from '../SiteView.vue'
 import PostFeed from '../PostFeed.vue'
 import AccountMenu from '../AccountMenu.vue'
 import ProfileView from '../ProfileView.vue'
+import AuthorView from '../AuthorView.vue'
+import { authorOpen } from '../../shared/api/posts'
 import { profileOpen } from '../../shared/api/profile'
 import PostComposer from '../PostComposer.vue'
 import { composerOpen, publishedPost } from '../../shared/api/posts'
@@ -53,12 +55,15 @@ const roleAssociation = computed(() => selected.value?.organization?.id ?? null)
 // A post on the home page opens the site of its association; otherwise the site opens on the association of the role.
 const siteTarget = ref<string | null>(null)
 const siteAssociation = computed(() => siteTarget.value ?? roleAssociation.value)
-function openAssociation(id: string) { siteTarget.value = id; view.value = 'site' }
+function openAssociation(id: string) { siteTarget.value = id; view.value = 'site'; authorOpen.value = null }
+// The account menu's profile and a new post leave an author's profile.
+watch(profileOpen, open => { if (open) authorOpen.value = null })
 watch(roleAssociation, () => { siteTarget.value = null })
 // A published post comes first on the home page, from wherever it was written.
 function published(post: Post) {
   composerOpen.value = false
   profileOpen.value = false
+  authorOpen.value = null
   publishedPost.value = post
   view.value = 'home'
 }
@@ -120,10 +125,11 @@ onMounted(refresh)
     <p v-else-if="error" role="alert">{{ error }}</p>
     <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
     <ProfileView v-if="profileOpen && !loading && !error" />
-    <div v-if="!loading && !error" v-show="!profileOpen" class="workspace-body">
+    <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
+    <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen" class="workspace-body">
       <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
         <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
-          :disabled="busy" @click="view = item.id">{{ item.name }}</button>
+          :disabled="busy" @click="view = item.id; authorOpen = null">{{ item.name }}</button>
       </nav>
       <PostFeed v-if="shownView === 'home'" :moderation="moderation" :link-associations="siteAllowed" @open-association="openAssociation" />
       <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
@@ -137,6 +143,6 @@ onMounted(refresh)
         <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
       </ul>
     </div>
-    <p v-if="!loading && !error && !profileOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
+    <p v-if="!loading && !error && !profileOpen && !authorOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
   </section>
 </template>

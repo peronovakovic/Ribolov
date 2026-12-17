@@ -36,13 +36,15 @@ public class PostBoard {
      * {@code own} marks the caller's own post, which they may remove; {@code authorPhotoUpdatedAt} is null while the
      * author has no profile photo.
      */
-    public record PostView(UUID id, UUID associationId, String associationName, String authorName, Instant authorPhotoUpdatedAt,
+    public record PostView(UUID id, UUID associationId, String associationName, UUID authorId, String authorName, Instant authorPhotoUpdatedAt,
                            String description, Instant createdAt, boolean own, List<Media> media, long likes, boolean liked,
                            long comments) {}
     /** The likes of a post after the caller liked it or took the like back. */
     public record Reaction(long likes, boolean liked) {}
     /** {@code own} marks the caller's own comment, which they may remove. */
-    public record CommentView(UUID id, String authorName, Instant authorPhotoUpdatedAt, String text, Instant createdAt, boolean own) {}
+    public record CommentView(UUID id, UUID authorId, String authorName, Instant authorPhotoUpdatedAt, String text, Instant createdAt, boolean own) {}
+    /** The public profile of a user with shown posts or comments: their name, photo and how many posts are shown. */
+    public record AuthorView(UUID id, String name, Instant photoUpdatedAt, long posts) {}
     public record NewComment(String text) {}
     /** One file of a new post, as it was uploaded; its type is read from its content. */
     public interface Upload { long size(); InputStream open() throws IOException; }
@@ -114,6 +116,11 @@ public class PostBoard {
      * with those published earlier.
      */
     public List<PostView> posts(PortalAccounts.Caller caller, UUID associationId, Instant before, boolean mine) {
+        return posts(caller, associationId, null, before, mine);
+    }
+
+    /** As above; with {@code authorId} only the shown posts of that user, for their public profile. */
+    public List<PostView> posts(PortalAccounts.Caller caller, UUID associationId, UUID authorId, Instant before, boolean mine) {
         return reading.execute(status -> {
             var me = own.account(caller).map(user -> user.getId()).orElse(null);
             if (mine && me == null) return List.<PostView>of();
@@ -129,11 +136,13 @@ public class PostBoard {
                             + " and o.type = :type and o.status = :status"
                             + (association == null ? "" : " and p.organization = :association")
                             + (mine ? " and p.author.id = :me" : "")
+                            + (authorId == null ? "" : " and p.author.id = :author")
                             + (before == null ? "" : " and p.createdAt < :before")
                             + " order by p.createdAt desc, p.id", Post.class)
                     .setParameter("type", OrganizationType.ASSOCIATION).setParameter("status", OrganizationStatus.ACTIVE);
             if (association != null) query.setParameter("association", association);
             if (mine) query.setParameter("me", me);
+            if (authorId != null) query.setParameter("author", authorId);
             if (before != null) query.setParameter("before", before);
             var posts = query.setMaxResults(PAGE).getResultList();
             if (!posts.isEmpty()) em.createQuery("select m from PostMedia m where m.post in :posts", PostMedia.class)
@@ -180,6 +189,39 @@ public class PostBoard {
             if (post.getRemovedAt() != null) throw new IllegalStateException("Post je već uklonjen.");
             post.removeByAdministrator(administrator, request == null ? null : request.reason(), now());
             em.flush();
+        });
+    }
+
+    /**
+     * The public profile of a user: shown only while they have a shown post or comment, with the name they last showed
+     * there. Nothing else of their account is shown.
+     */
+    public AuthorView author(PortalAccounts.Caller caller, UUID userId) {
+        return reading.execute(status -> {
+            portal.requireSiteReader(caller);
+            String shown = " and p.removedAt is null and o.type = :type and o.status = :status";
+            long count = em.createQuery("select count(p) from Post p join p.organization o where p.author.id = :user" + shown, Long.class)
+                    .setParameter("user", userId).setParameter("type", OrganizationType.ASSOCIATION)
+                    .setParameter("status", OrganizationStatus.ACTIVE).getSingleResult();
+            var name = em.createQuery("select p.authorName from Post p join p.organization o where p.author.id = :user" + shown
+                            + " order by p.createdAt desc", String.class)
+                    .setParameter("user", userId).setParameter("type", OrganizationType.ASSOCIATION)
+                    .setParameter("status", OrganizationStatus.ACTIVE).setMaxResults(1).getResultStream().findFirst()
+                    .or(() -> em.createQuery("select c.authorName from PostComment c join c.post p join p.organization o"
+                                    + " where c.author.id = :user and c.removedAt is null" + shown + " order by c.createdAt desc", String.class)
+                            .setParameter("user", userId).setParameter("type", OrganizationType.ASSOCIATION)
+                            .setParameter("status", OrganizationStatus.ACTIVE).setMaxResults(1).getResultStream().findFirst())
+                    .orElseThrow(() -> new EntityNotFoundException("Profil nije dostupan."));
+            var photo = own.photoUpdates(List.of(userId)).get(userId);
+            return new AuthorView(userId, name, photo, count);
+        });
+    }
+
+    /** The profile photo of a user with shown posts or comments. */
+    public java.util.Optional<OwnAccounts.Photo> authorPhotoOf(PortalAccounts.Caller caller, UUID userId) {
+        return reading.execute(status -> {
+            portal.requireSiteReader(caller);
+            return own.photoOf(userId);
         });
     }
 
@@ -286,12 +328,12 @@ public class PostBoard {
     }
 
     private CommentView comment(PostComment comment, boolean own, Instant photo) {
-        return new CommentView(comment.getId(), comment.getAuthorName(), photo, comment.getText(), comment.getCreatedAt(), own);
+        return new CommentView(comment.getId(), comment.getAuthor().getId(), comment.getAuthorName(), photo, comment.getText(), comment.getCreatedAt(), own);
     }
 
     private PostView view(Post post, boolean own, Instant authorPhoto, long likes, boolean liked, long comments) {
         var association = post.getOrganization();
-        return new PostView(post.getId(), association.getId(), association.getName(), post.getAuthorName(), authorPhoto, post.getDescription(),
+        return new PostView(post.getId(), association.getId(), association.getName(), post.getAuthor().getId(), post.getAuthorName(), authorPhoto, post.getDescription(),
                 post.getCreatedAt(), own, post.getMedia().stream()
                 .map(m -> new Media(m.getId(), m.getKind().name(), m.getContentType(), m.getSizeBytes())).toList(), likes, liked, comments);
     }

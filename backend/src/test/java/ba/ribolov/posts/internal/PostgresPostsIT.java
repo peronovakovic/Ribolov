@@ -161,8 +161,16 @@ class PostgresPostsIT {
         assertThat(board.comments(caller(other), post.id())).isEmpty();
         assertThat(rows("SELECT count(*) FROM posts.post_comment WHERE post_id = '" + post.id() + "' AND removed_at IS NOT NULL")).isEqualTo(2);
 
+        // The public profile of the author: their name and their shown posts; a user with nothing shown has none.
+        assertThat(board.author(caller(other), author)).satisfies(profile -> {
+            assertThat(profile.name()).isEqualTo(post.authorName()); assertThat(profile.posts()).isEqualTo(1); });
+        assertThat(board.posts(caller(other), null, author, null, false)).extracting(PostBoard.PostView::id).containsExactly(post.id());
+        assertThat(board.posts(caller(other), null, other, null, false)).isEmpty();
+        assertThatThrownBy(() -> board.author(caller(author), other)).isInstanceOf(EntityNotFoundException.class);
+
         // A removed post takes no likes or comments.
         board.removeOwn(caller(author), post.id());
+        assertThatThrownBy(() -> board.author(caller(other), author)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> board.like(caller(other), post.id(), true)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> board.comment(caller(other), post.id(), new PostBoard.NewComment("Kasno"))).isInstanceOf(EntityNotFoundException.class);
 

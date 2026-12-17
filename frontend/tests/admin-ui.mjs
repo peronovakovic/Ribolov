@@ -242,10 +242,19 @@ try {
     }
     if (path === '/api/v1/posts' || path.startsWith('/api/v1/posts/')) {
       // Posts are read and published without a role; the association administrator removes one in their role.
-      sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorName: 'Ana Marić', authorPhotoUpdatedAt: date, description: 'Klen sa Vrbasa',
+      sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorId: uuid(1600), authorName: 'Ana Marić', authorPhotoUpdatedAt: date, description: 'Klen sa Vrbasa',
         createdAt: date, own: false, likes: 2, liked: false, comments: 1, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] },
-        { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorName: 'Nikola Jovanović', authorPhotoUpdatedAt: null, description: 'Smuđ na Uni',
+        { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorId: uuid(1601), authorName: 'Nikola Jovanović', authorPhotoUpdatedAt: null, description: 'Smuđ na Uni',
           createdAt: date, own: false, likes: 0, liked: false, comments: 0, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
+      // The public profile of an author: name, photo and how many posts are shown.
+      if (path.startsWith('/api/v1/posts/authors/')) {
+        if (path.endsWith('/photo')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
+        const authorId = path.split('/')[5]
+        const theirs = sitePosts.filter(post => post.authorId === authorId)
+        calls.push({ method: 'GET', resource: 'posts/authors', context: req.headers()['x-access-context'] ?? '' })
+        if (!theirs.length) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"Profil nije dostupan."}' })
+        return respond({ id: authorId, name: theirs[0].authorName, photoUpdatedAt: theirs[0].authorPhotoUpdatedAt, posts: theirs.length })
+      }
       if (path.endsWith('/author-photo') || path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
       // Likes and comments are given without a role; the administrator of the association removes a comment in their role.
       const postId = path.split('/')[4]
@@ -258,7 +267,7 @@ try {
         return respond({ likes: post.likes, liked: post.liked })
       }
       if (path.includes('/comments')) {
-        postComments[postId] ??= postId === uuid(1500) ? [{ id: uuid(1530), authorName: 'Marko Petrović', authorPhotoUpdatedAt: null, text: 'Svaka čast!', createdAt: date, own: false }] : []
+        postComments[postId] ??= postId === uuid(1500) ? [{ id: uuid(1530), authorId: uuid(1603), authorName: 'Marko Petrović', authorPhotoUpdatedAt: null, text: 'Svaka čast!', createdAt: date, own: false }] : []
         if (req.method() === 'GET') return respond(postComments[postId])
         assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
         if (path.endsWith('/removal')) {
@@ -267,7 +276,7 @@ try {
           postComments[postId] = postComments[postId].filter(item => item.id !== commentId)
           return route.fulfill({ status: 204 })
         }
-        const comment = { id: uuid(1540 + postComments[postId].length), authorName: 'Test administrator', authorPhotoUpdatedAt: null,
+        const comment = { id: uuid(1540 + postComments[postId].length), authorId: uuid(1602), authorName: 'Test administrator', authorPhotoUpdatedAt: null,
           text: req.postDataJSON().text, createdAt: date, own: true }
         calls.push({ method: 'POST', resource: 'posts/comments', context: req.headers()['x-access-context'] ?? '', body: req.postDataJSON() })
         postComments[postId].push(comment)
@@ -278,7 +287,8 @@ try {
         const query = new URL(req.url()).searchParams
         const association = query.get('association')
         calls.push({ method: 'GET', resource: 'posts', context: '', query: new URL(req.url()).search })
-        return respond(sitePosts.filter(post => (!association || post.associationId === association) && (query.get('mine') !== 'true' || post.own)))
+        return respond(sitePosts.filter(post => (!association || post.associationId === association) && (query.get('mine') !== 'true' || post.own)
+          && (!query.get('author') || post.authorId === query.get('author'))))
       }
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       if (path === '/api/v1/posts') {
@@ -289,7 +299,7 @@ try {
         assert.ok(association, 'A post is published only with an association')
         const files = [...body.matchAll(/name="files"; filename="([^"]+)"\r\nContent-Type: ([^\r]+)/g)]
         const post = { id: uuid(1510 + sitePosts.length), associationId: association, associationName: association === orgId ? org.name : 'Udruženje Una',
-          authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true, likes: 0, liked: false, comments: 0,
+          authorId: uuid(1602), authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true, likes: 0, liked: false, comments: 0,
           media: files.map((file, index) => ({ id: uuid(1520 + index), kind: file[2].startsWith('video/') ? 'VIDEO' : 'IMAGE', contentType: file[2], size: 68 })) }
         calls.push({ method: 'POST', resource: 'posts', context: '', body: { association, description: post.description, files: files.map(file => file[1]) } })
         sitePosts.unshift(post)
@@ -927,6 +937,18 @@ try {
   await home.getByText('Klen sa Vrbasa').waitFor()
   await home.getByText('Smuđ na Uni').waitFor()
   assert.equal(calls.find(call => call.resource === 'posts').query, '', 'The home page reads the posts of every association')
+  // The name of an author opens their public profile: photo, name and their posts only; "Nazad" returns.
+  await home.locator('.post').filter({ hasText: 'Klen sa Vrbasa' }).getByRole('button', { name: 'Ana Marić' }).click()
+  const authorPage = page.locator('.author-profile')
+  await authorPage.getByRole('heading', { name: 'Ana Marić' }).waitFor()
+  await checkText(authorPage.locator('.profile-membership'), '1 objava')
+  assert.ok((await authorPage.locator('img.profile-photo').getAttribute('src')).startsWith('/api/v1/posts/authors/' + uuid(1600) + '/photo?v='))
+  await authorPage.getByText('Klen sa Vrbasa').waitFor()
+  assert.equal(await authorPage.getByText('Smuđ na Uni').count(), 0, 'Only the author’s posts are on their profile')
+  assert.ok(calls.some(call => call.resource === 'posts' && call.query === '?author=' + uuid(1600)))
+  assert.ok(!(await page.locator('.workspace-body').isVisible()), 'The profile takes the place of the tabs')
+  await authorPage.getByRole('button', { name: 'Nazad' }).click()
+  await home.getByText('Smuđ na Uni').waitFor()
   await toWork(page)
   // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
   for (const role of [sys, association]) {
@@ -961,7 +983,9 @@ try {
   assert.deepEqual(await firstPost.locator('.post-frame').evaluate(frame => [...frame.children].map(child => child.className)), ['post-author', 'post-media single'])
   assert.equal(await firstPost.locator('.post-author').evaluate(header => getComputedStyle(header).position), 'absolute', 'The author lies over the photo')
   assert.deepEqual(await firstPost.locator('.post-author > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
-    ['IMG.post-avatar', 'STRONG.', 'TIME.'])
+    ['BUTTON.post-author-link', 'TIME.'])
+  assert.deepEqual(await firstPost.locator('.post-author-link > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
+    ['IMG.post-avatar', 'STRONG.'])
   assert.ok((await firstPost.locator('img.post-avatar').getAttribute('src')).startsWith('/api/v1/posts/' + uuid(1500) + '/author-photo?v='))
   assert.equal(await firstPost.locator('.post-association > :first-child').evaluate(icon => icon.tagName.toLowerCase()), 'svg', 'A pin stands before the association')
   assert.equal(await posts.locator('.post-association').first().innerText(), org.name)
@@ -981,7 +1005,7 @@ try {
   await firstPost.getByLabel('Komentar', { exact: true }).fill('Lijep klen')
   await firstPost.getByRole('button', { name: 'Objavi', exact: true }).click()
   await firstPost.locator('.comment').getByText('Lijep klen').waitFor()
-  assert.deepEqual(await firstPost.locator('.comment-body strong').allInnerTexts(), ['Marko Petrović', 'Test administrator'])
+  assert.deepEqual(await firstPost.locator('.comment-author').allInnerTexts(), ['Marko Petrović', 'Test administrator'])
   assert.equal(await firstPost.getByLabel('Komentar', { exact: true }).inputValue(), '')
   assert.deepEqual(calls.find(call => call.resource === 'posts/comments').body, { text: 'Lijep klen' })
   await firstPost.locator('.comment').first().getByRole('button', { name: 'Ukloni' }).click()
@@ -1168,8 +1192,9 @@ try {
   await page.getByLabel('Razlog promjene').fill('Promjena rasporeda')
   await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
   await checkText(page, 'Promjena je sačuvana.')
-  assert.equal(await page.locator('.warden-list li').count(), 1)
+  // The list reloads after the change: wait for it before counting.
   await page.locator('.warden-list').getByText('Čuvar Petar').waitFor()
+  assert.equal(await page.locator('.warden-list li').count(), 1)
 
   // An operator works with the members of the association and has no administrative records; people have no tab of their own.
   await page.getByLabel('Aktivna uloga').selectOption(operator)

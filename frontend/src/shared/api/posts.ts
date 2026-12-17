@@ -8,7 +8,7 @@ export const publishedPost = ref<Post>()
 
 export interface PostMedia { id: string; kind: 'IMAGE' | 'VIDEO'; contentType: string; size: number }
 /** `own` marks the signed-in user's own post, which they may remove; `authorPhotoUpdatedAt` is null without a photo. */
-export interface Post { id: string; associationId: string; associationName: string; authorName: string; authorPhotoUpdatedAt: string | null
+export interface Post { id: string; associationId: string; associationName: string; authorId: string; authorName: string; authorPhotoUpdatedAt: string | null
   likes: number; liked: boolean; comments: number
   description: string
   createdAt: string; own: boolean; media: PostMedia[] }
@@ -23,9 +23,21 @@ export const POST_PAGE = 50
  * Without `associationId` the posts of every association, for the home page; with `mine` only the user's own, for their
  * profile. `before` continues with earlier ones.
  */
-export async function loadPosts(filter: { associationId?: string | null; mine?: boolean; before?: string }, signal?: AbortSignal): Promise<Post[]> {
+/** The public profile of an author open in the workspace; their own name opens the user's own profile instead. */
+export const authorOpen = ref<{ id: string; name: string } | null>(null)
+/** The public profile of a user with shown posts or comments. */
+export interface Author { id: string; name: string; photoUpdatedAt: string | null; posts: number }
+export async function loadAuthor(id: string, signal?: AbortSignal): Promise<Author> {
+  return (await send('/api/v1/posts/authors/' + encodeURIComponent(id), { signal })).json() as Promise<Author>
+}
+export function authorProfilePhotoUrl(author: Author): string | null {
+  return author.photoUpdatedAt
+    ? '/api/v1/posts/authors/' + encodeURIComponent(author.id) + '/photo?v=' + encodeURIComponent(author.photoUpdatedAt) : null
+}
+export async function loadPosts(filter: { associationId?: string | null; authorId?: string | null; mine?: boolean; before?: string }, signal?: AbortSignal): Promise<Post[]> {
   const query = new URLSearchParams()
   if (filter.associationId) query.set('association', filter.associationId)
+  if (filter.authorId) query.set('author', filter.authorId)
   if (filter.mine) query.set('mine', 'true')
   if (filter.before) query.set('before', filter.before)
   const response = await send('/api/v1/posts' + (query.size ? '?' + query : ''), { signal })
@@ -47,7 +59,7 @@ export async function removePost(id: string, context?: string, reason?: string):
   await send('/api/v1/posts/' + encodeURIComponent(id) + '/removal', { method: 'POST', headers, body: JSON.stringify({ reason: reason ?? null }) })
 }
 /** `own` marks the signed-in user's own comment, which they may remove. */
-export interface PostComment { id: string; authorName: string; authorPhotoUpdatedAt: string | null; text: string; createdAt: string; own: boolean }
+export interface PostComment { id: string; authorId: string; authorName: string; authorPhotoUpdatedAt: string | null; text: string; createdAt: string; own: boolean }
 export const COMMENT_MAX = 1000
 
 /** Likes a post, or takes the like back; returns how many likes it has now. */

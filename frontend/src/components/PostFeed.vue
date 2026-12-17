@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { authorPhotoUrl, loadPosts, POST_PAGE, postMediaUrl, publishedPost, removePost } from '../shared/api/posts'
 import type { Post } from '../shared/api/posts'
 import PostLikes from './PostLikes.vue'
+import { openAuthor } from '../shared/api/author'
 import PostComments from './PostComments.vue'
 
 // The posts, newest first: of every association on the home page, or of one on its site. The author removes their own,
@@ -10,7 +11,7 @@ import PostComments from './PostComments.vue'
 // the role context in which its administrator acts.
 // With `mine` only the user's own posts, for their profile. `linkAssociations` makes a post's association open its site.
 const props = defineProps<{ associationId?: string | null; associationName?: string; moderation?: Record<string, string>
-  mine?: boolean; linkAssociations?: boolean }>()
+  mine?: boolean; linkAssociations?: boolean; authorId?: string | null }>()
 const emit = defineEmits<{ 'open-association': [associationId: string] }>()
 const more = ref(false)
 const loadingMore = ref(false)
@@ -26,7 +27,7 @@ async function load() {
   request?.abort(); request = new AbortController()
   loading.value = true; error.value = ''
   try {
-    posts.value = await loadPosts({ associationId: props.associationId, mine: props.mine }, request.signal)
+    posts.value = await loadPosts({ associationId: props.associationId, authorId: props.authorId, mine: props.mine }, request.signal)
     more.value = posts.value.length >= POST_PAGE
     published(publishedPost.value)
   }
@@ -40,7 +41,7 @@ async function loadMore() {
   if (!last || loadingMore.value) return
   loadingMore.value = true; error.value = ''
   try {
-    const earlier = (await loadPosts({ associationId: props.associationId, mine: props.mine, before: last.createdAt })).filter(post => !posts.value.some(item => item.id === post.id))
+    const earlier = (await loadPosts({ associationId: props.associationId, authorId: props.authorId, mine: props.mine, before: last.createdAt })).filter(post => !posts.value.some(item => item.id === post.id))
     posts.value = [...posts.value, ...earlier]
     more.value = earlier.length >= POST_PAGE
   } catch (cause) {
@@ -49,7 +50,7 @@ async function loadMore() {
 }
 // A post just published here comes first, said once.
 function published(post: Post | undefined) {
-  if (!post || (props.associationId && post.associationId !== props.associationId)) return
+  if (!post || (props.associationId && post.associationId !== props.associationId) || props.authorId) return
   if (!posts.value.some(item => item.id === post.id)) posts.value = [post, ...posts.value]
   notice.value = { text: 'Post je objavljen.' }
   publishedPost.value = undefined
@@ -77,21 +78,22 @@ function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice
 function when(value: string) {
   return new Date(value).toLocaleString('sr-Latn-BA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
-watch(() => props.associationId, () => { notice.value = undefined; removing.value = undefined; void load() }, { immediate: true })
+watch(() => [props.associationId, props.authorId], () => { notice.value = undefined; removing.value = undefined; void load() }, { immediate: true })
 watch(publishedPost, post => { if (!loading.value) published(post) })
 onBeforeUnmount(() => request?.abort())
 </script>
 
 <template>
-  <section class="posts" :class="{ home: !associationId && !mine, mine }" aria-labelledby="posts-heading">
+  <section class="posts" :class="{ home: !associationId && !mine && !authorId, mine: mine || authorId }" aria-labelledby="posts-heading">
     <h3 v-if="mine" id="posts-heading">Moje objave</h3>
+    <h3 v-else-if="authorId" id="posts-heading">Objave</h3>
     <h3 v-else-if="!associationId" id="posts-heading" class="sr-only">Objave</h3>
     <h4 v-else id="posts-heading">Postovi</h4>
     <p v-if="notice" class="admin-notice" role="status">{{ notice.text }}</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <button class="secondary" @click="load">Pokušaj ponovo</button></div>
     <p v-if="loading" role="status">Učitavanje objava…</p>
-    <p v-else-if="!posts.length && !error" class="scope-label">{{ mine ? 'Još niste ništa objavili. Objavu dodajete dugmetom „+” pored svoje slike.'
+    <p v-else-if="!posts.length && !error" class="scope-label">{{ authorId ? 'Nema prikazanih objava.' : mine ? 'Još niste ništa objavili. Objavu dodajete dugmetom „+” pored svoje slike.'
       : associationId ? 'Još nema postova o udruženju ' + associationName + '.'
       : 'Još nema objava. Objavite prvu dugmetom „+” pored svoje slike.' }}</p>
     <ul v-else class="post-list">
@@ -99,10 +101,14 @@ onBeforeUnmount(() => request?.abort())
         <!-- The author stands over the photos, with their small profile photo on the left, as on a social network. -->
         <div class="post-frame">
           <header class="post-author">
-            <img v-if="authorPhotoUrl(post) && !brokenPhotos.has(post.id)" class="post-avatar" :src="authorPhotoUrl(post)!" alt=""
-              @error="brokenPhotos = new Set([...brokenPhotos, post.id])">
-            <span v-else class="post-avatar" aria-hidden="true">{{ initials(post.authorName) }}</span>
-            <strong>{{ post.authorName }}</strong>
+            <!-- The photo and the name open the author's profile, as on a social network. -->
+            <button type="button" class="post-author-link" :title="'Profil: ' + post.authorName"
+              @click="openAuthor({ id: post.authorId, name: post.authorName }, post.own)">
+              <img v-if="authorPhotoUrl(post) && !brokenPhotos.has(post.id)" class="post-avatar" :src="authorPhotoUrl(post)!" alt=""
+                @error="brokenPhotos = new Set([...brokenPhotos, post.id])">
+              <span v-else class="post-avatar" aria-hidden="true">{{ initials(post.authorName) }}</span>
+              <strong>{{ post.authorName }}</strong>
+            </button>
             <time :datetime="post.createdAt">{{ when(post.createdAt) }}</time>
           </header>
           <div class="post-media" :class="{ single: post.media.length === 1 }">

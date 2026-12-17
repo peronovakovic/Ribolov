@@ -58,6 +58,10 @@ Svaki post redom prikazuje:
 4. opis;
 5. komentari: „Pogledaj komentare (n)” ih otvara, od najstarijeg, a polje „Dodajte komentar…” dodaje novi (do 1000 znakova).
 
+## Profil autora
+
+Klik na ime ili profilnu sliku autora objave, ili na ime autora komentara, otvara njegov javni profil: profilnu sliku, ime, broj objava i njegove prikazane objave, od najnovije. Ostali podaci naloga (članstvo, dozvole, e-mail) nisu javni. Javni profil postoji dok korisnik ima bar jednu prikazanu objavu ili komentar. Klik na svoje ime otvara vlastiti profil. „Nazad” vraća na prethodnu stranicu.
+
 ## Sviđanja i komentari
 
 Svaki prijavljeni korisnik, i bez uloge, jednom označava da mu se prikazani post sviđa i to može povući. Svi vide broj sviđanja, a srce je ispunjeno ako se post sviđa i njemu. Komentar uklanja njegov autor, a administrator udruženja označenog na postu uklanja svaki komentar na tom postu. Uklonjen komentar ostaje zabilježen u bazi, ali se više ne prikazuje. Uklonjen post ne prima ni sviđanja ni komentare. Pravila su provedena i u bazi (migracija V025): sviđanje ili komentar ne može se upisati u ime drugog korisnika.

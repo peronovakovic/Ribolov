@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import { addComment, COMMENT_MAX, commentPhotoUrl, loadComments, removeComment } from '../shared/api/posts'
 import type { Post, PostComment } from '../shared/api/posts'
+import { openAuthor } from '../shared/api/author'
 
 // The comments on a post: "Pogledaj komentare" opens them, oldest first, and the field below adds one. The author of a
 // comment removes it; so does the administrator of the post's association, in that role.
@@ -69,7 +70,8 @@ watch(() => props.focus, async () => {
           alt="" @error="brokenPhotos = new Set([...brokenPhotos, comment.id])">
         <span v-else class="comment-avatar" aria-hidden="true">{{ initials(comment.authorName) }}</span>
         <div class="comment-body">
-          <p><strong>{{ comment.authorName }}</strong> {{ comment.text }}</p>
+          <p><button type="button" class="comment-author" :title="'Profil: ' + comment.authorName"
+            @click="openAuthor({ id: comment.authorId, name: comment.authorName }, comment.own)">{{ comment.authorName }}</button> {{ comment.text }}</p>
           <small><time :datetime="comment.createdAt">{{ when(comment.createdAt) }}</time>
             <button v-if="comment.own || moderatorContext" type="button" class="text-button" @click="remove(comment)">Ukloni</button></small>
         </div>
