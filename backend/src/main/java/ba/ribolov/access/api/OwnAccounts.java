@@ -34,6 +34,18 @@ public interface OwnAccounts {
      */
     java.util.Map<java.util.UUID, Instant> photoUpdates(java.util.Collection<java.util.UUID> users);
 
+    /** An active user as their public profile names them. */
+    record PublicUser(java.util.UUID id, String name) {}
+
+    /**
+     * Active users whose name holds the search, by name, while the current transaction reads the web site. The search
+     * is already folded: lower case, without diacritics and with đ as dj.
+     */
+    java.util.List<PublicUser> searchUsers(String foldedSearch, int size);
+
+    /** The name of an active user, while the current transaction reads the web site. */
+    Optional<String> publicName(java.util.UUID user);
+
     /** The photo of a user, when the current transaction may read it. */
     Optional<Photo> photoOf(java.util.UUID user);
 

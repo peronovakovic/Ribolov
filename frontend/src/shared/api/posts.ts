@@ -25,7 +25,7 @@ export const POST_PAGE = 50
  */
 /** The search of associations and users, open in the workspace. */
 export const searchOpen = ref(false)
-/** Users shown on the site whose name holds the search, at most twenty. */
+/** Active users whose name holds the search, at most twenty. */
 export async function searchAuthors(search: string, signal?: AbortSignal): Promise<Author[]> {
   return (await send('/api/v1/posts/authors?search=' + encodeURIComponent(search), { signal })).json() as Promise<Author[]>
 }

@@ -66,19 +66,19 @@ Na dnu ekrana, u svim dijelovima aplikacije, pluta panel s četiri dugmeta, kao 
 Lupa otvara polje „Pretražite udruženja i korisnike”. Rezultati se pojavljuju dok se kuca, u dvije grupe:
 
 - **Udruženja** – aktivna udruženja čiji naziv sadrži upisani tekst; klik otvara web stranicu udruženja, i korisniku koji nema karticu „Web site”;
-- **Korisnici** – najviše 20 korisnika koji se na stranici vide po objavi, komentaru ili sviđanju, sa slikom i brojem objava; klik otvara profil. Ostali nalozi se pretragom ne mogu naći.
+- **Korisnici** – svi aktivni korisnici čije ime sadrži upisani tekst, najviše 20, sa slikom i brojem objava; klik otvara profil. Deaktivirani nalozi se ne nalaze.
 
 Velika i mala slova i kvačice se ne razlikuju: „trebisnjica” nalazi „Trebišnjica”, a „dj” nalazi „đ”.
 
 ## Profil autora
 
-Klik na ime ili profilnu sliku autora objave, ili na ime autora komentara, otvara njegov javni profil, složen kao vlastiti: profilna slika lijevo, desno ime, ispod broj objava, ispod toga udruženje čiji je član danas ili „Gost”, a ispod njegove prikazane objave, od najnovije. Ostali podaci naloga (dozvole, e-mail, pojedinosti članstva) nisu javni; članstvo se pokazuje samo za korisnika koji se na stranici vidi po objavi, komentaru ili sviđanju (migracija V027). Javni profil postoji dok korisnik ima bar jednu prikazanu objavu ili komentar. Klik na svoje ime otvara vlastiti profil.
+Klik na ime ili profilnu sliku autora objave, ili na ime autora komentara, otvara njegov javni profil, složen kao vlastiti: profilna slika lijevo, desno ime, ispod broj objava, ispod toga udruženje čiji je član danas ili „Gost”, a ispod njegove prikazane objave, od najnovije. Ostali podaci naloga (dozvole, e-mail, pojedinosti članstva) nisu javni; članstvo se pokazuje za svakog aktivnog korisnika (migracije V027 i V028). Svaki aktivni korisnik ima javni profil, i bez objava (migracija V028). Klik na svoje ime otvara vlastiti profil.
 
 ## Sviđanja i komentari
 
 Svaki prijavljeni korisnik, i bez uloge, jednom označava da mu se prikazani post sviđa i to može povući. Svi vide broj sviđanja, a srce je ispunjeno ako se post sviđa i njemu. Komentar uklanja njegov autor, a administrator udruženja označenog na postu uklanja svaki komentar na tom postu. Uklonjen komentar ostaje zabilježen u bazi, ali se više ne prikazuje. Uklonjen post ne prima ni sviđanja ni komentare. Sviđanje pamti ime korisnika iz trenutka kad ga je dao, kao i post i komentar (migracija V026). Ko god da lajkuje prikazani post, njegova profilna slika i javni profil (bez objava, ako ih nema) vidljivi su drugima. Pravila su provedena i u bazi (migracija V025): sviđanje ili komentar ne može se upisati u ime drugog korisnika.
 
-Profilnu sliku autora vidi svaki prijavljeni korisnik dok autor ima bar jednu prikazanu objavu (migracija V024). Ostale profilne slike vidi samo njihov vlasnik.
+Profilnu sliku svakog aktivnog korisnika vidi svaki prijavljeni korisnik, uz objave, komentare, sviđanja, pretragu i javni profil (migracije V024 i V028).
 
 ## Uklanjanje
 

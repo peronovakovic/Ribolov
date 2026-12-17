@@ -94,7 +94,7 @@ class PostgresPostsIT {
         assertThat(post.media()).extracting(PostBoard.Media::contentType).containsExactly("image/png", "video/mp4");
         assertThat(files()).isEqualTo(filesBefore + 2);
 
-        // The author is shown with their profile photo; the photo of a user without a shown post stays their own.
+        // The author is shown with their profile photo; every active user's photo is public, a deactivated one's is not.
         execute("INSERT INTO access.account_photo(user_id,content_type,content,updated_at) VALUES (?,'image/png',?,CURRENT_TIMESTAMP)", author, PNG);
         execute("INSERT INTO access.account_photo(user_id,content_type,content,updated_at) VALUES (?,'image/png',?,CURRENT_TIMESTAMP)", other, PNG);
         assertThat(board.posts(caller(other), a, null, false)).singleElement().satisfies(view -> assertThat(view.authorPhotoUpdatedAt()).isNotNull());
@@ -102,8 +102,13 @@ class PostgresPostsIT {
         try (var connection = runtime.getConnection()) {
             connection.setAutoCommit(false);
             mode(connection, author, true, false);
+            assertThat(rows(connection, "SELECT count(*) FROM access.account_photo WHERE user_id IN ('" + author + "','" + other + "')")).isEqualTo(2);
+            connection.rollback();
+            execute("UPDATE access.application_user SET active = false WHERE id = ?", other);
+            mode(connection, author, true, false);
             assertThat(rows(connection, "SELECT count(*) FROM access.account_photo WHERE user_id IN ('" + author + "','" + other + "')")).isOne();
             connection.rollback();
+            execute("UPDATE access.application_user SET active = true WHERE id = ?", other);
         }
 
         // The site of A shows it to everyone, marking the author's own; the site of B does not.
@@ -171,7 +176,8 @@ class PostgresPostsIT {
             assertThat(profile.name()).isEqualTo(post.authorName()); assertThat(profile.posts()).isEqualTo(1); });
         assertThat(board.posts(caller(other), null, author, null, false)).extracting(PostBoard.PostView::id).containsExactly(post.id());
         assertThat(board.posts(caller(other), null, other, null, false)).isEmpty();
-        assertThatThrownBy(() -> board.author(caller(author), other)).isInstanceOf(EntityNotFoundException.class);
+        assertThat(board.author(caller(author), other)).satisfies(profile -> {
+            assertThat(profile.name()).isEqualTo("Drugi"); assertThat(profile.posts()).isZero(); });
         // A search finds a shown user by part of the name, without case or diacritics; a blank search finds nobody.
         String part = post.authorName().substring(0, Math.min(3, post.authorName().length())).toUpperCase(java.util.Locale.ROOT);
         assertThat(board.searchAuthors(caller(other), part)).extracting(PostBoard.AuthorView::id).contains(author);
@@ -180,7 +186,13 @@ class PostgresPostsIT {
 
         // A removed post takes no likes or comments.
         board.removeOwn(caller(author), post.id());
-        assertThatThrownBy(() -> board.author(caller(other), author)).isInstanceOf(EntityNotFoundException.class);
+        // A user without posts still has a public profile; a deactivated one has none and is found by nobody.
+        assertThat(board.author(caller(other), author).posts()).isZero();
+        execute("UPDATE access.application_user SET active = false WHERE id = ?", other);
+        assertThatThrownBy(() -> board.author(caller(author), other)).isInstanceOf(EntityNotFoundException.class);
+        assertThat(board.searchAuthors(caller(author), "drugi")).extracting(PostBoard.AuthorView::id).doesNotContain(other);
+        execute("UPDATE access.application_user SET active = true WHERE id = ?", other);
+        assertThat(board.searchAuthors(caller(author), "DRUGI")).extracting(PostBoard.AuthorView::id).contains(other);
         assertThatThrownBy(() -> board.like(caller(other), post.id(), true)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> board.comment(caller(other), post.id(), new PostBoard.NewComment("Kasno"))).isInstanceOf(EntityNotFoundException.class);
 

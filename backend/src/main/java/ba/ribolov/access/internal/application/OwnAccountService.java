@@ -46,6 +46,19 @@ class OwnAccountService implements OwnAccounts {
         return found;
     }
 
+    @SuppressWarnings("unchecked")
+    public java.util.List<PublicUser> searchUsers(String foldedSearch, int size) {
+        if (foldedSearch == null || foldedSearch.isBlank()) return java.util.List.of();
+        java.util.List<Object[]> rows = em.createNativeQuery("SELECT id, name FROM access.search_users(CAST(?1 AS varchar), ?2)")
+                .setParameter(1, foldedSearch).setParameter(2, size).getResultList();
+        return rows.stream().map(row -> new PublicUser((java.util.UUID) row[0], (String) row[1])).toList();
+    }
+
+    public Optional<String> publicName(java.util.UUID user) {
+        Object name = em.createNativeQuery("SELECT access.public_user_name(?1)").setParameter(1, user).getSingleResult();
+        return Optional.ofNullable((String) name);
+    }
+
     public Optional<Photo> photoOf(java.util.UUID user) {
         return Optional.ofNullable(em.find(AccountPhoto.class, user))
                 .map(photo -> new Photo(photo.getContentType(), photo.getContent(), photo.getUpdatedAt()));

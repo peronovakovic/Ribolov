@@ -217,6 +217,7 @@ public class PostBoard {
                                     + " where l.user.id = :user" + shown + " order by l.createdAt desc", String.class)
                             .setParameter("user", userId).setParameter("type", OrganizationType.ASSOCIATION)
                             .setParameter("status", OrganizationStatus.ACTIVE).setMaxResults(1).getResultStream().findFirst())
+                    .or(() -> own.publicName(userId))
                     .orElseThrow(() -> new EntityNotFoundException("Profil nije dostupan."));
             var photo = own.photoUpdates(List.of(userId)).get(userId);
             return new AuthorView(userId, name, photo, count);
@@ -227,37 +228,26 @@ public class PostBoard {
     static final int SEARCH_LIMIT = 20;
 
     /**
-     * Finds users by name among those shown on the site by a post, comment or like, with the name they last showed there;
-     * letters are compared without case and diacritics ("sar" finds "Šarić"). Nobody else is found.
+     * Finds active users by name, every one of them; letters are compared without case and diacritics ("sar" finds
+     * "Šarić"). Each comes with their photo and how many of their posts are shown.
      */
     public List<AuthorView> searchAuthors(PortalAccounts.Caller caller, String search) {
         String wanted = fold(search == null ? "" : search.strip());
         if (wanted.isEmpty()) return List.of();
+        if (wanted.length() > 100) throw new IllegalArgumentException("Pretraga je preduga.");
         return reading.execute(status -> {
             portal.requireSiteReader(caller);
-            String shown = " and p.removedAt is null and o.type = :type and o.status = :status";
-            var names = new java.util.HashMap<UUID, Object[]>();   // user -> {name, time}
+            var users = own.searchUsers(wanted, SEARCH_LIMIT);
+            if (users.isEmpty()) return List.<AuthorView>of();
+            var ids = users.stream().map(OwnAccounts.PublicUser::id).toList();
             var posts = new java.util.HashMap<UUID, Long>();
-            java.util.function.Consumer<Object[]> keep = row -> {
-                var known = names.get((UUID) row[0]);
-                if (known == null || ((Instant) row[2]).isAfter((Instant) known[1])) names.put((UUID) row[0], new Object[] {row[1], row[2]});
-            };
-            for (String query : List.of(
-                    "select p.author.id, p.authorName, p.createdAt from Post p join p.organization o where 1 = 1" + shown,
-                    "select c.author.id, c.authorName, c.createdAt from PostComment c join c.post p join p.organization o where c.removedAt is null" + shown,
-                    "select l.user.id, l.userName, l.createdAt from PostLike l join l.post p join p.organization o where 1 = 1" + shown)) {
-                em.createQuery(query, Object[].class).setParameter("type", OrganizationType.ASSOCIATION)
-                        .setParameter("status", OrganizationStatus.ACTIVE).getResultList().forEach(row -> {
-                            keep.accept(row);
-                            if (query.startsWith("select p.")) posts.merge((UUID) row[0], 1L, Long::sum);
-                        });
-            }
-            var found = names.entrySet().stream().filter(entry -> fold((String) entry.getValue()[0]).contains(wanted))
-                    .sorted(java.util.Comparator.comparing(entry -> fold((String) entry.getValue()[0])))
-                    .limit(SEARCH_LIMIT).toList();
-            var photos = own.photoUpdates(found.stream().map(java.util.Map.Entry::getKey).toList());
-            return found.stream().map(entry -> new AuthorView(entry.getKey(), (String) entry.getValue()[0], photos.get(entry.getKey()),
-                    posts.getOrDefault(entry.getKey(), 0L))).toList();
+            em.createQuery("select p.author.id, count(p) from Post p join p.organization o where p.author.id in :ids"
+                            + " and p.removedAt is null and o.type = :type and o.status = :status group by p.author.id", Object[].class)
+                    .setParameter("ids", ids).setParameter("type", OrganizationType.ASSOCIATION)
+                    .setParameter("status", OrganizationStatus.ACTIVE).getResultList()
+                    .forEach(row -> posts.put((UUID) row[0], (Long) row[1]));
+            var photos = own.photoUpdates(ids);
+            return users.stream().map(user -> new AuthorView(user.id(), user.name(), photos.get(user.id()), posts.getOrDefault(user.id(), 0L))).toList();
         });
     }
 

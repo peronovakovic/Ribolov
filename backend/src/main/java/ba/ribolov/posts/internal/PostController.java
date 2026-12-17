@@ -38,7 +38,7 @@ class PostController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(java.util.Map.of("posts", board.ownCount(PortalAccounts.Caller.from(user))));
     }
 
-    /** Users shown on the site whose name holds the search, at most twenty. */
+    /** Active users whose name holds the search, at most twenty. */
     @GetMapping("/authors")
     ResponseEntity<List<PostBoard.AuthorView>> searchAuthors(@AuthenticationPrincipal OidcUser user,
             @RequestParam(required = false) String search) {

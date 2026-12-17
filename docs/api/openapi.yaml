@@ -4952,7 +4952,7 @@ paths:
     get:
       operationId: listPublicMemberships
       summary: Udruženja čiji je korisnik danas član, za njegov javni profil
-      description: Prazno za gosta, i za korisnika koji se na stranici ne vidi po objavi, komentaru ili sviđanju.
+      description: Prazno za gosta i za deaktiviran nalog.
       security:
       - webSession: []
       parameters:
@@ -4973,7 +4973,7 @@ paths:
   /api/v1/posts/authors:
     get:
       operationId: searchPostAuthors
-      summary: Pretraga korisnika koji se na stranici vide po objavi, komentaru ili sviđanju
+      summary: Pretraga svih aktivnih korisnika po imenu
       description: Bez obzira na velika i mala slova i kvačice; najviše 20, po imenu. Prazna pretraga ne nalazi nikoga.
       security:
       - webSession: []
@@ -5015,7 +5015,7 @@ paths:
                   name: {type: string}
                   photoUpdatedAt: {type: [string, 'null'], format: date-time}
                   posts: {type: integer, minimum: 0}
-        '404': {description: Korisnik nema prikazanih objava, komentara ni sviđanja}
+        '404': {description: Korisnik ne postoji ili nalog nije aktivan}
   /api/v1/posts/authors/{userId}/photo:
     get:
       operationId: getPostAuthorProfilePhoto

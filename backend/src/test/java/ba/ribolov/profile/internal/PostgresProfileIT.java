@@ -113,9 +113,12 @@ class PostgresProfileIT {
     }
 
     @Test
-    void anotherUserSeesTheMembershipsOfAUserShownOnTheSite() throws Exception {
-        // Before the member is shown by a post, nobody else learns their memberships; after, every signed-in user does.
+    void anotherUserSeesTheMembershipsOfAnActiveUser() throws Exception {
+        // Every signed-in user sees the memberships of an active user, with or without posts; a deactivated one shows none.
+        assertThat(profiles.publicMemberships(caller(guest, null), member)).extracting(OwnProfile.Association::name).containsExactly("Profil A " + tag);
+        execute("UPDATE access.application_user SET active = false WHERE id = ?", member);
         assertThat(profiles.publicMemberships(caller(guest, null), member)).isEmpty();
+        execute("UPDATE access.application_user SET active = true WHERE id = ?", member);
         owner.setAutoCommit(false);
         UUID post = UUID.randomUUID();
         execute("INSERT INTO posts.post(id,author_id,author_name,organization_id,description,created_at) VALUES (?,?,'Marko',?,'Ulov',CURRENT_TIMESTAMP)", post, member, b);

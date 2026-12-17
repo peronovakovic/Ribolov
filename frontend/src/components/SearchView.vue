@@ -7,7 +7,7 @@ import type { SiteAssociation } from '../shared/api/site'
 import { openAuthor } from '../shared/api/author'
 
 // The search behind the magnifier of the floating panel: associations open their web site and users their profile.
-// Users are found only among those shown on the site by a post, comment or like.
+// Every active user can be found.
 const emit = defineEmits<{ 'open-association': [associationId: string] }>()
 const text = ref('')
 const associations = ref<SiteAssociation[]>([])
