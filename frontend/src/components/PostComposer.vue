@@ -4,6 +4,7 @@ import { loadSiteAssociations } from '../shared/api/site'
 import { POST_LIMITS, POST_TYPES, publishPost, sizeLabel } from '../shared/api/posts'
 import type { Post } from '../shared/api/posts'
 import type { SiteAssociation } from '../shared/api/site'
+import AssociationPicker from './AssociationPicker.vue'
 
 // A new post: photos, videos or both with a description. The fishing association is chosen from the list and is
 // required; until it is chosen the post is not published. It opens as a dialog over whatever the user was doing.
@@ -70,13 +71,12 @@ onBeforeUnmount(() => files.value.forEach(item => URL.revokeObjectURL(item.url))
   <dialog ref="dialog" class="post-dialog" aria-labelledby="post-composer-heading" @cancel="cancel">
   <form class="post-composer" @submit.prevent="publish">
     <h4 id="post-composer-heading">Novi post</h4>
-    <label><span>Ribolovačko udruženje <span class="required" aria-hidden="true">*</span></span>
-      <select v-model="associationId" required :disabled="saving" aria-describedby="post-association-hint">
-        <option value="" disabled>Odaberite udruženje…</option>
-        <option v-for="item in associations" :key="item.id" :value="item.id">{{ item.name }}</option>
-      </select>
+    <div class="post-field">
+      <label for="post-association">Ribolovačko udruženje <span class="required" aria-hidden="true">*</span></label>
+      <AssociationPicker v-model="associationId" input-id="post-association" :associations="associations" :disabled="saving"
+        describedby="post-association-hint" />
       <small id="post-association-hint">Post se objavljuje na stranici označenog udruženja.</small>
-    </label>
+    </div>
     <label>Opis
       <textarea v-model="description" rows="4" :maxlength="POST_LIMITS.description" required :disabled="saving"
         placeholder="Gdje, šta i kako ste ulovili…"></textarea>

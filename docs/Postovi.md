@@ -8,9 +8,12 @@ Post se sastoji od:
 
 - **slika, videa ili oboje:** najmanje jedan fajl, a najviše 10;
 - **opisa:** obavezan, do 2000 znakova;
-- **ribolovačkog udruženja:** obavezno. Korisnik ga bira iz padajuće liste aktivnih udruženja.
+- **ribolovačkog udruženja:** obavezno. Korisnik ga bira iz liste aktivnih udruženja:
+  - klik u polje pokaže sva udruženja;
+  - kucanjem se lista sužava na udruženja čiji naziv sadrži upisani tekst, bilo gdje u nazivu, bez obzira na velika i mala slova i na kvačice (`vr` nađe „Vrbas”, a `drina` nađe i „Drina” i „DRINA”);
+  - udruženje se bira klikom ili strelicama i tipkom Enter. Samo upisan tekst, bez izbora iz liste, ne označava udruženje.
 
-Post se ne može objaviti dok udruženje nije označeno. Lista ne nudi unaprijed izabrano udruženje, pa korisnik mora sam odabrati jedno. Dok udruženje, opis ili fajl nedostaju, dugme „Objavi post” je onemogućeno i forma kaže šta još treba. Server odbija isti zahtjev bez udruženja i za udruženje koje nije aktivno.
+Post se ne može objaviti dok udruženje nije označeno. Polje je na početku prazno, pa korisnik mora sam odabrati udruženje. Dok udruženje, opis ili fajl nedostaju, dugme „Objavi post” je onemogućeno i forma kaže šta još treba. Server odbija isti zahtjev bez udruženja i za udruženje koje nije aktivno.
 
 Dozvoljeni fajlovi:
 

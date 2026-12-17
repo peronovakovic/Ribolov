@@ -942,7 +942,26 @@ try {
   assert.ok(await publishButton.isDisabled(), 'A post is not published without an association')
   await checkText(page, 'Da biste objavili post, označite udruženje.')
   assert.ok(!calls.some(call => call.method === 'POST' && call.resource === 'posts'))
-  await composer.getByLabel(/Ribolovačko udruženje/).selectOption({ label: 'Udruženje Una' })
+  // Opening the field shows every association; typing narrows them by any part of the name, regardless of case and
+  // diacritics. Typed text alone chooses nothing.
+  const picker = composer.getByRole('combobox', { name: /Ribolovačko udruženje/ })
+  await picker.click()
+  const options = page.getByRole('listbox', { name: 'Udruženja' }).getByRole('option')
+  assert.deepEqual(await options.allInnerTexts(), [org.name, 'Udruženje Una'], 'Every association is listed')
+  await picker.fill('UDRUZENJE U')
+  assert.deepEqual(await options.allInnerTexts(), ['Udruženje Una'])
+  await picker.fill('una')
+  assert.ok(await publishButton.isDisabled(), 'Typed text alone chooses no association')
+  await picker.fill('zzz')
+  await checkText(page, 'Nema udruženja čiji naziv sadrži „zzz”.')
+  await picker.fill('un')
+  assert.deepEqual(await options.allInnerTexts(), ['Udruženje Una'])
+  await options.first().click()
+  assert.equal(await picker.inputValue(), 'Udruženje Una')
+  assert.equal(await page.getByRole('listbox', { name: 'Udruženja' }).isVisible(), false, 'Picking closes the list')
+  // The keyboard picks too: down to the first match, Enter chooses it.
+  await picker.fill('una'); await picker.press('Enter')
+  assert.equal(await picker.inputValue(), 'Udruženje Una')
   await publishButton.click()
   // The published post opens the site of the association it is marked with.
   await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
