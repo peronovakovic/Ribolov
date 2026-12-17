@@ -34,8 +34,23 @@ public class OwnProfile {
 
     private final EntityManager em;
     private final OwnAccounts accounts;
+    private final PortalAccounts portal;
     private final Clock clock;
-    public OwnProfile(EntityManager em, OwnAccounts accounts, Clock clock) { this.em = em; this.accounts = accounts; this.clock = clock; }
+    public OwnProfile(EntityManager em, OwnAccounts accounts, PortalAccounts portal, Clock clock) {
+        this.em = em; this.accounts = accounts; this.portal = portal; this.clock = clock;
+    }
+
+    /**
+     * The associations whose member another user is today, for their public profile; the database shows them only for a
+     * user shown on the web site by a post, comment or like, and an empty list otherwise (a guest).
+     */
+    @SuppressWarnings("unchecked")
+    public List<Association> publicMemberships(PortalAccounts.Caller caller, UUID userId) {
+        portal.requireSiteReader(caller);
+        List<Object[]> rows = em.createNativeQuery("SELECT id, name FROM membership.public_memberships(?1)")
+                .setParameter(1, userId).getResultList();
+        return rows.stream().map(row -> new Association((UUID) row[0], (String) row[1])).toList();
+    }
 
     public Profile profile(PortalAccounts.Caller caller) {
         var account = accounts.account(caller);

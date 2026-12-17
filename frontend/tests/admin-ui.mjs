@@ -231,6 +231,11 @@ try {
       return respond({ name: ownMember ? 'Marko Šarić-Ilić' : 'Test administrator', photoUpdatedAt: ownPhoto ? date : null,
         memberOf: ownMember ? [{ id: orgId, name: org.name }] : [] })
     }
+    if (path.startsWith('/api/v1/profiles/')) {
+      assert.ok(!req.headers()['x-access-context'], 'A profile is read without a role')
+      calls.push({ method: 'GET', resource: 'profiles/memberships', context: '' })
+      return respond(path.split('/')[4] === uuid(1600) ? [{ id: orgId, name: org.name }] : [])
+    }
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
     if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts : contexts)
     if (path === '/api/v1/portal/permits') {
@@ -247,6 +252,7 @@ try {
         { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorId: uuid(1601), authorName: 'Nikola Jovanović', authorPhotoUpdatedAt: null, description: 'Smuđ na Uni',
           createdAt: date, own: false, likes: 0, liked: false, comments: 0, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
       // The public profile of an author: name, photo and how many posts are shown.
+      if (path === '/api/v1/posts/mine/count') return respond({ posts: sitePosts.filter(post => post.own).length })
       if (path.startsWith('/api/v1/posts/authors/')) {
         if (path.endsWith('/photo')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
         const authorId = path.split('/')[5]
@@ -946,7 +952,13 @@ try {
   await home.locator('.post').filter({ hasText: 'Klen sa Vrbasa' }).getByRole('button', { name: 'Ana Marić' }).click()
   const authorPage = page.locator('.author-profile')
   await authorPage.getByRole('heading', { name: 'Ana Marić' }).waitFor()
-  await checkText(authorPage.locator('.profile-membership'), '1 objava')
+  await checkText(authorPage.locator('.profile-posts'), '1 objava')
+  await checkText(authorPage.locator('.profile-membership'), 'Član udruženja ' + org.name)
+  assert.deepEqual(await authorPage.locator('.profile-head > *').evaluateAll(items => items.map(item => item.className)), ['profile-photo', 'profile-facts'])
+  assert.deepEqual(await authorPage.locator('.profile-facts > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
+    ['H2.', 'P.profile-posts', 'UL.profile-membership'])
+  const head = await authorPage.locator('.profile-head').evaluate(el => [el.children[0].getBoundingClientRect(), el.children[1].getBoundingClientRect()].map(r => r.left))
+  assert.ok(head[0] < head[1], 'The photo stands left of the name')
   assert.ok((await authorPage.locator('img.profile-photo').getAttribute('src')).startsWith('/api/v1/posts/authors/' + uuid(1600) + '/photo?v='))
   await authorPage.getByText('Klen sa Vrbasa').waitFor()
   assert.equal(await authorPage.getByText('Smuđ na Uni').count(), 0, 'Only the author’s posts are on their profile')
@@ -1142,6 +1154,7 @@ try {
   await menu.getByRole('menuitem', { name: 'Moj profil' }).click()
   await page.getByRole('heading', { name: 'Test administrator', level: 2 }).waitFor()
   await checkText(page, 'Gost')
+  await page.locator('.profile-posts').filter({ hasText: / objav[ae]$/ }).waitFor()
   assert.equal(await page.locator('.admin-tabs').isVisible(), false, 'The profile stands in for the records')
   await page.getByLabel('Slika profila').setInputFiles({ name: 'ja.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') })

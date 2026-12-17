@@ -223,6 +223,19 @@ public class PostBoard {
         });
     }
 
+    /** How many of the caller's own posts are shown, for their profile. */
+    public long ownCount(PortalAccounts.Caller caller) {
+        return reading.execute(status -> {
+            var me = own.account(caller).map(user -> user.getId()).orElse(null);
+            if (me == null) return 0L;
+            portal.requireSiteReader(caller);
+            return em.createQuery("select count(p) from Post p join p.organization o where p.author.id = :me and p.removedAt is null"
+                            + " and o.type = :type and o.status = :status", Long.class)
+                    .setParameter("me", me).setParameter("type", OrganizationType.ASSOCIATION)
+                    .setParameter("status", OrganizationStatus.ACTIVE).getSingleResult();
+        });
+    }
+
     /** The profile photo of a user with shown posts or comments. */
     public java.util.Optional<OwnAccounts.Photo> authorPhotoOf(PortalAccounts.Caller caller, UUID userId) {
         return reading.execute(status -> {

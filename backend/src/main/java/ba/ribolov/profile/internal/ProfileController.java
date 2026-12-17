@@ -23,6 +23,13 @@ class ProfileController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(profiles.profile(PortalAccounts.Caller.from(user)));
     }
 
+    /** The associations whose member a user shown on the web site is today; empty for a guest. */
+    @GetMapping("/api/v1/profiles/{userId}/memberships")
+    ResponseEntity<java.util.List<OwnProfile.Association>> memberships(@AuthenticationPrincipal OidcUser user,
+            @org.springframework.web.bind.annotation.PathVariable java.util.UUID userId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(profiles.publicMemberships(PortalAccounts.Caller.from(user), userId));
+    }
+
     @PutMapping("/api/v1/me/photo")
     ResponseEntity<OwnProfile.Profile> changePhoto(@AuthenticationPrincipal OidcUser user, @RequestBody OwnProfile.ChangePhoto request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(profiles.changePhoto(PortalAccounts.Caller.from(user), request));

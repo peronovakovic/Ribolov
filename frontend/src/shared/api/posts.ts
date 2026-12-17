@@ -23,6 +23,14 @@ export const POST_PAGE = 50
  * Without `associationId` the posts of every association, for the home page; with `mine` only the user's own, for their
  * profile. `before` continues with earlier ones.
  */
+/** How many of the user's own posts are shown, for their profile. */
+export async function loadOwnPostCount(): Promise<number> {
+  return ((await send('/api/v1/posts/mine/count', {})).json() as Promise<{ posts: number }>).then(body => body.posts)
+}
+/** The associations whose member a user shown on the site is today; empty for a guest. */
+export async function loadMemberships(userId: string, signal?: AbortSignal): Promise<{ id: string; name: string }[]> {
+  return (await send('/api/v1/profiles/' + encodeURIComponent(userId) + '/memberships', { signal })).json() as Promise<{ id: string; name: string }[]>
+}
 /** The public profile of an author open in the workspace; their own name opens the user's own profile instead. */
 export const authorOpen = ref<{ id: string; name: string } | null>(null)
 /** The public profile of a user with shown posts or comments. */

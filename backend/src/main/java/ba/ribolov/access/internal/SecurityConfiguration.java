@@ -105,10 +105,10 @@ class SecurityConfiguration {
                         // The web site of associations: every signed-in user reads it, without a role; nothing is written.
                         .requestMatchers(HttpMethod.GET, "/api/v1/site/**").authenticated()
                         // The signed-in user's own profile: read without a role; only the user's own photo is changed.
-                        .requestMatchers(HttpMethod.GET, "/api/v1/me/profile", "/api/v1/me/photo").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/me/profile", "/api/v1/me/photo", "/api/v1/profiles/*/memberships").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/me/photo").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/posts", "/api/v1/posts/*/media/*", "/api/v1/posts/*/author-photo",
-                                "/api/v1/posts/*/comments", "/api/v1/posts/*/comments/*/author-photo", "/api/v1/posts/authors/*", "/api/v1/posts/*/likes",
+                                "/api/v1/posts/*/comments", "/api/v1/posts/*/comments/*/author-photo", "/api/v1/posts/authors/*", "/api/v1/posts/*/likes", "/api/v1/posts/mine/count",
                                 "/api/v1/posts/authors/*/photo").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/posts", "/api/v1/posts/*/removal", "/api/v1/posts/*/comments",
                                 "/api/v1/posts/*/comments/*/removal").authenticated()

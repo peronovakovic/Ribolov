@@ -58,6 +58,10 @@ class PostgresProfileIT {
     void cleanup() throws Exception {
         if (owner == null) return;
         try {
+            for (UUID id : organizations) {
+                execute("DELETE FROM posts.post_media WHERE post_id IN (SELECT id FROM posts.post WHERE organization_id = ?)", id);
+                execute("DELETE FROM posts.post WHERE organization_id = ?", id);
+            }
             for (UUID id : users) execute("DELETE FROM access.account_photo WHERE user_id = ?", id);
             for (UUID id : people) {
                 execute("DELETE FROM membership.membership WHERE person_id = ?", id);
@@ -106,6 +110,22 @@ class PostgresProfileIT {
 
         // A deactivated account is never reopened by a photo.
         assertThatThrownBy(() -> profiles.changePhoto(caller(inactive, null), new OwnProfile.ChangePhoto(PNG))).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void anotherUserSeesTheMembershipsOfAUserShownOnTheSite() throws Exception {
+        // Before the member is shown by a post, nobody else learns their memberships; after, every signed-in user does.
+        assertThat(profiles.publicMemberships(caller(guest, null), member)).isEmpty();
+        owner.setAutoCommit(false);
+        UUID post = UUID.randomUUID();
+        execute("INSERT INTO posts.post(id,author_id,author_name,organization_id,description,created_at) VALUES (?,?,'Marko',?,'Ulov',CURRENT_TIMESTAMP)", post, member, b);
+        execute("INSERT INTO posts.post_media(id,post_id,position,kind,content_type,size_bytes,storage_key) VALUES (?,?,0,'IMAGE','image/png',68,?)",
+                UUID.randomUUID(), post, UUID.randomUUID());
+        owner.commit();
+        owner.setAutoCommit(true);
+        assertThat(profiles.publicMemberships(caller(guest, null), member)).extracting(OwnProfile.Association::name).containsExactly("Profil A " + tag);
+        // A user who is no member is a guest.
+        assertThat(profiles.publicMemberships(caller(member, null), guest)).isEmpty();
     }
 
     @Test

@@ -14,11 +14,12 @@ Meni se zatvara tipkom Escape ili klikom van njega, a stavke se biraju strelicam
 
 ## Šta profil prikazuje
 
-Profil ima samo tri podatka:
+Profil je složen kao na Instagramu: profilna slika je lijevo, desno od nje ime i prezime, ispod imena broj objava, a ispod toga udruženje čiji je korisnik član ili „Gost”. Profil ima ove podatke:
 
 1. **Sliku.** Korisnik je sam postavlja, mijenja i uklanja. Slika je PNG, JPEG ili WebP do 256 KB; vrstu određuje sadržaj fajla, a ne ono što preglednik prijavi. Bez slike se prikazuju inicijali.
 2. **Ime i prezime.** Ako je nalog povezan s osobom (vidi [povezivanje naloga](Osobe.md#povezivanje-naloga)), to je ime osobe kako ga vodi udruženje. Inače je to ime iz prijave.
-3. **Članstvo.** „Član udruženja …” za svako udruženje u kojem osoba danas ima odobreno članstvo. Ako takvog članstva nema, ili nalog nije povezan s osobom, piše „Gost”.
+3. **Broj objava.** Koliko korisnikovih objava se trenutno prikazuje, npr. „2 objave”.
+4. **Članstvo.** „Član udruženja …” za svako udruženje u kojem osoba danas ima odobreno članstvo. Ako takvog članstva nema, ili nalog nije povezan s osobom, piše „Gost”.
 
 Ime i članstvo se ne mijenjaju na profilu, jer ih vodi udruženje.
 

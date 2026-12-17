@@ -4932,6 +4932,44 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/posts/mine/count:
+    get:
+      operationId: countOwnPosts
+      summary: Broj prikazanih objava prijavljenog korisnika, za njegov profil
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Broj objava
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [posts]
+                properties:
+                  posts: {type: integer, minimum: 0}
+  /api/v1/profiles/{userId}/memberships:
+    get:
+      operationId: listPublicMemberships
+      summary: Udruženja čiji je korisnik danas član, za njegov javni profil
+      description: Prazno za gosta, i za korisnika koji se na stranici ne vidi po objavi, komentaru ili sviđanju.
+      security:
+      - webSession: []
+      parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Udruženja
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
   /api/v1/posts/authors/{userId}:
     get:
       operationId: getPostAuthor

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { authorOpen, authorProfilePhotoUrl, loadAuthor } from '../shared/api/posts'
+import { authorOpen, authorProfilePhotoUrl, loadAuthor, loadMemberships } from '../shared/api/posts'
+import ProfileHeader from './ProfileHeader.vue'
 import type { Author } from '../shared/api/posts'
 import PostFeed from './PostFeed.vue'
 
@@ -11,18 +12,21 @@ const author = ref<Author>()
 const loading = ref(true)
 const error = ref('')
 const brokenPhoto = ref(false)
+const memberOf = ref<{ id: string; name: string }[] | null>(null)
 let request: AbortController | undefined
 
 async function load() {
   request?.abort(); request = new AbortController()
   loading.value = true; error.value = ''; brokenPhoto.value = false; author.value = undefined
-  try { author.value = await loadAuthor(props.id, request.signal) }
+  memberOf.value = null
+  const signal = request.signal
+  void loadMemberships(props.id, signal).then(list => { memberOf.value = list }).catch(() => { memberOf.value = null })
+  try { author.value = await loadAuthor(props.id, signal) }
   catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') return
     error.value = cause instanceof Error ? cause.message : 'Profil nije dostupan.'
   } finally { loading.value = false }
 }
-function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase() }
 watch(() => props.id, load, { immediate: true })
 onBeforeUnmount(() => request?.abort())
 </script>
@@ -34,11 +38,8 @@ onBeforeUnmount(() => request?.abort())
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <button class="secondary" @click="load">Pokušaj ponovo</button></div>
     <article v-if="author" class="profile-card">
-      <img v-if="authorProfilePhotoUrl(author) && !brokenPhoto" class="profile-photo" :src="authorProfilePhotoUrl(author)!" alt=""
-        @error="brokenPhoto = true">
-      <span v-else class="profile-photo" aria-hidden="true">{{ initials(author.name) }}</span>
-      <h2 id="author-heading">{{ author.name }}</h2>
-      <p class="profile-membership">{{ author.posts === 1 ? '1 objava' : author.posts + (author.posts % 10 >= 2 && author.posts % 10 <= 4 && (author.posts % 100 < 12 || author.posts % 100 > 14) ? ' objave' : ' objava') }}</p>
+      <ProfileHeader heading-id="author-heading" :name="author.name" :photo="brokenPhoto ? null : authorProfilePhotoUrl(author)"
+        :posts="author.posts" :member-of="memberOf" @photo-error="brokenPhoto = true" />
     </article>
     <PostFeed v-if="author" :author-id="author.id" :moderation="moderation" />
   </section>

@@ -4,6 +4,8 @@ import { ApiError } from '../shared/api/admin'
 import { changeOwnPhoto, loadOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../shared/api/profile'
 import type { OwnProfile } from '../shared/api/profile'
 import PostFeed from './PostFeed.vue'
+import ProfileHeader from './ProfileHeader.vue'
+import { loadOwnPostCount } from '../shared/api/posts'
 
 // The personal profile: the photo, the name and the associations whose member the user is now, or "Gost". The name and
 // the membership are kept by the associations; only the photo is changed here.
@@ -17,10 +19,11 @@ const file = ref<HTMLInputElement>()
 const MAX_BYTES = 262_144
 
 const photo = computed(() => profile.value && !brokenPhoto.value ? ownPhotoUrl(profile.value) : null)
-const initials = computed(() => (profile.value?.name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase())
+const posts = ref<number | null>(null)
 
 async function load() {
   loading.value = true; error.value = ''
+  void loadOwnPostCount().then(count => { posts.value = count }).catch(() => { posts.value = null })
   try { profile.value = ownProfile.value = await loadOwnProfile() }
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Profil nije dostupan.' }
   finally { loading.value = false }
@@ -58,13 +61,8 @@ onMounted(load)
       <button v-if="!profile" class="secondary" @click="load">Pokušaj ponovo</button></div>
     <p v-if="notice" class="admin-notice" role="status">{{ notice }}</p>
     <article v-if="profile" class="profile-card">
-      <img v-if="photo" class="profile-photo" :src="photo" alt="" @error="brokenPhoto = true">
-      <span v-else class="profile-photo" aria-hidden="true">{{ initials }}</span>
-      <h2 id="profile-heading">{{ profile.name }}</h2>
-      <ul v-if="profile.memberOf.length" class="profile-membership">
-        <li v-for="association in profile.memberOf" :key="association.id">Član udruženja {{ association.name }}</li>
-      </ul>
-      <p v-else class="profile-membership">Gost</p>
+      <ProfileHeader heading-id="profile-heading" :name="profile.name" :photo="photo" :posts="posts" :member-of="profile.memberOf"
+        @photo-error="brokenPhoto = true" />
       <div class="editor-actions">
         <button type="button" class="secondary compact" :disabled="saving" @click="file?.click()">{{ profile.photoUpdatedAt ? 'Promijeni sliku' : 'Dodaj sliku' }}</button>
         <button v-if="profile.photoUpdatedAt" type="button" class="text-button" :disabled="saving" @click="save(null)">Ukloni sliku</button>
@@ -73,6 +71,6 @@ onMounted(load)
       <small>PNG, JPEG ili WebP, do 256 KB. Ime i članstvo vodi udruženje.</small>
     </article>
     <!-- The user's own posts, and only theirs. -->
-    <PostFeed v-if="profile" mine />
+    <PostFeed v-if="profile" mine @removed="posts = posts === null ? null : Math.max(0, posts - 1)" />
   </section>
 </template>

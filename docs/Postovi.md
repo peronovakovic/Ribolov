@@ -61,7 +61,7 @@ Svaki post redom prikazuje:
 
 ## Profil autora
 
-Klik na ime ili profilnu sliku autora objave, ili na ime autora komentara, otvara njegov javni profil: profilnu sliku, ime, broj objava i njegove prikazane objave, od najnovije. Ostali podaci naloga (članstvo, dozvole, e-mail) nisu javni. Javni profil postoji dok korisnik ima bar jednu prikazanu objavu ili komentar. Klik na svoje ime otvara vlastiti profil. „Nazad” vraća na prethodnu stranicu.
+Klik na ime ili profilnu sliku autora objave, ili na ime autora komentara, otvara njegov javni profil, složen kao vlastiti: profilna slika lijevo, desno ime, ispod broj objava, ispod toga udruženje čiji je član danas ili „Gost”, a ispod njegove prikazane objave, od najnovije. Ostali podaci naloga (dozvole, e-mail, pojedinosti članstva) nisu javni; članstvo se pokazuje samo za korisnika koji se na stranici vidi po objavi, komentaru ili sviđanju (migracija V027). Javni profil postoji dok korisnik ima bar jednu prikazanu objavu ili komentar. Klik na svoje ime otvara vlastiti profil. „Nazad” vraća na prethodnu stranicu.
 
 ## Sviđanja i komentari
 

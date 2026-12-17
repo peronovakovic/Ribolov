@@ -12,7 +12,7 @@ import PostComments from './PostComments.vue'
 // With `mine` only the user's own posts, for their profile. `linkAssociations` makes a post's association open its site.
 const props = defineProps<{ associationId?: string | null; associationName?: string; moderation?: Record<string, string>
   mine?: boolean; linkAssociations?: boolean; authorId?: string | null }>()
-const emit = defineEmits<{ 'open-association': [associationId: string] }>()
+const emit = defineEmits<{ 'open-association': [associationId: string]; removed: [postId: string] }>()
 const more = ref(false)
 const loadingMore = ref(false)
 const posts = ref<Post[]>([])
@@ -66,6 +66,7 @@ async function remove() {
     posts.value = posts.value.filter(post => post.id !== target.id)
     removing.value = undefined
     notice.value = { text: 'Post je uklonjen.' }
+    emit('removed', target.id)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Post nije uklonjen.'
   } finally { busy.value = false }
