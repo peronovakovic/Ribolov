@@ -109,7 +109,7 @@ onMounted(refresh)
           <span v-else class="role-name">{{ roleNames[selected.role] }}</span>
         </div>
       </div>
-      <h2 v-else id="workspace-heading">{{ heading }}</h2>
+      <h2 v-else id="workspace-heading" :class="{ 'sr-only': heading === 'Vaša ovlaštenja' }">{{ heading }}</h2>
       <div v-if="selected" class="account">
         <AccountMenu :user-name="userName" :account-url="accountUrl" :disabled="busy" @sign-out="emit('sign-out')" />
       </div>

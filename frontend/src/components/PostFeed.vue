@@ -2,6 +2,8 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { authorPhotoUrl, loadPosts, POST_PAGE, postMediaUrl, publishedPost, removePost } from '../shared/api/posts'
 import type { Post } from '../shared/api/posts'
+import PostLikes from './PostLikes.vue'
+import PostComments from './PostComments.vue'
 
 // The posts, newest first: of every association on the home page, or of one on its site. The author removes their own,
 // and the administrator of the post's association removes any of them with a reason; `moderation` maps an association to
@@ -68,6 +70,9 @@ async function remove() {
   } finally { busy.value = false }
 }
 const brokenPhotos = ref(new Set<string>())
+// The bubble under a post's photos asks its comments to open; the count changes with every click.
+const commentFocus = ref<Record<string, number>>({})
+function focusComments(post: Post) { commentFocus.value = { ...commentFocus.value, [post.id]: (commentFocus.value[post.id] ?? 0) + 1 } }
 function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase() }
 function when(value: string) {
   return new Date(value).toLocaleString('sr-Latn-BA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -80,7 +85,7 @@ onBeforeUnmount(() => request?.abort())
 <template>
   <section class="posts" :class="{ home: !associationId && !mine, mine }" aria-labelledby="posts-heading">
     <h3 v-if="mine" id="posts-heading">Moje objave</h3>
-    <h3 v-else-if="!associationId" id="posts-heading">Objave</h3>
+    <h3 v-else-if="!associationId" id="posts-heading" class="sr-only">Objave</h3>
     <h4 v-else id="posts-heading">Postovi</h4>
     <p v-if="notice" class="admin-notice" role="status">{{ notice.text }}</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
@@ -107,11 +112,13 @@ onBeforeUnmount(() => request?.abort())
             </template>
           </div>
         </div>
+        <PostLikes :post="post" @comment="focusComments(post)" />
         <p class="post-association"><svg class="post-pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path
           d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><button v-if="linkAssociations && !associationId" type="button" class="link-button"
           :title="'Otvori stranicu udruženja ' + post.associationName" @click="emit('open-association', post.associationId)">{{ post.associationName }}</button>
           <template v-else>{{ post.associationName }}</template></p>
         <p class="post-description">{{ post.description }}</p>
+        <PostComments :post="post" :moderator-context="moderation?.[post.associationId] ?? null" :focus="commentFocus[post.id]" />
         <div v-if="removing?.id === post.id" class="post-removal">
           <label v-if="removing.asAdministrator">Razlog uklanjanja
             <input v-model="removing.reason" maxlength="500" :disabled="busy"></label>

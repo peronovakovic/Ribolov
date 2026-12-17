@@ -9,6 +9,7 @@ export const publishedPost = ref<Post>()
 export interface PostMedia { id: string; kind: 'IMAGE' | 'VIDEO'; contentType: string; size: number }
 /** `own` marks the signed-in user's own post, which they may remove; `authorPhotoUpdatedAt` is null without a photo. */
 export interface Post { id: string; associationId: string; associationName: string; authorName: string; authorPhotoUpdatedAt: string | null
+  likes: number; liked: boolean; comments: number
   description: string
   createdAt: string; own: boolean; media: PostMedia[] }
 
@@ -44,6 +45,37 @@ export async function removePost(id: string, context?: string, reason?: string):
   const headers: Record<string, string> = { ...(await csrf()), 'Content-Type': 'application/json' }
   if (context) headers['X-Access-Context'] = context
   await send('/api/v1/posts/' + encodeURIComponent(id) + '/removal', { method: 'POST', headers, body: JSON.stringify({ reason: reason ?? null }) })
+}
+/** `own` marks the signed-in user's own comment, which they may remove. */
+export interface PostComment { id: string; authorName: string; authorPhotoUpdatedAt: string | null; text: string; createdAt: string; own: boolean }
+export const COMMENT_MAX = 1000
+
+/** Likes a post, or takes the like back; returns how many likes it has now. */
+export async function likePost(id: string, like: boolean): Promise<{ likes: number; liked: boolean }> {
+  const response = await send('/api/v1/posts/' + encodeURIComponent(id) + '/like', { method: like ? 'PUT' : 'DELETE', headers: await csrf() })
+  return response.json() as Promise<{ likes: number; liked: boolean }>
+}
+export async function loadComments(postId: string): Promise<PostComment[]> {
+  return (await send('/api/v1/posts/' + encodeURIComponent(postId) + '/comments', {})).json() as Promise<PostComment[]>
+}
+export async function addComment(postId: string, text: string): Promise<PostComment> {
+  const response = await send('/api/v1/posts/' + encodeURIComponent(postId) + '/comments', { method: 'POST',
+    headers: { ...(await csrf()), 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
+  return response.json() as Promise<PostComment>
+}
+/** Without `context` the author removes their own comment; with it, the administrator of the post's association. */
+export async function removeComment(postId: string, commentId: string, context?: string): Promise<void> {
+  const headers: Record<string, string> = await csrf()
+  if (context) headers['X-Access-Context'] = context
+  await send('/api/v1/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId) + '/removal', { method: 'POST', headers })
+}
+export function commentPhotoUrl(postId: string, comment: PostComment): string | null {
+  return comment.authorPhotoUpdatedAt ? '/api/v1/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(comment.id)
+    + '/author-photo?v=' + encodeURIComponent(comment.authorPhotoUpdatedAt) : null
+}
+/** "1 sviđanje", "21 sviđanje", otherwise "sviđanja". */
+export function likesLabel(count: number): string {
+  return count + (count % 10 === 1 && count % 100 !== 11 ? ' sviđanje' : ' sviđanja')
 }
 export function authorPhotoUrl(post: Post): string | null {
   return post.authorPhotoUpdatedAt

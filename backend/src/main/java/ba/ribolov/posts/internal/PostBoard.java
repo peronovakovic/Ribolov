@@ -37,7 +37,13 @@ public class PostBoard {
      * author has no profile photo.
      */
     public record PostView(UUID id, UUID associationId, String associationName, String authorName, Instant authorPhotoUpdatedAt,
-                           String description, Instant createdAt, boolean own, List<Media> media) {}
+                           String description, Instant createdAt, boolean own, List<Media> media, long likes, boolean liked,
+                           long comments) {}
+    /** The likes of a post after the caller liked it or took the like back. */
+    public record Reaction(long likes, boolean liked) {}
+    /** {@code own} marks the caller's own comment, which they may remove. */
+    public record CommentView(UUID id, String authorName, Instant authorPhotoUpdatedAt, String text, Instant createdAt, boolean own) {}
+    public record NewComment(String text) {}
     /** One file of a new post, as it was uploaded; its type is read from its content. */
     public interface Upload { long size(); InputStream open() throws IOException; }
     public record Removal(String reason) {}
@@ -91,7 +97,7 @@ public class PostBoard {
                 for (int i = 0; i < media.size(); i++) new PostMedia(post, i, media.get(i), keys.get(i));
                 em.persist(post);
                 em.flush();
-                return view(post, true, own.photo(caller).map(OwnAccounts.Photo::updatedAt).orElse(null));
+                return view(post, true, own.photo(caller).map(OwnAccounts.Photo::updatedAt).orElse(null), 0, false, 0);
             });
         } catch (IOException error) {
             keys.forEach(store::delete);
@@ -133,7 +139,13 @@ public class PostBoard {
             if (!posts.isEmpty()) em.createQuery("select m from PostMedia m where m.post in :posts", PostMedia.class)
                     .setParameter("posts", posts).getResultList();
             var photos = own.photoUpdates(posts.stream().map(post -> post.getAuthor().getId()).distinct().toList());
-            return posts.stream().map(post -> view(post, me != null && me.equals(post.getAuthor().getId()), photos.get(post.getAuthor().getId()))).toList();
+            var likes = counts("select l.post.id, count(l) from PostLike l where l.post in :posts group by l.post.id", posts);
+            var comments = counts("select c.post.id, count(c) from PostComment c where c.post in :posts and c.removedAt is null group by c.post.id", posts);
+            var liked = posts.isEmpty() || me == null ? java.util.Set.<UUID>of() : new java.util.HashSet<>(em.createQuery(
+                            "select l.post.id from PostLike l where l.post in :posts and l.user.id = :me", UUID.class)
+                    .setParameter("posts", posts).setParameter("me", me).getResultList());
+            return posts.stream().map(post -> view(post, me != null && me.equals(post.getAuthor().getId()), photos.get(post.getAuthor().getId()),
+                    likes.getOrDefault(post.getId(), 0L), liked.contains(post.getId()), comments.getOrDefault(post.getId(), 0L))).toList();
         });
     }
 
@@ -181,11 +193,107 @@ public class PostBoard {
         });
     }
 
-    private PostView view(Post post, boolean own, Instant authorPhoto) {
+    /** Likes or takes back the like of a shown post. */
+    public Reaction like(PortalAccounts.Caller caller, UUID postId, boolean like) {
+        return transaction.execute(status -> {
+            var post = shown(caller, postId);
+            var user = own.ensureAccount(caller);
+            var existing = em.createQuery("select l from PostLike l where l.post = :post and l.user = :user", PostLike.class)
+                    .setParameter("post", post).setParameter("user", user).getResultStream().findFirst();
+            if (like && existing.isEmpty()) em.persist(new PostLike(post, user, now()));
+            if (!like) existing.ifPresent(em::remove);
+            em.flush();
+            portal.requireSiteReader(caller);
+            long likes = em.createQuery("select count(l) from PostLike l where l.post = :post", Long.class).setParameter("post", post).getSingleResult();
+            return new Reaction(likes, like);
+        });
+    }
+
+    /** The comments shown on a post, oldest first. */
+    public List<CommentView> comments(PortalAccounts.Caller caller, UUID postId) {
+        return reading.execute(status -> {
+            var me = own.account(caller).map(user -> user.getId()).orElse(null);
+            var post = shown(caller, postId);
+            var comments = em.createQuery("select c from PostComment c where c.post = :post and c.removedAt is null order by c.createdAt, c.id",
+                    PostComment.class).setParameter("post", post).getResultList();
+            var photos = own.photoUpdates(comments.stream().map(comment -> comment.getAuthor().getId()).distinct().toList());
+            return comments.stream().map(comment -> comment(comment, me != null && me.equals(comment.getAuthor().getId()),
+                    photos.get(comment.getAuthor().getId()))).toList();
+        });
+    }
+
+    /** Comments on a shown post as the caller. */
+    public CommentView comment(PortalAccounts.Caller caller, UUID postId, NewComment request) {
+        return transaction.execute(status -> {
+            var post = shown(caller, postId);
+            var comment = new PostComment(post, own.ensureAccount(caller), request == null ? null : request.text(), now());
+            em.persist(comment);
+            em.flush();
+            return comment(comment, true, own.photo(caller).map(OwnAccounts.Photo::updatedAt).orElse(null));
+        });
+    }
+
+    /** The author removes their own comment. */
+    public void removeOwnComment(PortalAccounts.Caller caller, UUID postId, UUID commentId) {
+        transaction.executeWithoutResult(status -> {
+            var me = own.account(caller).orElseThrow(() -> new EntityNotFoundException("Komentar nije dostupan."));
+            // Compared by keys, since another user's post is not read as one's own.
+            var comment = em.createQuery("select c from PostComment c where c.id = :id and c.post.id = :post and c.author.id = :me",
+                            PostComment.class)
+                    .setParameter("id", commentId).setParameter("post", postId).setParameter("me", me.getId())
+                    .getResultStream().findFirst().orElseThrow(() -> new EntityNotFoundException("Komentar nije dostupan."));
+            comment.removeByAuthor(now());
+            em.flush();
+        });
+    }
+
+    /** The administrator of the post's association removes a comment on it. */
+    public void removeCommentAsAdministrator(OperationalAccess.Caller caller, UUID contextId, UUID postId, UUID commentId) {
+        transaction.executeWithoutResult(status -> {
+            var administrator = operational.require(caller, contextId, Set.of(Role.ASSOCIATION_ADMIN));
+            var comment = em.find(PostComment.class, commentId);
+            if (comment == null || !comment.getPost().getId().equals(postId)
+                    || !comment.getPost().getOrganization().getId().equals(administrator.getOrganization().getId()))
+                throw new EntityNotFoundException("Komentar nije dostupan.");
+            comment.removeByAdministrator(administrator, now());
+            em.flush();
+        });
+    }
+
+    /** The profile photo of the author of a shown comment. */
+    public java.util.Optional<OwnAccounts.Photo> commentAuthorPhoto(PortalAccounts.Caller caller, UUID postId, UUID commentId) {
+        return reading.execute(status -> {
+            shown(caller, postId);
+            var comment = em.find(PostComment.class, commentId);
+            if (comment == null || !comment.getPost().getId().equals(postId)) throw new EntityNotFoundException("Komentar nije dostupan.");
+            return own.photoOf(comment.getAuthor().getId());
+        });
+    }
+
+    /** A post shown on the site, read as the site shows it. */
+    private Post shown(PortalAccounts.Caller caller, UUID postId) {
+        portal.requireSiteReader(caller);
+        var post = postId == null ? null : em.find(Post.class, postId);
+        if (post == null) throw new EntityNotFoundException("Post nije dostupan.");
+        return post;
+    }
+
+    private java.util.Map<UUID, Long> counts(String query, List<Post> posts) {
+        var found = new java.util.HashMap<UUID, Long>();
+        if (!posts.isEmpty()) em.createQuery(query, Object[].class).setParameter("posts", posts).getResultList()
+                .forEach(row -> found.put((UUID) row[0], (Long) row[1]));
+        return found;
+    }
+
+    private CommentView comment(PostComment comment, boolean own, Instant photo) {
+        return new CommentView(comment.getId(), comment.getAuthorName(), photo, comment.getText(), comment.getCreatedAt(), own);
+    }
+
+    private PostView view(Post post, boolean own, Instant authorPhoto, long likes, boolean liked, long comments) {
         var association = post.getOrganization();
         return new PostView(post.getId(), association.getId(), association.getName(), post.getAuthorName(), authorPhoto, post.getDescription(),
                 post.getCreatedAt(), own, post.getMedia().stream()
-                .map(m -> new Media(m.getId(), m.getKind().name(), m.getContentType(), m.getSizeBytes())).toList());
+                .map(m -> new Media(m.getId(), m.getKind().name(), m.getContentType(), m.getSizeBytes())).toList(), likes, liked, comments);
     }
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
 }

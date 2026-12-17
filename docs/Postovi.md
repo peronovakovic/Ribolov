@@ -53,8 +53,14 @@ Post se prikazuje na **web stranici označenog udruženja**: kartica „Web site
 Svaki post redom prikazuje:
 
 1. slike i video, a video se pušta na stranici. Preko gornjeg dijela slike, kao na Instagramu, stoje mala okrugla profilna slika autora, njegovo ime i, desno, vrijeme objave. Bez profilne slike prikazuju se inicijali;
-2. udruženje, s oznakom lokacije (crvena „igla”, kao na Google mapama) ispred naziva;
-3. opis.
+2. ispod slike srce („Sviđa mi se”) i oblačić za komentare, te broj sviđanja („1 sviđanje”, „5 sviđanja”);
+3. udruženje, s oznakom lokacije (crvena „igla”, kao na Google mapama) ispred naziva;
+4. opis;
+5. komentari: „Pogledaj komentare (n)” ih otvara, od najstarijeg, a polje „Dodajte komentar…” dodaje novi (do 1000 znakova).
+
+## Sviđanja i komentari
+
+Svaki prijavljeni korisnik, i bez uloge, jednom označava da mu se prikazani post sviđa i to može povući. Svi vide broj sviđanja, a srce je ispunjeno ako se post sviđa i njemu. Komentar uklanja njegov autor, a administrator udruženja označenog na postu uklanja svaki komentar na tom postu. Uklonjen komentar ostaje zabilježen u bazi, ali se više ne prikazuje. Uklonjen post ne prima ni sviđanja ni komentare. Pravila su provedena i u bazi (migracija V025): sviđanje ili komentar ne može se upisati u ime drugog korisnika.
 
 Profilnu sliku autora vidi svaki prijavljeni korisnik dok autor ima bar jednu prikazanu objavu (migracija V024). Ostale profilne slike vidi samo njihov vlasnik.
 

@@ -39,7 +39,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
 <template>
   <div class="page">
     <header v-if="!workspaceHeader" class="header">
-      <a class="brand" href="/" aria-label="Ribolov početna">Ribolov<span>Republika Srpska</span></a>
+      <a class="brand" href="/" aria-label="Ribolov početna">Ribolov</a>
       <div v-if="session" class="account">
         <AccountMenu :user-name="session.displayName" :account-url="session.accountUrl" @sign-out="signOut" />
       </div>

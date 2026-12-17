@@ -56,10 +56,45 @@ class PostController {
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
+    @PutMapping("/{id}/like")
+    ResponseEntity<PostBoard.Reaction> like(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.like(PortalAccounts.Caller.from(user), id, true));
+    }
+    @DeleteMapping("/{id}/like")
+    ResponseEntity<PostBoard.Reaction> unlike(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.like(PortalAccounts.Caller.from(user), id, false));
+    }
+
+    @GetMapping("/{id}/comments")
+    ResponseEntity<List<PostBoard.CommentView>> comments(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.comments(PortalAccounts.Caller.from(user), id));
+    }
+    @PostMapping("/{id}/comments")
+    ResponseEntity<PostBoard.CommentView> comment(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id,
+            @RequestBody PostBoard.NewComment request) {
+        return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(board.comment(PortalAccounts.Caller.from(user), id, request));
+    }
+    /** The author removes their own comment; with a role context, the administrator of the post's association removes it. */
+    @PostMapping("/{id}/comments/{commentId}/removal")
+    ResponseEntity<Void> removeComment(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id, @PathVariable UUID commentId,
+            @RequestHeader(name = "X-Access-Context", required = false) String context) {
+        if (context == null || context.isBlank()) board.removeOwnComment(PortalAccounts.Caller.from(user), id, commentId);
+        else board.removeCommentAsAdministrator(OperationalAccess.Caller.from(user), UUID.fromString(context), id, commentId);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+    @GetMapping("/{id}/comments/{commentId}/author-photo")
+    ResponseEntity<byte[]> commentAuthorPhoto(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id, @PathVariable UUID commentId) {
+        return photo(board.commentAuthorPhoto(PortalAccounts.Caller.from(user), id, commentId));
+    }
+
     /** The profile photo of the author of a shown post; the address changes with every new photo. */
     @GetMapping("/{id}/author-photo")
     ResponseEntity<byte[]> authorPhoto(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id) {
-        return board.authorPhoto(PortalAccounts.Caller.from(user), id)
+        return photo(board.authorPhoto(PortalAccounts.Caller.from(user), id));
+    }
+
+    private ResponseEntity<byte[]> photo(java.util.Optional<ba.ribolov.access.api.OwnAccounts.Photo> found) {
+        return found
                 .map(photo -> ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePrivate())
                         .contentType(MediaType.parseMediaType(photo.contentType()))
                         .header("Content-Security-Policy", "default-src 'none'; sandbox")

@@ -4927,6 +4927,106 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/posts/{id}/like:
+    put:
+      operationId: likePost
+      summary: Sviđa mi se prikazani post
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Broj sviđanja posle izmjene
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PostReaction'}
+        '404': {description: Post nije prikazan}
+    delete:
+      operationId: unlikePost
+      summary: Povlači sviđanje
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Broj sviđanja posle izmjene
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PostReaction'}
+        '404': {description: Post nije prikazan}
+  /api/v1/posts/{id}/comments:
+    get:
+      operationId: listPostComments
+      summary: Komentari prikazanog posta, od najstarijeg
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Komentari
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/PostComment'}
+        '404': {description: Post nije prikazan}
+    post:
+      operationId: commentOnPost
+      summary: Komentar na prikazani post
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, maxLength: 1000}
+      responses:
+        '201':
+          description: Objavljen komentar
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PostComment'}
+        '400': {description: Prazan ili predug komentar}
+        '404': {description: Post nije prikazan}
+  /api/v1/posts/{id}/comments/{commentId}/removal:
+    post:
+      operationId: removePostComment
+      summary: Autor uklanja svoj komentar; s X-Access-Context administrator udruženja uklanja bilo koji
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: commentId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: X-Access-Context, in: header, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: Komentar uklonjen}
+        '404': {description: Komentar nije dostupan}
+  /api/v1/posts/{id}/comments/{commentId}/author-photo:
+    get:
+      operationId: getPostCommentAuthorPhoto
+      summary: Profilna slika autora prikazanog komentara
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: commentId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '404': {description: Autor nema sliku, ili komentar nije prikazan}
   /api/v1/posts/{id}/author-photo:
     get:
       operationId: getPostAuthorPhoto
@@ -9091,9 +9191,25 @@ components:
           description: Zabrane na obuhvatu važeće ili buduće dozvole, od sada ili od njenog početka do kraja važenja; ostale dozvole ih nemaju.
           items:
             $ref: '#/components/schemas/PermitCheckBan'
+    PostReaction:
+      type: object
+      required: [likes, liked]
+      properties:
+        likes: {type: integer, minimum: 0}
+        liked: {type: boolean}
+    PostComment:
+      type: object
+      required: [id, authorName, authorPhotoUpdatedAt, text, createdAt, own]
+      properties:
+        id: {type: string, format: uuid}
+        authorName: {type: string}
+        authorPhotoUpdatedAt: {type: [string, 'null'], format: date-time}
+        text: {type: string, maxLength: 1000}
+        createdAt: {type: string, format: date-time}
+        own: {type: boolean, description: Komentar prijavljenog korisnika, koji ga može ukloniti}
     Post:
       type: object
-      required: [id, associationId, associationName, authorName, authorPhotoUpdatedAt, description, createdAt, own, media]
+      required: [id, associationId, associationName, authorName, authorPhotoUpdatedAt, description, createdAt, own, media, likes, liked, comments]
       properties:
         id: {type: string, format: uuid}
         associationId: {type: string, format: uuid}
@@ -9103,6 +9219,9 @@ components:
           type: [string, 'null']
           format: date-time
           description: Kada je autor promijenio profilnu sliku; null bez slike
+        likes: {type: integer, minimum: 0}
+        liked: {type: boolean, description: Sviđa li se post prijavljenom korisniku}
+        comments: {type: integer, minimum: 0, description: Broj prikazanih komentara}
         description: {type: string}
         createdAt: {type: string, format: date-time}
         own:

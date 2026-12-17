@@ -94,6 +94,7 @@ const obligationDetails = item => ({ obligation: obligationView(item), createdAt
 let ownPhoto = null, ownMember = false
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 let sitePosts = null
+const postComments = {}
 const businessToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sarajevo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const shiftDay = (value, days) => { const day = new Date(value + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + days); return day.toISOString().slice(0, 10) }
 const dayLabel = value => value.slice(8, 10) + '.' + value.slice(5, 7) + '.' + value.slice(0, 4) + '.'
@@ -242,10 +243,36 @@ try {
     if (path === '/api/v1/posts' || path.startsWith('/api/v1/posts/')) {
       // Posts are read and published without a role; the association administrator removes one in their role.
       sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorName: 'Ana Marić', authorPhotoUpdatedAt: date, description: 'Klen sa Vrbasa',
-        createdAt: date, own: false, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] },
+        createdAt: date, own: false, likes: 2, liked: false, comments: 1, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] },
         { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorName: 'Nikola Jovanović', authorPhotoUpdatedAt: null, description: 'Smuđ na Uni',
-          createdAt: date, own: false, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
+          createdAt: date, own: false, likes: 0, liked: false, comments: 0, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
       if (path.endsWith('/author-photo') || path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
+      // Likes and comments are given without a role; the administrator of the association removes a comment in their role.
+      const postId = path.split('/')[4]
+      if (path.endsWith('/like')) {
+        assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+        const post = sitePosts.find(item => item.id === postId)
+        const like = req.method() === 'PUT'
+        if (like !== post.liked) { post.likes += like ? 1 : -1; post.liked = like }
+        calls.push({ method: req.method(), resource: 'posts/like', context: '' })
+        return respond({ likes: post.likes, liked: post.liked })
+      }
+      if (path.includes('/comments')) {
+        postComments[postId] ??= postId === uuid(1500) ? [{ id: uuid(1530), authorName: 'Marko Petrović', authorPhotoUpdatedAt: null, text: 'Svaka čast!', createdAt: date, own: false }] : []
+        if (req.method() === 'GET') return respond(postComments[postId])
+        assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+        if (path.endsWith('/removal')) {
+          const commentId = path.split('/')[6]
+          calls.push({ method: 'POST', resource: 'posts/comments/removal', context: req.headers()['x-access-context'] ?? '' })
+          postComments[postId] = postComments[postId].filter(item => item.id !== commentId)
+          return route.fulfill({ status: 204 })
+        }
+        const comment = { id: uuid(1540 + postComments[postId].length), authorName: 'Test administrator', authorPhotoUpdatedAt: null,
+          text: req.postDataJSON().text, createdAt: date, own: true }
+        calls.push({ method: 'POST', resource: 'posts/comments', context: req.headers()['x-access-context'] ?? '', body: req.postDataJSON() })
+        postComments[postId].push(comment)
+        return respond(comment, 201)
+      }
       if (req.method() === 'GET') {
         assert.ok(!req.headers()['x-access-context'], 'Posts are read without a role')
         const query = new URL(req.url()).searchParams
@@ -262,7 +289,7 @@ try {
         assert.ok(association, 'A post is published only with an association')
         const files = [...body.matchAll(/name="files"; filename="([^"]+)"\r\nContent-Type: ([^\r]+)/g)]
         const post = { id: uuid(1510 + sitePosts.length), associationId: association, associationName: association === orgId ? org.name : 'Udruženje Una',
-          authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true,
+          authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true, likes: 0, liked: false, comments: 0,
           media: files.map((file, index) => ({ id: uuid(1520 + index), kind: file[2].startsWith('video/') ? 'VIDEO' : 'IMAGE', contentType: file[2], size: 68 })) }
         calls.push({ method: 'POST', resource: 'posts', context: '', body: { association, description: post.description, files: files.map(file => file[1]) } })
         sitePosts.unshift(post)
@@ -928,7 +955,7 @@ try {
   assert.deepEqual(await sitePage.evaluate(page => [...page.children].slice(0, 2).map(child => child.tagName + '.' + child.className)),
     ['HEADER.site-header', 'SECTION.posts'])
   assert.deepEqual(await posts.locator('.post').first().evaluate(post => [...post.children].map(child => child.className)),
-    ['post-frame', 'post-association', 'post-description', 'editor-actions'])
+    ['post-frame', 'post-actions', 'post-likes', 'post-association', 'post-description', 'post-comments', 'editor-actions'])
   // The author stands over the photo with their small profile photo on the left; a pin marks the association.
   const firstPost = posts.locator('.post').first()
   assert.deepEqual(await firstPost.locator('.post-frame').evaluate(frame => [...frame.children].map(child => child.className)), ['post-author', 'post-media single'])
@@ -938,6 +965,29 @@ try {
   assert.ok((await firstPost.locator('img.post-avatar').getAttribute('src')).startsWith('/api/v1/posts/' + uuid(1500) + '/author-photo?v='))
   assert.equal(await firstPost.locator('.post-association > :first-child').evaluate(icon => icon.tagName.toLowerCase()), 'svg', 'A pin stands before the association')
   assert.equal(await posts.locator('.post-association').first().innerText(), org.name)
+  // Likes: the heart likes the post and takes the like back; the count follows.
+  assert.equal(await firstPost.locator('.post-likes').innerText(), '2 sviđanja')
+  await firstPost.getByRole('button', { name: 'Sviđa mi se', exact: true }).click()
+  await firstPost.getByRole('button', { name: 'Ne sviđa mi se više' }).waitFor()
+  assert.equal(await firstPost.locator('.post-likes').innerText(), '3 sviđanja')
+  assert.equal(await firstPost.locator('.post-like').getAttribute('aria-pressed'), 'true')
+  await firstPost.getByRole('button', { name: 'Ne sviđa mi se više' }).click()
+  await firstPost.getByRole('button', { name: 'Sviđa mi se', exact: true }).waitFor()
+  assert.equal(await firstPost.locator('.post-likes').innerText(), '2 sviđanja')
+  assert.deepEqual(calls.filter(call => call.resource === 'posts/like').map(call => call.method), ['PUT', 'DELETE'])
+  // Comments: they open on request, a new one is added at the end, and the administrator removes another's in their role.
+  await firstPost.getByRole('button', { name: 'Pogledaj komentare (1)' }).click()
+  await firstPost.locator('.comment').getByText('Svaka čast!').waitFor()
+  await firstPost.getByLabel('Komentar', { exact: true }).fill('Lijep klen')
+  await firstPost.getByRole('button', { name: 'Objavi', exact: true }).click()
+  await firstPost.locator('.comment').getByText('Lijep klen').waitFor()
+  assert.deepEqual(await firstPost.locator('.comment-body strong').allInnerTexts(), ['Marko Petrović', 'Test administrator'])
+  assert.equal(await firstPost.getByLabel('Komentar', { exact: true }).inputValue(), '')
+  assert.deepEqual(calls.find(call => call.resource === 'posts/comments').body, { text: 'Lijep klen' })
+  await firstPost.locator('.comment').first().getByRole('button', { name: 'Ukloni' }).click()
+  await firstPost.locator('.comment').getByText('Svaka čast!').waitFor({ state: 'detached' })
+  assert.ok(calls.find(call => call.resource === 'posts/comments/removal').context, 'Another user\u2019s comment is removed in the administrator role')
+  await firstPost.getByRole('button', { name: 'Sakrij komentare' }).click()
   await posts.locator('.post img').first().waitFor()
   await posts.getByRole('button', { name: 'Ukloni', exact: true }).click()
   const removeButton = posts.getByRole('button', { name: 'Ukloni post', exact: true })

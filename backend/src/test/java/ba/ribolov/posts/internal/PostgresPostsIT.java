@@ -57,6 +57,8 @@ class PostgresPostsIT {
         if (owner == null) return;
         try {
             for (UUID id : organizations) {
+                execute("DELETE FROM posts.post_like WHERE post_id IN (SELECT id FROM posts.post WHERE organization_id = ?)", id);
+                execute("DELETE FROM posts.post_comment WHERE post_id IN (SELECT id FROM posts.post WHERE organization_id = ?)", id);
                 execute("DELETE FROM posts.post_media WHERE post_id IN (SELECT id FROM posts.post WHERE organization_id = ?)", id);
                 execute("DELETE FROM posts.post WHERE organization_id = ?", id);
             }
@@ -130,6 +132,59 @@ class PostgresPostsIT {
         users.add((UUID) value("SELECT id FROM access.application_user WHERE subject = '" + fresh + "'"));
         assertThat(guestPost.authorName()).isEqualTo("Gost " + tag);
         assertThat(rows("SELECT count(*) FROM access.role_assignment r JOIN access.application_user u ON u.id = r.user_id WHERE u.subject = '" + fresh + "'")).isZero();
+    }
+
+    @Test
+    void usersLikeAndCommentOnShownPosts() throws Exception {
+        var post = board.publish(caller(author), a, "Ulov", List.of(new Bytes(PNG)));
+        // A like is given once and taken back; everyone sees how many there are and whether they gave one.
+        assertThat(board.like(caller(other), post.id(), true)).isEqualTo(new PostBoard.Reaction(1, true));
+        assertThat(board.like(caller(other), post.id(), true)).isEqualTo(new PostBoard.Reaction(1, true));
+        assertThat(board.like(caller(author), post.id(), true)).isEqualTo(new PostBoard.Reaction(2, true));
+        assertThat(board.posts(caller(other), a, null, false)).singleElement().satisfies(view -> {
+            assertThat(view.likes()).isEqualTo(2); assertThat(view.liked()).isTrue(); });
+        assertThat(board.like(caller(other), post.id(), false)).isEqualTo(new PostBoard.Reaction(1, false));
+        assertThat(board.posts(caller(other), a, null, false).getFirst().liked()).isFalse();
+
+        // Comments, oldest first; the author of each removes their own, the administrator of the association any.
+        var first = board.comment(caller(other), post.id(), new PostBoard.NewComment(" Lijep primjerak! "));
+        assertThat(first.text()).isEqualTo("Lijep primjerak!");
+        var second = board.comment(caller(author), post.id(), new PostBoard.NewComment("Hvala"));
+        assertThatThrownBy(() -> board.comment(caller(other), post.id(), new PostBoard.NewComment(" "))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(board.comments(caller(other), post.id())).extracting(PostBoard.CommentView::text, PostBoard.CommentView::own)
+                .containsExactly(tuple("Lijep primjerak!", true), tuple("Hvala", false));
+        assertThat(board.posts(caller(other), a, null, false).getFirst().comments()).isEqualTo(2);
+        assertThatThrownBy(() -> board.removeOwnComment(caller(author), post.id(), first.id())).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> board.removeCommentAsAdministrator(staff(adminB), adminB, post.id(), first.id())).isInstanceOf(EntityNotFoundException.class);
+        board.removeOwnComment(caller(other), post.id(), first.id());
+        board.removeCommentAsAdministrator(staff(adminA), adminA, post.id(), second.id());
+        assertThat(board.comments(caller(other), post.id())).isEmpty();
+        assertThat(rows("SELECT count(*) FROM posts.post_comment WHERE post_id = '" + post.id() + "' AND removed_at IS NOT NULL")).isEqualTo(2);
+
+        // A removed post takes no likes or comments.
+        board.removeOwn(caller(author), post.id());
+        assertThatThrownBy(() -> board.like(caller(other), post.id(), true)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> board.comment(caller(other), post.id(), new PostBoard.NewComment("Kasno"))).isInstanceOf(EntityNotFoundException.class);
+
+        // Row policies: a like or comment is not written as someone else.
+        var shown = board.publish(caller(author), a, "Drugi", List.of(new Bytes(PNG)));
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            mode(connection, other, false, true);
+            try (var q = connection.prepareStatement("INSERT INTO posts.post_like(id,post_id,user_id,created_at) VALUES (?,?,?,CURRENT_TIMESTAMP)")) {
+                q.setObject(1, UUID.randomUUID()); q.setObject(2, shown.id()); q.setObject(3, author);
+                assertThatThrownBy(q::executeUpdate).isInstanceOf(SQLException.class)
+                        .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("42501"));
+            }
+            connection.rollback();
+            mode(connection, other, false, true);
+            try (var q = connection.prepareStatement("INSERT INTO posts.post_comment(id,post_id,author_id,author_name,text,created_at) VALUES (?,?,?,'X','Y',CURRENT_TIMESTAMP)")) {
+                q.setObject(1, UUID.randomUUID()); q.setObject(2, shown.id()); q.setObject(3, author);
+                assertThatThrownBy(q::executeUpdate).isInstanceOf(SQLException.class)
+                        .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("42501"));
+            }
+            connection.rollback();
+        }
     }
 
     @Test
