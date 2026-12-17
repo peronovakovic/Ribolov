@@ -11,10 +11,14 @@ export const activeIdentity = ref('')
 
 const STORED = 'ribolov.identity'
 export const PERSONAL = 'person'
-/** The choice made last on this device: a role's id, {@link PERSONAL}, or null. */
+// A sign-in starts privately; the choice made since then stays while the page is reloaded, until signing out.
+/** The choice made in this sign-in: a role's id, {@link PERSONAL}, or null. */
 export function storedIdentity(): string | null {
-  try { return localStorage.getItem(STORED) } catch { return null }
+  try { return sessionStorage.getItem(STORED) } catch { return null }
 }
 export function storeIdentity(id: string) {
-  try { localStorage.setItem(STORED, id || PERSONAL) } catch { /* The choice is then kept only until the page is reloaded. */ }
+  try { sessionStorage.setItem(STORED, id || PERSONAL) } catch { /* The choice is then kept only until the page is reloaded. */ }
+}
+export function forgetIdentity() {
+  try { sessionStorage.removeItem(STORED) } catch { /* Nothing was kept. */ }
 }

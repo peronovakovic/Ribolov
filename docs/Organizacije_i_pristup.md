@@ -52,7 +52,7 @@ Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-a
 
 ## Kao ko korisnik djeluje
 
-Meni u gornjem desnom uglu pokazuje kao ko korisnik trenutno djeluje: kao organizacija svoje uloge (naziv i grb, npr. „Demo udruženje Drina”) ili privatno (ime i slika). U padajućoj listi, pod „Djelujete kao”, bira privatni profil ili neku od svojih uloga; izabrana je označena kvačicom. Privatno nema zaglavlja organizacije, kartica „Administracija” i „Web site” ni uklanjanja tuđih objava kao administrator; vide se početna strana i vlastite dozvole. Izbor se pamti na uređaju dok uloga traje. Ova lista zamjenjuje raniji izbor „Aktivna uloga” ispod naziva organizacije.
+Meni u gornjem desnom uglu pokazuje kao ko korisnik trenutno djeluje: kao organizacija svoje uloge (naziv i grb, npr. „Demo udruženje Drina”) ili privatno (ime i slika). U padajućoj listi, pod „Djelujete kao”, bira privatni profil ili neku od svojih uloga; izabrana je označena kvačicom. Privatno nema zaglavlja organizacije, kartica „Administracija” i „Web site” ni uklanjanja tuđih objava kao administrator; vide se početna strana i vlastite dozvole. Nakon prijave korisnik uvijek djeluje privatno; izabrana uloga ostaje pri ponovnom učitavanju stranice dok traje i do odjave. Plutajući panel prati izbor: dok korisnik djeluje kao udruženje, posljednje dugme pokazuje grb i otvara stranicu udruženja („Profil udruženja”), a privatno ili na sistemskom nivou pokazuje korisnikovu sliku i otvara „Moj profil”. Ova lista zamjenjuje raniji izbor „Aktivna uloga” ispod naziva organizacije.
 
 ## Administrator udruženja iz formulara „Uredi”
 

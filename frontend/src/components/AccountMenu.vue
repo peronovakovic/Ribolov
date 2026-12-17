@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ensureOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../shared/api/profile'
-import { activeIdentity, identities, storeIdentity } from '../shared/api/identity'
+import { activeIdentity, forgetIdentity, identities, storeIdentity } from '../shared/api/identity'
 
 // The menu in the top right corner shows who the user acts as: an organization of their role, with its emblem, or
 // themselves, with their photo. It switches between them, and opens the personal profile, the password and signing out.
@@ -37,7 +37,7 @@ onMounted(() => void ensureOwnProfile())
 const current = computed(() => identities.value.find(item => item.id === activeIdentity.value))
 const brokenEmblems = ref<Record<string, boolean>>({})
 function choose(id: string) { close(true); if (activeIdentity.value === id) return; activeIdentity.value = id; storeIdentity(id) }
-function signOut() { close(); emit('sign-out') }
+function signOut() { close(); forgetIdentity(); emit('sign-out') }
 document.addEventListener('click', outside)
 onBeforeUnmount(() => document.removeEventListener('click', outside))
 </script>

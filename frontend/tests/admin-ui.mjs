@@ -204,6 +204,13 @@ const identityChoices = async page => {
   return names.map(name => name.replace(/\s+/g, ' ').trim())
 }
 const toWork = async page => {
+  await page.locator('.workspace-tabs button').first().waitFor()
+  if (!await page.locator('.organization-identity').count()) {
+    await page.locator('.account-toggle').click()
+    const roles = page.getByRole('menuitemradio')
+    if (await roles.count() > 1) { await roles.nth(1).click(); await page.locator('.organization-identity').waitFor() }
+    else await page.keyboard.press('Escape')
+  }
   const tab = page.locator('.workspace-tabs button').nth(1)
   await tab.waitFor()
   await tab.click()
@@ -1202,7 +1209,22 @@ try {
   await page.locator('.account-toggle', { hasText: 'Test administrator' }).waitFor()
   assert.equal(await page.locator('.organization-identity').count(), 0, 'The private choice stays after a reload')
   await chooseIdentity(page, association)
+  await page.evaluate(() => sessionStorage.clear())
+  await page.reload()
+  await page.locator('.account-toggle', { hasText: 'Test administrator' }).waitFor()
+  assert.equal(await page.locator('.organization-identity').count(), 0, 'A new sign-in starts privately')
+  await chooseIdentity(page, association)
   await page.locator('.organization-identity').waitFor()
+  // The panel follows the menu: acting as the association its last button shows the emblem and opens the association's page.
+  const floating = page.getByRole('navigation', { name: 'Brza navigacija' })
+  assert.equal(await floating.getByRole('button', { name: 'Moj profil' }).count(), 0)
+  await floating.getByRole('button', { name: 'Profil udruženja' }).click()
+  await page.locator('.site-header').getByText(org.name).waitFor()
+  assert.equal(await floating.getByRole('button', { name: 'Profil udruženja' }).getAttribute('aria-current'), 'page')
+  await chooseIdentity(page, 'person')
+  await floating.getByRole('button', { name: 'Moj profil' }).waitFor()
+  assert.equal(await floating.getByRole('button', { name: 'Profil udruženja' }).count(), 0)
+  await chooseIdentity(page, association)
   await toWork(page)
   await page.locator('.admin-tabs').waitFor()
   await page.locator('.account-toggle').click()

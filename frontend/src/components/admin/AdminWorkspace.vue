@@ -16,7 +16,7 @@ import { composerOpen, publishedPost } from '../../shared/api/posts'
 import type { Post } from '../../shared/api/posts'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
-import { activeIdentity, identities, PERSONAL, storedIdentity } from '../../shared/api/identity'
+import { activeIdentity, identities, storedIdentity } from '../../shared/api/identity'
 // With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
 const props = defineProps<{ userName?: string | null; accountUrl?: string | null }>()
 const emit = defineEmits<{ 'sign-out': []; identity: [shown: boolean] }>()
@@ -74,6 +74,15 @@ const ownPhoto = computed(() => ownProfile.value && !brokenOwnPhoto.value ? ownP
 watch(() => ownProfile.value?.photoUpdatedAt, () => { brokenOwnPhoto.value = false })
 const ownInitials = computed(() => (ownProfile.value?.name ?? props.userName ?? '').split(/\s+/).filter(Boolean).slice(0, 2)
   .map(word => word[0]).join('').toUpperCase())
+// Acting as an association the panel's last button follows the account menu: its emblem opens the association's page.
+const actingAssociation = computed(() => selected.value?.organization ? selected.value : undefined)
+const actingEmblem = computed(() => actingAssociation.value && !brokenEmblem.value ? emblemUrl(actingAssociation.value) : null)
+const atActingAssociation = computed(() => !!actingAssociation.value && !profileOpen.value && !authorOpen.value && !searchOpen.value
+  && shownView.value === 'site' && siteAssociation.value === actingAssociation.value.organization!.id)
+function goIdentity() {
+  if (actingAssociation.value) openAssociation(actingAssociation.value.organization!.id)
+  else goProfile()
+}
 function goSearch() {
   profileOpen.value = false
   authorOpen.value = null
@@ -116,11 +125,10 @@ async function refresh() {
   error.value = ''
   try {
     contexts.value = await loadAccessContexts()
-    // The choice made last on this device stays, while that role lasts; otherwise the first role is chosen.
+    // After signing in the user acts privately; a role chosen since then stays on reloading, while it lasts.
     const stored = storedIdentity()
     if (!administrative.value.some(c => c.id === activeIdentity.value))
-      activeIdentity.value = stored === PERSONAL && administrative.value.length ? ''
-        : administrative.value.find(c => c.id === stored)?.id ?? administrative.value[0]?.id ?? ''
+      activeIdentity.value = administrative.value.find(c => c.id === stored)?.id ?? ''
   } catch (cause) {
     contexts.value = []
     activeIdentity.value = ''
@@ -200,7 +208,13 @@ onMounted(refresh)
         @click="composerOpen = true">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></svg>
       </button>
-      <button type="button" class="floating-home floating-profile" :class="{ active: profileOpen }" aria-label="Moj profil" data-tooltip="Moj profil"
+      <button v-if="actingAssociation" type="button" class="floating-home floating-profile" :class="{ active: atActingAssociation }"
+        aria-label="Profil udruženja" :data-tooltip="actingAssociation.organization!.name" :aria-current="atActingAssociation ? 'page' : undefined"
+        :disabled="busy" @click="goIdentity">
+        <img v-if="actingEmblem" class="floating-avatar emblem-avatar" :src="actingEmblem" alt="" @error="brokenEmblem = true">
+        <span v-else class="floating-avatar" aria-hidden="true">{{ initials(actingAssociation) }}</span>
+      </button>
+      <button v-else type="button" class="floating-home floating-profile" :class="{ active: profileOpen }" aria-label="Moj profil" data-tooltip="Moj profil"
         :aria-current="profileOpen ? 'page' : undefined" :disabled="busy" @click="goProfile">
         <img v-if="ownPhoto" class="floating-avatar" :src="ownPhoto" alt="" @error="brokenOwnPhoto = true">
         <span v-else class="floating-avatar" aria-hidden="true">{{ ownInitials }}</span>
