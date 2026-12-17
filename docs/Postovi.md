@@ -54,7 +54,7 @@ Post se prikazuje na **web stranici označenog udruženja**: kartica „Web site
 Svaki post redom prikazuje:
 
 1. slike i video, a video se pušta na stranici. Preko gornjeg dijela slike, kao na Instagramu, stoje mala okrugla profilna slika autora, njegovo ime i, desno, vrijeme objave. Bez profilne slike prikazuju se inicijali;
-2. ispod slike srce („Sviđa mi se”), odmah pored njega broj sviđanja, i oblačić za komentare, kao na Instagramu. Klik na broj otvara prozor „Sviđanja” s profilnim slikama i imenima svih kojima se post sviđa, najnoviji prvi; klik na ime otvara profil te osobe;
+2. ispod slike srce („Sviđa mi se”), odmah pored njega broj sviđanja, i oblačić za komentare s brojem komentara pored, kao na Instagramu. Klik na oblačić ili na taj broj otvara komentare i polje za novi; broj se mijenja čim se komentar doda ili ukloni. Klik na broj otvara prozor „Sviđanja” s profilnim slikama i imenima svih kojima se post sviđa, najnoviji prvi; klik na ime otvara profil te osobe;
 3. udruženje, s oznakom lokacije (crvena „igla”, kao na Google mapama) ispred naziva;
 4. opis;
 5. komentari: „Pogledaj komentare (n)” ih otvara, od najstarijeg, a polje „Dodajte komentar…” dodaje novi (do 1000 znakova).

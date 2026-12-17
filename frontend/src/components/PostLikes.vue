@@ -5,7 +5,7 @@ import type { Liker, Post } from '../shared/api/posts'
 import { openAuthor } from '../shared/api/author'
 
 // The actions under a post's photos, as on a social network: the heart likes the post or takes the like back and the
-// number beside it opens who likes it; the bubble goes to the comments.
+// number beside it opens who likes it; the bubble and the number of comments beside it go to the comments.
 const props = defineProps<{ post: Post }>()
 const emit = defineEmits<{ comment: [] }>()
 const likes = ref(props.post.likes)
@@ -60,12 +60,15 @@ function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path
         d="M12 21s-7.5-4.6-9.6-9.1C1 8.8 2.9 5 6.6 5c2.1 0 3.6 1.2 4.4 2.5h2C13.8 6.2 15.3 5 17.4 5 21.1 5 23 8.8 21.6 11.9 19.5 16.4 12 21 12 21z"/></svg>
     </button>
-    <button v-if="likes" type="button" class="post-like-count" :aria-label="likesLabel(likes) + ', pogledaj ko'" :title="'Kome se sviđa'"
+    <button v-if="likes" type="button" class="post-count post-like-count" :aria-label="likesLabel(likes) + ', pogledaj ko'" :title="'Kome se sviđa'"
       @click="showLikers">{{ likes }}</button>
     <button type="button" class="post-icon post-comment-icon" aria-label="Komentiraj" title="Komentiraj" @click="emit('comment')">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path
         d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l1.9-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg>
     </button>
+    <button v-if="post.comments" type="button" class="post-count post-comment-count"
+      :aria-label="post.comments + (post.comments % 10 === 1 && post.comments % 100 !== 11 ? ' komentar' : ' komentara') + ', pogledaj'"
+      title="Komentari" @click="emit('comment')">{{ post.comments }}</button>
   </div>
   <p v-if="error" class="error-text" role="alert">{{ error }}</p>
   <dialog v-if="listOpen" ref="dialog" class="post-dialog likers-dialog" aria-labelledby="likers-heading" @cancel.prevent="closeLikers"

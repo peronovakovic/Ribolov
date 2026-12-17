@@ -1022,7 +1022,8 @@ try {
   // Likes: the heart likes the post and takes the like back; the count follows.
   assert.equal(await firstPost.locator('.post-like-count').innerText(), '2', 'The count stands beside the heart')
   assert.equal(await firstPost.locator('.post-actions > *').evaluateAll(items => items.map(item => item.className).join(' | ')),
-    'post-icon post-like | post-like-count | post-icon post-comment-icon')
+    'post-icon post-like | post-count post-like-count | post-icon post-comment-icon | post-count post-comment-count')
+  assert.equal(await firstPost.locator('.post-comment-count').innerText(), '1', 'The number of comments stands beside the bubble')
   await firstPost.getByRole('button', { name: 'Sviđa mi se', exact: true }).click()
   await firstPost.getByRole('button', { name: 'Ne sviđa mi se više' }).waitFor()
   assert.equal(await firstPost.locator('.post-like-count').innerText(), '3')
@@ -1045,11 +1046,13 @@ try {
   await firstPost.getByLabel('Komentar', { exact: true }).fill('Lijep klen')
   await firstPost.getByRole('button', { name: 'Objavi', exact: true }).click()
   await firstPost.locator('.comment').getByText('Lijep klen').waitFor()
+  assert.equal(await firstPost.locator('.post-comment-count').innerText(), '2', 'A new comment counts at once')
   assert.deepEqual(await firstPost.locator('.comment-author').allInnerTexts(), ['Marko Petrović', 'Test administrator'])
   assert.equal(await firstPost.getByLabel('Komentar', { exact: true }).inputValue(), '')
   assert.deepEqual(calls.find(call => call.resource === 'posts/comments').body, { text: 'Lijep klen' })
   await firstPost.locator('.comment').first().getByRole('button', { name: 'Ukloni' }).click()
   await firstPost.locator('.comment').getByText('Svaka čast!').waitFor({ state: 'detached' })
+  assert.equal(await firstPost.locator('.post-comment-count').innerText(), '1', 'A removed comment no longer counts')
   assert.ok(calls.find(call => call.resource === 'posts/comments/removal').context, 'Another user\u2019s comment is removed in the administrator role')
   await firstPost.getByRole('button', { name: 'Sakrij komentare' }).click()
   await posts.locator('.post img').first().waitFor()

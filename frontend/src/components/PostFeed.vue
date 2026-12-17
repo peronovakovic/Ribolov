@@ -124,7 +124,8 @@ onBeforeUnmount(() => request?.abort())
           :title="'Otvori stranicu udruženja ' + post.associationName" @click="emit('open-association', post.associationId)">{{ post.associationName }}</button>
           <template v-else>{{ post.associationName }}</template></p>
         <p class="post-description">{{ post.description }}</p>
-        <PostComments :post="post" :moderator-context="moderation?.[post.associationId] ?? null" :focus="commentFocus[post.id]" />
+        <PostComments :post="post" :moderator-context="moderation?.[post.associationId] ?? null" :focus="commentFocus[post.id]"
+          @count="post.comments = $event" />
         <div v-if="removing?.id === post.id" class="post-removal">
           <label v-if="removing.asAdministrator">Razlog uklanjanja
             <input v-model="removing.reason" maxlength="500" :disabled="busy"></label>

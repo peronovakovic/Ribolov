@@ -7,7 +7,10 @@ import { openAuthor } from '../shared/api/author'
 // The comments on a post: "Pogledaj komentare" opens them, oldest first, and the field below adds one. The author of a
 // comment removes it; so does the administrator of the post's association, in that role.
 const props = defineProps<{ post: Post; moderatorContext?: string | null; focus?: number }>()
+const emit = defineEmits<{ count: [count: number] }>()
 const count = ref(props.post.comments)
+// The number beside the bubble follows the comments shown here.
+watch(count, value => emit('count', value))
 const open = ref(false)
 const comments = ref<PostComment[]>([])
 const loading = ref(false)
