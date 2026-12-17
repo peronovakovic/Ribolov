@@ -4,10 +4,13 @@ import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/acces
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
 import SiteView from '../SiteView.vue'
+import AccountMenu from '../AccountMenu.vue'
+import ProfileView from '../ProfileView.vue'
+import { profileOpen } from '../../shared/api/profile'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
 // With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
-defineProps<{ userName?: string | null }>()
+defineProps<{ userName?: string | null; accountUrl?: string | null }>()
 const emit = defineEmits<{ 'sign-out': []; identity: [shown: boolean] }>()
 const contexts = ref<AccessContext[]>([])
 const selectedId = ref('')
@@ -86,14 +89,15 @@ onMounted(refresh)
       </div>
       <h2 v-else id="workspace-heading">{{ heading }}</h2>
       <div v-if="selected" class="account">
-        <span v-if="userName" class="account-name">{{ userName }}</span>
-        <button class="secondary" :disabled="busy" @click="emit('sign-out')">Odjava</button>
+        <AccountMenu :user-name="userName" :account-url="accountUrl" :disabled="busy" @sign-out="emit('sign-out')" />
       </div>
       <button v-else class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
     </div>
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
-    <template v-else>
+    <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
+    <ProfileView v-if="profileOpen && !loading && !error" />
+    <div v-if="!loading && !error" v-show="!profileOpen" class="workspace-body">
       <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
         <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
           :disabled="busy" @click="view = item.id">{{ item.name }}</button>
@@ -108,7 +112,7 @@ onMounted(refresh)
       <ul v-else-if="others.length" class="context-list">
         <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
       </ul>
-    </template>
-    <p v-if="!loading && !error && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja; stranice udruženja vidite u kartici „Web site”.</p>
+    </div>
+    <p v-if="!loading && !error && !profileOpen && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja; stranice udruženja vidite u kartici „Web site”.</p>
   </section>
 </template>

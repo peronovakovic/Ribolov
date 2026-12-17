@@ -65,7 +65,8 @@ class PortalAccountService implements PortalAccounts {
             // No role, address or link counts: only the identity and the site mode of this transaction.
             em.createNativeQuery("""
                     select set_config('ribolov.issuer', :issuer, true), set_config('ribolov.subject', :subject, true),
-                           set_config('ribolov.site_reader', 'on', true), set_config('ribolov.verified_email', '', true),
+                           set_config('ribolov.site_reader', 'on', true), set_config('ribolov.own_account', '', true),
+                           set_config('ribolov.verified_email', '', true),
                            set_config('ribolov.auth_time', '', true), set_config('ribolov.assignment_id', '', true),
                            set_config('ribolov.operation_assignment_id', '', true), set_config('ribolov.invitation_hash', '', true),
                            set_config('ribolov.account_invitation_hash', '', true)

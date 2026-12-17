@@ -5,6 +5,7 @@ import InvitationAcceptance from './components/InvitationAcceptance.vue'
 import { captureInvitation } from './shared/api/invitations'
 import { captureAccountLink } from './shared/api/people'
 import AdminWorkspace from './components/admin/AdminWorkspace.vue'
+import AccountMenu from './components/AccountMenu.vue'
 import { loadSession, logout } from './shared/api/session'
 import type { SessionView } from './shared/api/session'
 
@@ -40,8 +41,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
     <header v-if="!workspaceHeader" class="header">
       <a class="brand" href="/" aria-label="Ribolov početna">Ribolov<span>Republika Srpska</span></a>
       <div v-if="session" class="account">
-        <span v-if="session.displayName" class="account-name">{{ session.displayName }}</span>
-        <button class="secondary" @click="signOut">Odjava</button>
+        <AccountMenu :user-name="session.displayName" :account-url="session.accountUrl" @sign-out="signOut" />
       </div>
     </header>
     <main :class="{ 'signed-in': session }">
@@ -58,6 +58,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
       <InvitationAcceptance v-if="invitationToken && !loading" :token="invitationToken" :signed-in="!!session" @finished="invitationFinished" />
       <AccountLinkAcceptance v-if="accountLinkToken && !invitationToken && !loading" :token="accountLinkToken" :signed-in="!!session" @finished="accountLinkFinished" />
       <AdminWorkspace v-if="session && !loading && !error && !invitationToken && !accountLinkToken" :user-name="session.displayName"
+        :account-url="session.accountUrl"
         @sign-out="signOut" @identity="workspaceHeader = $event" @vue:unmounted="workspaceHeader = false" />
       <div class="areas" aria-label="Oblasti portala">
         <article><span>01</span><h2>Članstvo</h2><p>Evidencija članstva i članske kartice.</p></article>

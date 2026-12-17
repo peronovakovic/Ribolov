@@ -4704,6 +4704,87 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo u vlastitoj ulozi ribolovca (DOZ-13). Vraća osobu koju nalog predstavlja (OSO-07) i njene dozvole svih udruženja, najnovije prvo, najviše 100. Bez povezane osobe holder je null, a lista prazna. Važeća ili buduća dozvola nosi zabrane na svom obuhvatu od sada, odnosno od početka, do kraja važenja; ostale nemaju zabrana. Ribolovac ne dobija ko je dozvolu izdao ili opozvao, ni zahtjev i uplatu. Ništa ne upisuje; svježa prijava se ne traži. QR kod dokumenta sadrži samo broj dozvole, a ribočuvar važenje provjerava u sistemu.
+  /api/v1/me/profile:
+    get:
+      operationId: getOwnProfile
+      summary: Lični profil prijavljenog korisnika
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Uspješno
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnProfile'
+        '401':
+          description: Prijava je potrebna
+      description: Dostupno svakom prijavljenom korisniku, bez izabrane uloge. Ime je ime osobe koju nalog predstavlja, a bez povezane osobe ime iz prijave. memberOf su udruženja u kojima osoba danas ima odobreno članstvo; prazna lista znači gost. Ništa ne upisuje.
+  /api/v1/me/photo:
+    get:
+      operationId: getOwnPhoto
+      summary: Slika profila prijavljenog korisnika
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP; privatni keš 30 dana, adresa se mijenja s novom slikom
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Korisnik nema sliku
+    put:
+      operationId: changeOwnPhoto
+      summary: Postavljanje ili uklanjanje slike profila
+      security:
+      - webSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: [string, 'null']
+                  description: Base64 slike PNG, JPEG ili WebP do 256 KB; null uklanja sliku
+      responses:
+        '200':
+          description: Profil poslije izmjene
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnProfile'
+        '400':
+          description: Slika nije PNG, JPEG ili WebP do 256 KB
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nalog nije aktivan, ili nedostaje CSRF token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Svaki prijavljeni korisnik mijenja samo svoju sliku, bez izabrane uloge, uz CSRF token. Korisnik bez lokalnog naloga pri tome dobija nalog bez uloge. Deaktiviran nalog se ne otvara ponovo.
   /api/v1/site/associations:
     get:
       operationId: listSiteAssociations
@@ -5239,9 +5320,13 @@ components:
       required:
       - subject
       - displayName
+      - accountUrl
       properties:
         subject:
           type: string
+        accountUrl:
+          type: [string, 'null']
+          description: Stranica naloga kod izdavaoca identiteta, gdje korisnik mijenja lozinku
         displayName:
           type:
           - string
@@ -8831,19 +8916,34 @@ components:
           description: Zabrane na obuhvatu važeće ili buduće dozvole, od sada ili od njenog početka do kraja važenja; ostale dozvole ih nemaju.
           items:
             $ref: '#/components/schemas/PermitCheckBan'
+    OwnProfile:
+      type: object
+      required: [name, photoUpdatedAt, memberOf]
+      properties:
+        name: {type: string}
+        photoUpdatedAt: {type: [string, 'null'], format: date-time}
+        memberOf:
+          type: array
+          description: Prazno za gosta
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
     SiteAssociation:
       type: object
       required: [id, name, emblemUpdatedAt]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
-        emblemUpdatedAt: {type: string, format: date-time, nullable: true}
+        emblemUpdatedAt: {type: [string, 'null'], format: date-time}
     SiteBan:
       type: object
       required: [from, until, reason]
       properties:
         from: {type: string, format: date-time}
-        until: {type: string, format: date-time, nullable: true, description: Prazno dok zabrana traje do daljnjeg}
+        until: {type: [string, 'null'], format: date-time, description: Prazno dok zabrana traje do daljnjeg}
         reason: {type: string}
     SiteArea:
       type: object
@@ -8851,7 +8951,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
-        managedFrom: {type: string, format: date-time, nullable: true, description: Kada udruženje tek preuzima područje; prazno ako njime upravlja sada}
+        managedFrom: {type: [string, 'null'], format: date-time, description: Kada udruženje tek preuzima područje; prazno ako njime upravlja sada}
         bans:
           type: array
           items:
@@ -8863,13 +8963,13 @@ components:
         productId: {type: string, format: uuid}
         name: {type: string}
         duration: {type: string, enum: [DAY, DATE_RANGE, CALENDAR_YEAR]}
-        maxDays: {type: integer, nullable: true}
+        maxDays: {type: [integer, 'null']}
         price: {type: string, description: Iznos u KM s dvije decimale; 0.00 za besplatnu dozvolu}
-        exemptionBasis: {type: string, nullable: true}
+        exemptionBasis: {type: [string, 'null']}
         membershipRequired: {type: boolean}
         validFrom: {type: string, format: date}
-        validUntil: {type: string, format: date, nullable: true, description: Prvi dan kada ponuda više ne važi}
-        terms: {type: string, nullable: true}
+        validUntil: {type: [string, 'null'], format: date, description: Prvi dan kada ponuda više ne važi}
+        terms: {type: [string, 'null']}
         areas:
           type: array
           items:
@@ -8892,9 +8992,9 @@ components:
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
-        contactEmail: {type: string, nullable: true}
-        contactPhone: {type: string, nullable: true}
-        emblemUpdatedAt: {type: string, format: date-time, nullable: true}
+        contactEmail: {type: [string, 'null']}
+        contactPhone: {type: [string, 'null']}
+        emblemUpdatedAt: {type: [string, 'null'], format: date-time}
         day: {type: string, format: date, description: Poslovni datum za koji je ponuda izračunata}
         areas:
           type: array

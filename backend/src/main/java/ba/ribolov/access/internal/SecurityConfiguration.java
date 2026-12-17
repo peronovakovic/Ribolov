@@ -104,6 +104,9 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/permits").authenticated()
                         // The web site of associations: every signed-in user reads it, without a role; nothing is written.
                         .requestMatchers(HttpMethod.GET, "/api/v1/site/**").authenticated()
+                        // The signed-in user's own profile: read without a role; only the user's own photo is changed.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/me/profile", "/api/v1/me/photo").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/me/photo").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/code",
                                 "/api/v1/account-invitations/accept").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()

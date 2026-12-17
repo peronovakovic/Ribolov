@@ -48,6 +48,7 @@ Tačne verzije su u Maven/Gradle konfiguraciji, `frontend/package-lock.json` i C
 | `permits` | Katalog dozvola s verzijama ponude i obuhvatom područja, zahtjevi za dozvole, izdavanje s jedinstvenim brojem, opoziv, zamjena i provjera dozvola za područje i vrijeme, tok povrata sa zatvaranjem bez izdavanja, dokument dozvole s QR kodom, online provjera ribočuvara na dodijeljenim područjima i vlastite dozvole ribolovca u portalu |
 | `rules` | Potpune zabrane ribolova koje udruženje objavljuje za područja kojima upravlja; verzije pravila i reviri tek slijede |
 | `site` | Web stranica udruženja za sve prijavljene korisnike: naziv, kontakt, grb, područja sa zabranama, cjenovnik dozvola i članarina; samo čita |
+| `profile` | Lični profil prijavljenog korisnika: slika, ime i udruženja čiji je član, ili gost; slika se čuva uz nalog u modulu `access` |
 | `fieldwork` | Zapisi kontrola ribočuvara s nalazom i dopunama; uređaji, offline paketi i prijem sinhronizacije tek slijede |
 | `reporting` | Izvještajni upiti i projekcije s ograničenjem pristupa |
 | `documents` | Metapodaci priloga i pristup privatnim objektima |

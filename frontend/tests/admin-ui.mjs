@@ -91,6 +91,7 @@ const obligationView = item => {
 }
 const obligationDetails = item => ({ obligation: obligationView(item), createdAt: date, decidedAt: item.decidedAt ?? null, decidedBy: item.decidedBy ?? null,
   decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
+let ownPhoto = null, ownMember = false
 const businessToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sarajevo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const shiftDay = (value, days) => { const day = new Date(value + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + days); return day.toISOString().slice(0, 10) }
 const dayLabel = value => value.slice(8, 10) + '.' + value.slice(5, 7) + '.' + value.slice(0, 4) + '.'
@@ -207,7 +208,20 @@ try {
     try {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
-    if (path === '/api/v1/session') return respond({ subject: 'admin', displayName: 'Test administrator' })
+    if (path === '/api/v1/session') return respond({ subject: 'admin', displayName: 'Test administrator', accountUrl: 'https://identity.example.test/realms/ribolov/account' })
+    if (path.startsWith('/api/v1/me/')) {
+      // The personal profile is the user's own: read without a role; only the photo is changed.
+      assert.ok(!req.headers()['x-access-context'], 'The profile is read without a role')
+      calls.push({ method: req.method(), resource: path.replace('/api/v1/', ''), context: '', body: req.method() === 'PUT' ? req.postDataJSON() : undefined })
+      if (path === '/api/v1/me/photo' && req.method() === 'GET')
+        return ownPhoto ? route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(ownPhoto, 'base64') }) : route.fulfill({ status: 404 })
+      if (path === '/api/v1/me/photo') {
+        assert.equal(req.method(), 'PUT'); assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+        ownPhoto = req.postDataJSON().image
+      }
+      return respond({ name: ownMember ? 'Marko Šarić-Ilić' : 'Test administrator', photoUpdatedAt: ownPhoto ? date : null,
+        memberOf: ownMember ? [{ id: orgId, name: org.name }] : [] })
+    }
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
     if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts : contexts)
     if (path === '/api/v1/portal/permits') {
@@ -861,6 +875,31 @@ try {
   await checkText(page, 'Udruženje trenutno nema dozvola u ponudi.')
   await page.screenshot({ path: '../.cache/association-site.png', fullPage: true })
   await page.getByRole('button', { name: 'Administracija', exact: true }).click()
+  await page.locator('.admin-tabs').waitFor()
+  // The user's name opens their own menu. The personal profile shows the photo, the name and the association of membership,
+  // or "Gost"; the photo is the user's own to change. The open records stay as they were.
+  await page.getByRole('button', { name: 'Test administrator', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'Moj nalog' })
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Moj profil', 'Promjena lozinke', 'Odjava'])
+  assert.equal(await menu.getByRole('menuitem', { name: 'Promjena lozinke' }).getAttribute('href'), 'https://identity.example.test/realms/ribolov/account')
+  await page.keyboard.press('Escape')
+  assert.equal(await menu.count(), 0, 'Escape closes the menu')
+  await page.getByRole('button', { name: 'Test administrator', exact: true }).click()
+  await menu.getByRole('menuitem', { name: 'Moj profil' }).click()
+  await page.getByRole('heading', { name: 'Test administrator', level: 2 }).waitFor()
+  await checkText(page, 'Gost')
+  assert.equal(await page.locator('.admin-tabs').isVisible(), false, 'The profile stands in for the records')
+  await page.getByLabel('Slika profila').setInputFiles({ name: 'ja.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') })
+  await checkText(page, 'Slika je sačuvana.')
+  assert.equal(calls.at(-1).resource, 'me/photo')
+  await page.locator('img.profile-photo').waitFor()
+  ownMember = true
+  await page.getByRole('button', { name: 'Ukloni sliku', exact: true }).click()
+  await checkText(page, 'Slika je uklonjena.')
+  assert.deepEqual(calls.at(-1).body, { image: null })
+  await checkText(page, 'Član udruženja ' + org.name)
+  await page.getByRole('button', { name: 'Nazad', exact: true }).click()
   await page.locator('.admin-tabs').waitFor()
   // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
   await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))
