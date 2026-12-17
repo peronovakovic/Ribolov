@@ -4953,7 +4953,7 @@ paths:
                   name: {type: string}
                   photoUpdatedAt: {type: [string, 'null'], format: date-time}
                   posts: {type: integer, minimum: 0}
-        '404': {description: Korisnik nema prikazanih objava ni komentara}
+        '404': {description: Korisnik nema prikazanih objava, komentara ni sviđanja}
   /api/v1/posts/authors/{userId}/photo:
     get:
       operationId: getPostAuthorProfilePhoto
@@ -4998,6 +4998,30 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PostReaction'}
+        '404': {description: Post nije prikazan}
+  /api/v1/posts/{id}/likes:
+    get:
+      operationId: listPostLikers
+      summary: Kome se sviđa prikazani post, najnoviji prvi
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Korisnici; slika na /api/v1/posts/authors/{userId}/photo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, photoUpdatedAt, own]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
+                    photoUpdatedAt: {type: [string, 'null'], format: date-time}
+                    own: {type: boolean, description: Prijavljeni korisnik}
         '404': {description: Post nije prikazan}
   /api/v1/posts/{id}/comments:
     get:

@@ -46,6 +46,8 @@ public class PostBoard {
     /** The public profile of a user with shown posts or comments: their name, photo and how many posts are shown. */
     public record AuthorView(UUID id, String name, Instant photoUpdatedAt, long posts) {}
     public record NewComment(String text) {}
+    /** A user who likes a post; {@code own} marks the caller. */
+    public record LikerView(UUID id, String name, Instant photoUpdatedAt, boolean own) {}
     /** One file of a new post, as it was uploaded; its type is read from its content. */
     public interface Upload { long size(); InputStream open() throws IOException; }
     public record Removal(String reason) {}
@@ -211,6 +213,10 @@ public class PostBoard {
                                     + " where c.author.id = :user and c.removedAt is null" + shown + " order by c.createdAt desc", String.class)
                             .setParameter("user", userId).setParameter("type", OrganizationType.ASSOCIATION)
                             .setParameter("status", OrganizationStatus.ACTIVE).setMaxResults(1).getResultStream().findFirst())
+                    .or(() -> em.createQuery("select l.userName from PostLike l join l.post p join p.organization o"
+                                    + " where l.user.id = :user" + shown + " order by l.createdAt desc", String.class)
+                            .setParameter("user", userId).setParameter("type", OrganizationType.ASSOCIATION)
+                            .setParameter("status", OrganizationStatus.ACTIVE).setMaxResults(1).getResultStream().findFirst())
                     .orElseThrow(() -> new EntityNotFoundException("Profil nije dostupan."));
             var photo = own.photoUpdates(List.of(userId)).get(userId);
             return new AuthorView(userId, name, photo, count);
@@ -248,6 +254,19 @@ public class PostBoard {
             portal.requireSiteReader(caller);
             long likes = em.createQuery("select count(l) from PostLike l where l.post = :post", Long.class).setParameter("post", post).getSingleResult();
             return new Reaction(likes, like);
+        });
+    }
+
+    /** Who likes a shown post, the latest first. */
+    public List<LikerView> likers(PortalAccounts.Caller caller, UUID postId) {
+        return reading.execute(status -> {
+            var me = own.account(caller).map(user -> user.getId()).orElse(null);
+            var post = shown(caller, postId);
+            var likes = em.createQuery("select l from PostLike l where l.post = :post order by l.createdAt desc, l.id", PostLike.class)
+                    .setParameter("post", post).getResultList();
+            var photos = own.photoUpdates(likes.stream().map(like -> like.getUser().getId()).distinct().toList());
+            return likes.stream().map(like -> new LikerView(like.getUser().getId(), like.getUserName(), photos.get(like.getUser().getId()),
+                    me != null && me.equals(like.getUser().getId()))).toList();
         });
     }
 

@@ -143,6 +143,11 @@ class PostgresPostsIT {
         assertThat(board.like(caller(author), post.id(), true)).isEqualTo(new PostBoard.Reaction(2, true));
         assertThat(board.posts(caller(other), a, null, false)).singleElement().satisfies(view -> {
             assertThat(view.likes()).isEqualTo(2); assertThat(view.liked()).isTrue(); });
+        // Everyone sees who likes it, the latest first; a user who only likes has a public profile without posts.
+        assertThat(board.likers(caller(other), post.id())).extracting(PostBoard.LikerView::id, PostBoard.LikerView::own)
+                .containsExactly(tuple(author, false), tuple(other, true));
+        assertThat(board.likers(caller(other), post.id())).allSatisfy(liker -> assertThat(liker.name()).isNotBlank());
+        assertThat(board.author(caller(author), other).posts()).isZero();
         assertThat(board.like(caller(other), post.id(), false)).isEqualTo(new PostBoard.Reaction(1, false));
         assertThat(board.posts(caller(other), a, null, false).getFirst().liked()).isFalse();
 

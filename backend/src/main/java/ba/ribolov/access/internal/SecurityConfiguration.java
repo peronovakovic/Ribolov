@@ -108,7 +108,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/me/profile", "/api/v1/me/photo").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/me/photo").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/posts", "/api/v1/posts/*/media/*", "/api/v1/posts/*/author-photo",
-                                "/api/v1/posts/*/comments", "/api/v1/posts/*/comments/*/author-photo", "/api/v1/posts/authors/*",
+                                "/api/v1/posts/*/comments", "/api/v1/posts/*/comments/*/author-photo", "/api/v1/posts/authors/*", "/api/v1/posts/*/likes",
                                 "/api/v1/posts/authors/*/photo").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/posts", "/api/v1/posts/*/removal", "/api/v1/posts/*/comments",
                                 "/api/v1/posts/*/comments/*/removal").authenticated()

@@ -85,6 +85,15 @@ export function commentPhotoUrl(postId: string, comment: PostComment): string | 
   return comment.authorPhotoUpdatedAt ? '/api/v1/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(comment.id)
     + '/author-photo?v=' + encodeURIComponent(comment.authorPhotoUpdatedAt) : null
 }
+/** A user who likes a post; `own` marks the signed-in user. */
+export interface Liker { id: string; name: string; photoUpdatedAt: string | null; own: boolean }
+export async function loadLikers(postId: string): Promise<Liker[]> {
+  return (await send('/api/v1/posts/' + encodeURIComponent(postId) + '/likes', {})).json() as Promise<Liker[]>
+}
+export function likerPhotoUrl(liker: Liker): string | null {
+  return liker.photoUpdatedAt
+    ? '/api/v1/posts/authors/' + encodeURIComponent(liker.id) + '/photo?v=' + encodeURIComponent(liker.photoUpdatedAt) : null
+}
 /** "1 sviđanje", "21 sviđanje", otherwise "sviđanja". */
 export function likesLabel(count: number): string {
   return count + (count % 10 === 1 && count % 100 !== 11 ? ' sviđanje' : ' sviđanja')

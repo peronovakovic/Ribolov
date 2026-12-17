@@ -258,6 +258,11 @@ try {
       if (path.endsWith('/author-photo') || path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
       // Likes and comments are given without a role; the administrator of the association removes a comment in their role.
       const postId = path.split('/')[4]
+      if (path.endsWith('/likes')) {
+        const post = sitePosts.find(item => item.id === postId)
+        const likers = [{ id: uuid(1603), name: 'Marko Petrović', photoUpdatedAt: date, own: false }, { id: uuid(1601), name: 'Nikola Jovanović', photoUpdatedAt: null, own: false }]
+        return respond([...(post.liked ? [{ id: uuid(1602), name: 'Test administrator', photoUpdatedAt: null, own: true }] : []), ...likers].slice(0, post.likes))
+      }
       if (path.endsWith('/like')) {
         assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
         const post = sitePosts.find(item => item.id === postId)
@@ -1002,7 +1007,7 @@ try {
   assert.deepEqual(await sitePage.evaluate(page => [...page.children].slice(0, 2).map(child => child.tagName + '.' + child.className)),
     ['HEADER.site-header', 'SECTION.posts'])
   assert.deepEqual(await posts.locator('.post').first().evaluate(post => [...post.children].map(child => child.className)),
-    ['post-frame', 'post-actions', 'post-likes', 'post-association', 'post-description', 'post-comments', 'editor-actions'])
+    ['post-frame', 'post-actions', 'post-association', 'post-description', 'post-comments', 'editor-actions'])
   // The author stands over the photo with their small profile photo on the left; a pin marks the association.
   const firstPost = posts.locator('.post').first()
   assert.deepEqual(await firstPost.locator('.post-frame').evaluate(frame => [...frame.children].map(child => child.className)), ['post-author', 'post-media single'])
@@ -1015,14 +1020,24 @@ try {
   assert.equal(await firstPost.locator('.post-association > :first-child').evaluate(icon => icon.tagName.toLowerCase()), 'svg', 'A pin stands before the association')
   assert.equal(await posts.locator('.post-association').first().innerText(), org.name)
   // Likes: the heart likes the post and takes the like back; the count follows.
-  assert.equal(await firstPost.locator('.post-likes').innerText(), '2 sviđanja')
+  assert.equal(await firstPost.locator('.post-like-count').innerText(), '2', 'The count stands beside the heart')
+  assert.equal(await firstPost.locator('.post-actions > *').evaluateAll(items => items.map(item => item.className).join(' | ')),
+    'post-icon post-like | post-like-count | post-icon post-comment-icon')
   await firstPost.getByRole('button', { name: 'Sviđa mi se', exact: true }).click()
   await firstPost.getByRole('button', { name: 'Ne sviđa mi se više' }).waitFor()
-  assert.equal(await firstPost.locator('.post-likes').innerText(), '3 sviđanja')
+  assert.equal(await firstPost.locator('.post-like-count').innerText(), '3')
   assert.equal(await firstPost.locator('.post-like').getAttribute('aria-pressed'), 'true')
   await firstPost.getByRole('button', { name: 'Ne sviđa mi se više' }).click()
   await firstPost.getByRole('button', { name: 'Sviđa mi se', exact: true }).waitFor()
-  assert.equal(await firstPost.locator('.post-likes').innerText(), '2 sviđanja')
+  assert.equal(await firstPost.locator('.post-like-count').innerText(), '2')
+  // The count opens who likes the post; a name there opens their profile.
+  await firstPost.getByRole('button', { name: '2 sviđanja, pogledaj ko' }).click()
+  const likersDialog = page.getByRole('dialog', { name: 'Sviđanja' })
+  await likersDialog.getByText('Marko Petrović').waitFor()
+  assert.deepEqual(await likersDialog.locator('.liker strong').allInnerTexts(), ['Marko Petrović', 'Nikola Jovanović'])
+  assert.deepEqual(await likersDialog.locator('.liker > :first-child').evaluateAll(items => items.map(item => item.tagName)), ['IMG', 'SPAN'])
+  await likersDialog.getByRole('button', { name: 'Zatvori' }).click()
+  await likersDialog.waitFor({ state: 'detached' })
   assert.deepEqual(calls.filter(call => call.resource === 'posts/like').map(call => call.method), ['PUT', 'DELETE'])
   // Comments: they open on request, a new one is added at the end, and the administrator removes another's in their role.
   await firstPost.getByRole('button', { name: 'Pogledaj komentare (1)' }).click()

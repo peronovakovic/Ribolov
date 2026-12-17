@@ -76,6 +76,11 @@ class PostController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.like(PortalAccounts.Caller.from(user), id, false));
     }
 
+    @GetMapping("/{id}/likes")
+    ResponseEntity<List<PostBoard.LikerView>> likers(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.likers(PortalAccounts.Caller.from(user), id));
+    }
+
     @GetMapping("/{id}/comments")
     ResponseEntity<List<PostBoard.CommentView>> comments(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(board.comments(PortalAccounts.Caller.from(user), id));

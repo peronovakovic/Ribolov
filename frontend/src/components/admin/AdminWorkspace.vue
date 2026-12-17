@@ -138,7 +138,6 @@ onMounted(refresh)
       <div v-if="selected" class="account">
         <AccountMenu :user-name="userName" :account-url="accountUrl" :disabled="busy" @sign-out="emit('sign-out')" />
       </div>
-      <button v-else class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
     </div>
     <PostComposer v-if="composerOpen" @published="published" @cancel="composerOpen = false" />
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
