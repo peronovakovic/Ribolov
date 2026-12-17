@@ -32,9 +32,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class PostBoard {
     public record Media(UUID id, String kind, String contentType, long size) {}
-    /** {@code own} marks the caller's own post, which they may remove. */
-    public record PostView(UUID id, UUID associationId, String associationName, String authorName, String description,
-                           Instant createdAt, boolean own, List<Media> media) {}
+    /**
+     * {@code own} marks the caller's own post, which they may remove; {@code authorPhotoUpdatedAt} is null while the
+     * author has no profile photo.
+     */
+    public record PostView(UUID id, UUID associationId, String associationName, String authorName, Instant authorPhotoUpdatedAt,
+                           String description, Instant createdAt, boolean own, List<Media> media) {}
     /** One file of a new post, as it was uploaded; its type is read from its content. */
     public interface Upload { long size(); InputStream open() throws IOException; }
     public record Removal(String reason) {}
@@ -88,7 +91,7 @@ public class PostBoard {
                 for (int i = 0; i < media.size(); i++) new PostMedia(post, i, media.get(i), keys.get(i));
                 em.persist(post);
                 em.flush();
-                return view(post, true);
+                return view(post, true, own.photo(caller).map(OwnAccounts.Photo::updatedAt).orElse(null));
             });
         } catch (IOException error) {
             keys.forEach(store::delete);
@@ -129,7 +132,8 @@ public class PostBoard {
             var posts = query.setMaxResults(PAGE).getResultList();
             if (!posts.isEmpty()) em.createQuery("select m from PostMedia m where m.post in :posts", PostMedia.class)
                     .setParameter("posts", posts).getResultList();
-            return posts.stream().map(post -> view(post, me != null && me.equals(post.getAuthor().getId()))).toList();
+            var photos = own.photoUpdates(posts.stream().map(post -> post.getAuthor().getId()).distinct().toList());
+            return posts.stream().map(post -> view(post, me != null && me.equals(post.getAuthor().getId()), photos.get(post.getAuthor().getId()))).toList();
         });
     }
 
@@ -167,9 +171,19 @@ public class PostBoard {
         });
     }
 
-    private PostView view(Post post, boolean own) {
+    /** The profile photo of the author of a shown post. */
+    public java.util.Optional<OwnAccounts.Photo> authorPhoto(PortalAccounts.Caller caller, UUID postId) {
+        return reading.execute(status -> {
+            portal.requireSiteReader(caller);
+            var post = em.find(Post.class, postId);
+            if (post == null) throw new EntityNotFoundException("Post nije dostupan.");
+            return own.photoOf(post.getAuthor().getId());
+        });
+    }
+
+    private PostView view(Post post, boolean own, Instant authorPhoto) {
         var association = post.getOrganization();
-        return new PostView(post.getId(), association.getId(), association.getName(), post.getAuthorName(), post.getDescription(),
+        return new PostView(post.getId(), association.getId(), association.getName(), post.getAuthorName(), authorPhoto, post.getDescription(),
                 post.getCreatedAt(), own, post.getMedia().stream()
                 .map(m -> new Media(m.getId(), m.getKind().name(), m.getContentType(), m.getSizeBytes())).toList());
     }

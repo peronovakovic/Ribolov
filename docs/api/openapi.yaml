@@ -4927,6 +4927,23 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/posts/{id}/author-photo:
+    get:
+      operationId: getPostAuthorPhoto
+      summary: Profilna slika autora prikazanog posta
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP; privatni keš 30 dana, adresa se mijenja s novom slikom
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '404':
+          description: Autor nema sliku, ili post nije prikazan
   /api/v1/posts/{postId}/media/{mediaId}:
     get:
       operationId: getPostMedia
@@ -9076,12 +9093,16 @@ components:
             $ref: '#/components/schemas/PermitCheckBan'
     Post:
       type: object
-      required: [id, associationId, associationName, authorName, description, createdAt, own, media]
+      required: [id, associationId, associationName, authorName, authorPhotoUpdatedAt, description, createdAt, own, media]
       properties:
         id: {type: string, format: uuid}
         associationId: {type: string, format: uuid}
         associationName: {type: string}
         authorName: {type: string}
+        authorPhotoUpdatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Kada je autor promijenio profilnu sliku; null bez slike
         description: {type: string}
         createdAt: {type: string, format: date-time}
         own:

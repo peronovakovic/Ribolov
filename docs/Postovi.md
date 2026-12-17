@@ -52,10 +52,11 @@ Post se prikazuje na **web stranici označenog udruženja**: kartica „Web site
 
 Svaki post redom prikazuje:
 
-1. autora i vrijeme objave;
-2. slike i video, a video se pušta na stranici;
-3. udruženje;
-4. opis.
+1. slike i video, a video se pušta na stranici. Preko gornjeg dijela slike, kao na Instagramu, stoje mala okrugla profilna slika autora, njegovo ime i, desno, vrijeme objave. Bez profilne slike prikazuju se inicijali;
+2. udruženje, s oznakom lokacije (crvena „igla”, kao na Google mapama) ispred naziva;
+3. opis.
+
+Profilnu sliku autora vidi svaki prijavljeni korisnik dok autor ima bar jednu prikazanu objavu (migracija V024). Ostale profilne slike vidi samo njihov vlasnik.
 
 ## Uklanjanje
 

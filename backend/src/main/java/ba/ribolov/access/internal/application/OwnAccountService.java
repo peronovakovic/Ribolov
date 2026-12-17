@@ -37,6 +37,20 @@ class OwnAccountService implements OwnAccounts {
                 .map(photo -> new Photo(photo.getContentType(), photo.getContent(), photo.getUpdatedAt()));
     }
 
+    public java.util.Map<java.util.UUID, Instant> photoUpdates(java.util.Collection<java.util.UUID> users) {
+        if (users.isEmpty()) return java.util.Map.of();
+        var found = new java.util.HashMap<java.util.UUID, Instant>();
+        em.createQuery("select p.userId, p.updatedAt from AccountPhoto p where p.userId in :users", Object[].class)
+                .setParameter("users", users).getResultList()
+                .forEach(row -> found.put((java.util.UUID) row[0], (Instant) row[1]));
+        return found;
+    }
+
+    public Optional<Photo> photoOf(java.util.UUID user) {
+        return Optional.ofNullable(em.find(AccountPhoto.class, user))
+                .map(photo -> new Photo(photo.getContentType(), photo.getContent(), photo.getUpdatedAt()));
+    }
+
     public Instant changePhoto(PortalAccounts.Caller caller, byte[] image, Instant now) {
         String type = image == null ? null : imageType(image);
         var user = ensureAccount(caller);

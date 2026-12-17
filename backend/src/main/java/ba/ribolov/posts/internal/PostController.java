@@ -56,6 +56,18 @@ class PostController {
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
+    /** The profile photo of the author of a shown post; the address changes with every new photo. */
+    @GetMapping("/{id}/author-photo")
+    ResponseEntity<byte[]> authorPhoto(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id) {
+        return board.authorPhoto(PortalAccounts.Caller.from(user), id)
+                .map(photo -> ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePrivate())
+                        .contentType(MediaType.parseMediaType(photo.contentType()))
+                        .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                        .header("X-Content-Type-Options", "nosniff")
+                        .body(photo.content()))
+                .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
+    }
+
     /** A photo or video of a shown post; videos are served in ranges, so they can be played and skipped through. */
     @GetMapping("/{id}/media/{mediaId}")
     ResponseEntity<Resource> media(@AuthenticationPrincipal OidcUser user, @PathVariable UUID id, @PathVariable UUID mediaId) {

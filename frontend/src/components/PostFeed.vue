@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { loadPosts, POST_PAGE, postMediaUrl, publishedPost, removePost } from '../shared/api/posts'
+import { authorPhotoUrl, loadPosts, POST_PAGE, postMediaUrl, publishedPost, removePost } from '../shared/api/posts'
 import type { Post } from '../shared/api/posts'
 
 // The posts, newest first: of every association on the home page, or of one on its site. The author removes their own,
@@ -67,6 +67,8 @@ async function remove() {
     error.value = cause instanceof Error ? cause.message : 'Post nije uklonjen.'
   } finally { busy.value = false }
 }
+const brokenPhotos = ref(new Set<string>())
+function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase() }
 function when(value: string) {
   return new Date(value).toLocaleString('sr-Latn-BA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
@@ -89,14 +91,24 @@ onBeforeUnmount(() => request?.abort())
       : 'Još nema objava. Objavite prvu dugmetom „+” pored svoje slike.' }}</p>
     <ul v-else class="post-list">
       <li v-for="post in posts" :key="post.id" class="post">
-        <header><strong>{{ post.authorName }}</strong><time :datetime="post.createdAt">{{ when(post.createdAt) }}</time></header>
-        <div class="post-media" :class="{ single: post.media.length === 1 }">
-          <template v-for="item in post.media" :key="item.id">
-            <video v-if="item.kind === 'VIDEO'" :src="postMediaUrl(post, item)" controls preload="metadata"></video>
-            <img v-else :src="postMediaUrl(post, item)" alt="" loading="lazy">
-          </template>
+        <!-- The author stands over the photos, with their small profile photo on the left, as on a social network. -->
+        <div class="post-frame">
+          <header class="post-author">
+            <img v-if="authorPhotoUrl(post) && !brokenPhotos.has(post.id)" class="post-avatar" :src="authorPhotoUrl(post)!" alt=""
+              @error="brokenPhotos = new Set([...brokenPhotos, post.id])">
+            <span v-else class="post-avatar" aria-hidden="true">{{ initials(post.authorName) }}</span>
+            <strong>{{ post.authorName }}</strong>
+            <time :datetime="post.createdAt">{{ when(post.createdAt) }}</time>
+          </header>
+          <div class="post-media" :class="{ single: post.media.length === 1 }">
+            <template v-for="item in post.media" :key="item.id">
+              <video v-if="item.kind === 'VIDEO'" :src="postMediaUrl(post, item)" controls preload="metadata"></video>
+              <img v-else :src="postMediaUrl(post, item)" alt="" loading="lazy">
+            </template>
+          </div>
         </div>
-        <p class="post-association"><button v-if="linkAssociations && !associationId" type="button" class="link-button"
+        <p class="post-association"><svg class="post-pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path
+          d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><button v-if="linkAssociations && !associationId" type="button" class="link-button"
           :title="'Otvori stranicu udruženja ' + post.associationName" @click="emit('open-association', post.associationId)">{{ post.associationName }}</button>
           <template v-else>{{ post.associationName }}</template></p>
         <p class="post-description">{{ post.description }}</p>

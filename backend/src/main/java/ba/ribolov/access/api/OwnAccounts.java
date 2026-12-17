@@ -29,6 +29,15 @@ public interface OwnAccounts {
     Optional<Photo> photo(PortalAccounts.Caller caller);
 
     /**
+     * When the photos of the given users changed last, for those whose photo the current transaction may read; the
+     * row policies decide, for instance the authors of shown posts while reading the web site.
+     */
+    java.util.Map<java.util.UUID, Instant> photoUpdates(java.util.Collection<java.util.UUID> users);
+
+    /** The photo of a user, when the current transaction may read it. */
+    Optional<Photo> photoOf(java.util.UUID user);
+
+    /**
      * Sets the caller's photo, a PNG, JPEG or WebP image of at most 256 KB, or removes it when {@code image} is null.
      * A caller without a local account gets one, with no role.
      *

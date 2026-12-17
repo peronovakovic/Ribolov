@@ -7,8 +7,9 @@ export const composerOpen = ref(false)
 export const publishedPost = ref<Post>()
 
 export interface PostMedia { id: string; kind: 'IMAGE' | 'VIDEO'; contentType: string; size: number }
-/** `own` marks the signed-in user's own post, which they may remove. */
-export interface Post { id: string; associationId: string; associationName: string; authorName: string; description: string
+/** `own` marks the signed-in user's own post, which they may remove; `authorPhotoUpdatedAt` is null without a photo. */
+export interface Post { id: string; associationId: string; associationName: string; authorName: string; authorPhotoUpdatedAt: string | null
+  description: string
   createdAt: string; own: boolean; media: PostMedia[] }
 
 export const POST_LIMITS = { files: 10, image: 5 * 1024 * 1024, video: 50 * 1024 * 1024, total: 100 * 1024 * 1024, description: 2000 }
@@ -43,6 +44,10 @@ export async function removePost(id: string, context?: string, reason?: string):
   const headers: Record<string, string> = { ...(await csrf()), 'Content-Type': 'application/json' }
   if (context) headers['X-Access-Context'] = context
   await send('/api/v1/posts/' + encodeURIComponent(id) + '/removal', { method: 'POST', headers, body: JSON.stringify({ reason: reason ?? null }) })
+}
+export function authorPhotoUrl(post: Post): string | null {
+  return post.authorPhotoUpdatedAt
+    ? '/api/v1/posts/' + encodeURIComponent(post.id) + '/author-photo?v=' + encodeURIComponent(post.authorPhotoUpdatedAt) : null
 }
 export function postMediaUrl(post: Post, media: PostMedia): string {
   return '/api/v1/posts/' + encodeURIComponent(post.id) + '/media/' + encodeURIComponent(media.id)

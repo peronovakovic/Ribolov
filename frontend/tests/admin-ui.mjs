@@ -241,11 +241,11 @@ try {
     }
     if (path === '/api/v1/posts' || path.startsWith('/api/v1/posts/')) {
       // Posts are read and published without a role; the association administrator removes one in their role.
-      sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorName: 'Ana Marić', description: 'Klen sa Vrbasa',
+      sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorName: 'Ana Marić', authorPhotoUpdatedAt: date, description: 'Klen sa Vrbasa',
         createdAt: date, own: false, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] },
-        { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorName: 'Nikola Jovanović', description: 'Smuđ na Uni',
+        { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorName: 'Nikola Jovanović', authorPhotoUpdatedAt: null, description: 'Smuđ na Uni',
           createdAt: date, own: false, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
-      if (path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
+      if (path.endsWith('/author-photo') || path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
       if (req.method() === 'GET') {
         assert.ok(!req.headers()['x-access-context'], 'Posts are read without a role')
         const query = new URL(req.url()).searchParams
@@ -262,7 +262,7 @@ try {
         assert.ok(association, 'A post is published only with an association')
         const files = [...body.matchAll(/name="files"; filename="([^"]+)"\r\nContent-Type: ([^\r]+)/g)]
         const post = { id: uuid(1510 + sitePosts.length), associationId: association, associationName: association === orgId ? org.name : 'Udruženje Una',
-          authorName: 'Test administrator', description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true,
+          authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true,
           media: files.map((file, index) => ({ id: uuid(1520 + index), kind: file[2].startsWith('video/') ? 'VIDEO' : 'IMAGE', contentType: file[2], size: 68 })) }
         calls.push({ method: 'POST', resource: 'posts', context: '', body: { association, description: post.description, files: files.map(file => file[1]) } })
         sitePosts.unshift(post)
@@ -928,7 +928,15 @@ try {
   assert.deepEqual(await sitePage.evaluate(page => [...page.children].slice(0, 2).map(child => child.tagName + '.' + child.className)),
     ['HEADER.site-header', 'SECTION.posts'])
   assert.deepEqual(await posts.locator('.post').first().evaluate(post => [...post.children].map(child => child.className)),
-    ['', 'post-media single', 'post-association', 'post-description', 'editor-actions'])
+    ['post-frame', 'post-association', 'post-description', 'editor-actions'])
+  // The author stands over the photo with their small profile photo on the left; a pin marks the association.
+  const firstPost = posts.locator('.post').first()
+  assert.deepEqual(await firstPost.locator('.post-frame').evaluate(frame => [...frame.children].map(child => child.className)), ['post-author', 'post-media single'])
+  assert.equal(await firstPost.locator('.post-author').evaluate(header => getComputedStyle(header).position), 'absolute', 'The author lies over the photo')
+  assert.deepEqual(await firstPost.locator('.post-author > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
+    ['IMG.post-avatar', 'STRONG.', 'TIME.'])
+  assert.ok((await firstPost.locator('img.post-avatar').getAttribute('src')).startsWith('/api/v1/posts/' + uuid(1500) + '/author-photo?v='))
+  assert.equal(await firstPost.locator('.post-association > :first-child').evaluate(icon => icon.tagName.toLowerCase()), 'svg', 'A pin stands before the association')
   assert.equal(await posts.locator('.post-association').first().innerText(), org.name)
   await posts.locator('.post img').first().waitFor()
   await posts.getByRole('button', { name: 'Ukloni', exact: true }).click()

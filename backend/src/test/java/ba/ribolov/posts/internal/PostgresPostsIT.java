@@ -60,6 +60,7 @@ class PostgresPostsIT {
                 execute("DELETE FROM posts.post_media WHERE post_id IN (SELECT id FROM posts.post WHERE organization_id = ?)", id);
                 execute("DELETE FROM posts.post WHERE organization_id = ?", id);
             }
+            for (UUID id : users) execute("DELETE FROM access.account_photo WHERE user_id = ?", id);
             for (UUID id : users) execute("DELETE FROM access.role_assignment WHERE user_id = ?", id);
             for (UUID id : organizations) execute("DELETE FROM organizations.organization WHERE id = ?", id);
             for (UUID id : users) execute("DELETE FROM access.application_user WHERE id = ?", id);
@@ -90,6 +91,18 @@ class PostgresPostsIT {
         assertThat(post.media()).extracting(PostBoard.Media::kind).containsExactly("IMAGE", "VIDEO");
         assertThat(post.media()).extracting(PostBoard.Media::contentType).containsExactly("image/png", "video/mp4");
         assertThat(files()).isEqualTo(filesBefore + 2);
+
+        // The author is shown with their profile photo; the photo of a user without a shown post stays their own.
+        execute("INSERT INTO access.account_photo(user_id,content_type,content,updated_at) VALUES (?,'image/png',?,CURRENT_TIMESTAMP)", author, PNG);
+        execute("INSERT INTO access.account_photo(user_id,content_type,content,updated_at) VALUES (?,'image/png',?,CURRENT_TIMESTAMP)", other, PNG);
+        assertThat(board.posts(caller(other), a, null, false)).singleElement().satisfies(view -> assertThat(view.authorPhotoUpdatedAt()).isNotNull());
+        assertThat(board.authorPhoto(caller(other), post.id())).hasValueSatisfying(photo -> assertThat(photo.content()).isEqualTo(PNG));
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            mode(connection, author, true, false);
+            assertThat(rows(connection, "SELECT count(*) FROM access.account_photo WHERE user_id IN ('" + author + "','" + other + "')")).isOne();
+            connection.rollback();
+        }
 
         // The site of A shows it to everyone, marking the author's own; the site of B does not.
         assertThat(board.posts(caller(author), a, null, false)).singleElement().satisfies(view -> assertThat(view.own()).isTrue());
