@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
@@ -16,11 +16,11 @@ import { composerOpen, publishedPost } from '../../shared/api/posts'
 import type { Post } from '../../shared/api/posts'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
+import { activeIdentity, identities, PERSONAL, storedIdentity } from '../../shared/api/identity'
 // With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
 const props = defineProps<{ userName?: string | null; accountUrl?: string | null }>()
 const emit = defineEmits<{ 'sign-out': []; identity: [shown: boolean] }>()
 const contexts = ref<AccessContext[]>([])
-const selectedId = ref('')
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -33,7 +33,9 @@ const others = computed(() => contexts.value.filter(c => !workspaceRoles.include
 const heading = computed(() => !administrative.value.length ? (angler.value ? 'Moj ribolov' : 'Vaša ovlaštenja')
   : administrative.value.every(c => c.role === 'WARDEN') ? 'Provjera dozvola'
   : administrative.value.some(c => c.role !== 'OPERATOR' && c.role !== 'WARDEN') ? 'Administracija' : 'Evidencije udruženja')
-const selected = computed(() => administrative.value.find(c => c.id === selectedId.value))
+// The role the user acts in, chosen in the account menu; none while they act privately.
+const selected = computed(() => administrative.value.find(c => c.id === activeIdentity.value))
+const personal = computed(() => !!administrative.value.length && !selected.value)
 // Two parts of the application: the work of the chosen role, and the web site of associations that every signed-in user
 // sees and nobody changes there. Records are kept in the administration, which only the association's staff and the
 // system level have; a warden checks permits, an angler sees their own permits.
@@ -43,11 +45,11 @@ const view = ref<View>('home')
 const siteAllowed = computed(() => contexts.value.some(c => c.role === 'ASSOCIATION_ADMIN'))
 const views = computed(() => {
   const shown: { id: View; name: string }[] = [{ id: 'home', name: 'Početna' }]
-  if (administrative.value.length) shown.push({ id: 'work', name: selected.value?.role === 'WARDEN' ? 'Provjera dozvola' : 'Administracija' })
-  else if (others.value.length) shown.push({ id: 'work', name: 'Ovlaštenja' })
+  if (selected.value) shown.push({ id: 'work', name: selected.value.role === 'WARDEN' ? 'Provjera dozvola' : 'Administracija' })
+  else if (!administrative.value.length && others.value.length) shown.push({ id: 'work', name: 'Ovlaštenja' })
   if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' })
   // The web site of associations is for association administrators.
-  if (siteAllowed.value) shown.push({ id: 'site', name: 'Web site' })
+  if (siteAllowed.value && !personal.value) shown.push({ id: 'site', name: 'Web site' })
   return shown
 })
 const shownView = computed<View>(() => view.value === 'site' && siteTarget.value ? 'site'
@@ -102,7 +104,7 @@ function published(post: Post) {
   view.value = 'home'
 }
 // The association administrator removes posts from the site of their association, in that role.
-const moderation = computed(() => Object.fromEntries(contexts.value
+const moderation = computed(() => personal.value ? {} : Object.fromEntries(contexts.value
   .filter(c => c.role === 'ASSOCIATION_ADMIN' && c.organization).map(c => [c.organization!.id, c.id])))
 // An emblem that fails to load falls back to the initials until another emblem or role is shown.
 const brokenEmblem = ref(false)
@@ -114,10 +116,14 @@ async function refresh() {
   error.value = ''
   try {
     contexts.value = await loadAccessContexts()
-    if (!administrative.value.some(c => c.id === selectedId.value)) selectedId.value = administrative.value[0]?.id ?? ''
+    // The choice made last on this device stays, while that role lasts; otherwise the first role is chosen.
+    const stored = storedIdentity()
+    if (!administrative.value.some(c => c.id === activeIdentity.value))
+      activeIdentity.value = stored === PERSONAL && administrative.value.length ? ''
+        : administrative.value.find(c => c.id === stored)?.id ?? administrative.value[0]?.id ?? ''
   } catch (cause) {
     contexts.value = []
-    selectedId.value = ''
+    activeIdentity.value = ''
     error.value = cause instanceof Error ? cause.message : 'Ovlaštenja nisu dostupna.'
   } finally { loading.value = false }
 }
@@ -127,6 +133,12 @@ function initials(context: AccessContext) {
   const words = context.organization.name.split(/\s+/).filter(word => /^\p{Lu}/u.test(word))
   return (words.length ? words : [context.organization.name]).slice(0, 2).map(word => word[0]).join('').toUpperCase()
 }
+// The account menu offers every role to act in, with the organization's name and emblem.
+watch(administrative, roles => {
+  identities.value = roles.map(c => ({ id: c.id, name: c.organization?.name ?? 'Sistemski nivo',
+    detail: roleNames[c.role], emblem: emblemUrl(c), initials: initials(c) }))
+}, { immediate: true })
+onBeforeUnmount(() => { identities.value = []; activeIdentity.value = '' })
 // After an organization is edited its name and emblem are read again without closing the open records.
 async function reloadOrganization() {
   try { contexts.value = await loadAccessContexts() }
@@ -142,13 +154,10 @@ onMounted(refresh)
         <span v-else class="emblem" aria-hidden="true">{{ initials(selected) }}</span>
         <div>
           <h2 id="workspace-heading">{{ selected.organization?.name ?? 'Sistemski nivo' }}</h2>
-          <select v-if="administrative.length > 1" v-model="selectedId" class="role-switch" :disabled="busy" aria-label="Aktivna uloga">
-            <option v-for="context in administrative" :key="context.id" :value="context.id">{{ roleNames[context.role] }}{{ context.organization ? ' · ' + context.organization.name : '' }}</option>
-          </select>
-          <span v-else class="role-name">{{ roleNames[selected.role] }}</span>
+          <span class="role-name">{{ roleNames[selected.role] }}</span>
         </div>
       </div>
-      <h2 v-else id="workspace-heading" :class="{ 'sr-only': heading === 'Vaša ovlaštenja' }">{{ heading }}</h2>
+      <h2 v-else id="workspace-heading" :class="{ 'sr-only': heading === 'Vaša ovlaštenja' || personal }">{{ personal ? 'Privatni profil' : heading }}</h2>
       <div v-if="selected" class="account">
         <AccountMenu :user-name="userName" :account-url="accountUrl" :disabled="busy" @sign-out="emit('sign-out')" />
       </div>

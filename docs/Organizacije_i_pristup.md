@@ -50,6 +50,10 @@ Promjena pripadnosti zatvara prethodni period i kreira novu JPA vezu. Dopušteni
 
 Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-administrator). Ostali nalozi i nove uloge nastaju kroz [jednokratne pozive](Pozivi_i_prijava.md), nakon potvrđene adrese i prihvatanja. Ručni unos OIDC subject-a i dodjela preko korisničkog UUID-a više nisu dostupni kroz HTTP/web.
 
+## Kao ko korisnik djeluje
+
+Meni u gornjem desnom uglu pokazuje kao ko korisnik trenutno djeluje: kao organizacija svoje uloge (naziv i grb, npr. „Demo udruženje Drina”) ili privatno (ime i slika). U padajućoj listi, pod „Djelujete kao”, bira privatni profil ili neku od svojih uloga; izabrana je označena kvačicom. Privatno nema zaglavlja organizacije, kartica „Administracija” i „Web site” ni uklanjanja tuđih objava kao administrator; vide se početna strana i vlastite dozvole. Izbor se pamti na uređaju dok uloga traje. Ova lista zamjenjuje raniji izbor „Aktivna uloga” ispod naziva organizacije.
+
 ## Administrator udruženja iz formulara „Uredi”
 
 Kada administrator sistema otvori „Uredi” na udruženju, ispod podataka udruženja vidi dio **„Administrator udruženja”**: trenutne administratore udruženja (ime i od kada) i polje za adresu e-pošte novog administratora uz razlog. Dugme „Pozovi administratora” šalje poziv za ulogu administratora tog udruženja, isto kao kartica „Pozivi”. Uloga se nikad ne dodjeljuje direktno: korisnik postaje administrator tek kada prihvati poziv (važi 48 sati) uz potvrđenu adresu i svježu prijavu. Poziv se prati i opoziva u kartici „Pozivi”.

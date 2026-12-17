@@ -192,6 +192,17 @@ server.stdout.on('data', b => { serverLog += b })
 server.stderr.on('data', b => { serverLog += b })
 const checkText = async (page, text) => { await page.getByText(text, { exact: true }).first().waitFor() }
 // The home page opens first; the work of the role is the tab after it.
+// The role to act in is chosen in the account menu in the top right corner, which then shows its organization.
+const chooseIdentity = async (page, id) => {
+  await page.locator('.account-toggle').click()
+  await page.locator('[role="menuitemradio"][data-identity="' + id + '"]').click()
+}
+const identityChoices = async page => {
+  await page.locator('.account-toggle').click()
+  const names = await page.getByRole('menu', { name: 'Moj nalog' }).getByRole('menuitemradio').allInnerTexts()
+  await page.keyboard.press('Escape')
+  return names.map(name => name.replace(/\s+/g, ' ').trim())
+}
 const toWork = async page => {
   const tab = page.locator('.workspace-tabs button').nth(1)
   await tab.waitFor()
@@ -1028,7 +1039,7 @@ try {
   await toWork(page)
   // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
   for (const role of [sys, association]) {
-    await page.getByLabel('Aktivna uloga').selectOption(role)
+    await chooseIdentity(page, role)
     await checkText(page, org.name)
     for (const name of ['Zahtjevi za dozvole', 'Historija promjena'])
       assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, name + ' is hidden')
@@ -1178,13 +1189,29 @@ try {
   await page.locator('.admin-tabs').waitFor()
   // The user's name opens their own menu. The personal profile shows the photo, the name and the association of membership,
   // or "Gost"; the photo is the user's own to change. The open records stay as they were.
-  await page.getByRole('button', { name: 'Test administrator', exact: true }).click()
+  // The menu shows who the user acts as: the association of the chosen role, which they switch to themselves privately.
+  assert.equal((await page.locator('.account-toggle').innerText()).replace(/\s+/g, ' ').trim().replace(' ▾', ''), 'UV ' + org.name)
+  const choices = await identityChoices(page)
+  assert.equal(choices[0], 'TA Test administrator Privatni profil')
+  assert.ok(choices.includes('RS Sistemski nivo Administrator sistema'), choices.join(' / '))
+  await chooseIdentity(page, 'person')
+  await page.locator('.account-toggle', { hasText: 'Test administrator' }).waitFor()
+  assert.equal(await page.locator('.organization-identity').count(), 0, 'Privately the user has no organization header')
+  assert.deepEqual(await page.locator('.workspace-tabs button').allInnerTexts(), ['Početna'], 'Privately the user has no administration')
+  await page.reload()
+  await page.locator('.account-toggle', { hasText: 'Test administrator' }).waitFor()
+  assert.equal(await page.locator('.organization-identity').count(), 0, 'The private choice stays after a reload')
+  await chooseIdentity(page, association)
+  await page.locator('.organization-identity').waitFor()
+  await toWork(page)
+  await page.locator('.admin-tabs').waitFor()
+  await page.locator('.account-toggle').click()
   const menu = page.getByRole('menu', { name: 'Moj nalog' })
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Moj profil', 'Promjena lozinke', 'Odjava'])
   assert.equal(await menu.getByRole('menuitem', { name: 'Promjena lozinke' }).getAttribute('href'), 'https://identity.example.test/realms/ribolov/account')
   await page.keyboard.press('Escape')
   assert.equal(await menu.count(), 0, 'Escape closes the menu')
-  await page.getByRole('button', { name: 'Test administrator', exact: true }).click()
+  await page.locator('.account-toggle').click()
   await menu.getByRole('menuitem', { name: 'Moj profil' }).click()
   await page.getByRole('heading', { name: 'Test administrator', level: 2 }).waitFor()
   await checkText(page, 'Gost')
@@ -1213,7 +1240,7 @@ try {
   await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))
   await page.reload()
   await toWork(page)
-  await page.getByLabel('Aktivna uloga').selectOption(sys)
+  await chooseIdentity(page, sys)
   await checkText(page, org.name)
   await page.getByRole('button', { name: 'Nova organizacija', exact: true }).click()
   await page.getByLabel('Naziv', { exact: true }).fill('Testno ministarstvo')
@@ -1264,7 +1291,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).count(), 0, 'Wardens are shown with their areas')
   assert.equal(await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).count(), 0, 'The system level only reads responsible wardens')
 
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await checkText(page, org.name)
   assert.equal(await page.getByRole('button', { name: 'Nova organizacija', exact: true }).count(), 0)
   assert.equal(await page.getByText('Testno ministarstvo', { exact: true }).count(), 0)
@@ -1304,12 +1331,12 @@ try {
   assert.equal(await page.locator('.warden-list li').count(), 1)
 
   // An operator works with the members of the association and has no administrative records; people have no tab of their own.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await checkText(page, 'Nema članstava za ' + businessToday.slice(0, 4) + '. godinu.')
   assert.equal(await page.getByRole('button', { name: 'Organizacije', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Osobe', exact: true }).count(), 0, 'People are entered as members')
   assert.equal(calls.filter(call => call.context === operator).length, 0)
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   assert.equal(await page.getByRole('button', { name: 'Osobe', exact: true }).count(), 0, 'People are entered as members')
 
   // The administrator keeps categories and the price list; a request keeps the price of its first day.
@@ -1471,7 +1498,7 @@ try {
   assert.equal(calls.at(-1).method, 'PUT')
   assert.equal(calls.at(-1).body.allowed, true)
   // An operator enters and decides on requests, reads the price list and does not change an approved membership.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
   await page.getByLabel('Stanje članstva').selectOption('REQUESTED')
   await page.getByRole('button', { name: 'Pretraži', exact: true }).click()
@@ -1524,7 +1551,7 @@ try {
   await page.screenshot({ path: '../.cache/fees-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Fees page fits a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   // The administrator reverses the operator's payment, entered by mistake, and exempts the member instead.
   await page.getByRole('button', { name: 'Članarine', exact: true }).click()
   await page.getByLabel('Stanje članarine').selectOption('SETTLED')
@@ -1588,7 +1615,7 @@ try {
   assert.equal(await page.locator('.version-list li').count(), 2)
   await page.screenshot({ path: '../.cache/permits-admin.png', fullPage: true })
   // An operator reads the published version only; drafts and catalog changes stay with the administrator.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await checkText(page, 'Prikazane su objavljene verzije. Katalog uređuje administrator udruženja.')
   assert.equal(await page.getByRole('button', { name: 'Novi proizvod', exact: true }).count(), 0)
@@ -1600,7 +1627,7 @@ try {
   await page.screenshot({ path: '../.cache/permits-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Permit catalog fits a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await page.getByRole('button', { name: 'Otvori', exact: true }).click()
   await page.getByRole('button', { name: 'Povuci iz prodaje', exact: true }).click()
@@ -1647,7 +1674,7 @@ try {
   assert.match(await page.locator('tbody tr').first().innerText(), /Vrbas – donji tok[\s\S]*Na snazi/, 'Bans in effect come first')
   await page.screenshot({ path: '../.cache/bans-admin.png', fullPage: true })
   // An operator reads the bans of the association and changes nothing.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Zabrane ribolova', exact: true }).click()
   await checkText(page, 'Prikazane su zabrane ribolova udruženja. Objavljuje ih i ukida administrator udruženja.')
   await page.locator('td', { hasText: 'Zagađenje nakon izlivanja' }).waitFor()
@@ -1657,7 +1684,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Bans fit a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
   // The administrator lifts the ban in effect and withdraws the scheduled one; both stay in the record.
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await page.getByRole('button', { name: 'Zabrane ribolova', exact: true }).click()
   await page.getByRole('button', { name: 'Ukini', exact: true }).click()
   await checkText(page, 'Ukidanje zabrane · Vrbas – donji tok')
@@ -1689,7 +1716,7 @@ try {
   const permitYear = businessToday.slice(0, 4), nextYear = String(Number(permitYear) + 1)
   assert.equal(people[0].identityStatus, 'VERIFIED')
   // An operator sells a day permit: the price, the period and the checks are shown first; then approval, payment and issue.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
   await checkText(page, 'Udruženje još nema zahtjeva za dozvole.')
   await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
@@ -1766,7 +1793,7 @@ try {
   await checkText(page, 'Zahtjev je odobren i besplatna dozvola ' + permitYear + '-000002 je izdata.')
   assert.equal(calls.filter(call => call.resource.endsWith('/payments') && call.resource.startsWith('permit-requests/' + uuid(281))).length, 0, 'A free permit takes no payment')
   // The administrator cancels an approved request that was not paid and rejects a submitted one; both keep their reason.
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
   for (const decision of ['cancel', 'reject']) {
     await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
@@ -1872,7 +1899,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Issued permits fit a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
   // An operator checks permits but does not revoke them; the request shows that its permit was revoked.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).click()
   await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
   await checkText(page, 'Dozvola broj ' + permitYear + '-000002 · Buduća')
@@ -1883,7 +1910,7 @@ try {
   await page.getByRole('row').filter({ hasText: '· opozvana' }).getByRole('button', { name: 'Otvori', exact: true }).click()
   await page.getByText('Razlog: Pogrešno ime na dozvoli', { exact: false }).waitFor()
   assert.equal(calls.filter(call => call.resource.startsWith('permits/') && call.method === 'POST' && call.context !== association).length, 0)
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
 
   // DOZ-12: Ana's surname was corrected in the register. Her permit is replaced once her identity is checked again: the old
   // one is revoked and a new one, with a new number, carries the corrected name on the same request and payment.
@@ -2032,7 +2059,7 @@ try {
   assert.equal(calls.filter(c=>c.resource==='/api/v1/invitations/accept').length,0,'Opening a link does not consume it')
   await page.reload()
   await page.getByRole('button',{name:'Prihvati poziv',exact:true}).click()
-  await page.getByLabel('Aktivna uloga').waitFor()
+  await page.locator('.organization-identity').waitFor()
   assert.equal(calls.filter(c=>c.resource==='/api/v1/invitations/accept').length,1)
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('ribolov.pending-invitation')),null)
   // The invited person opens the link, sees whose records it connects and confirms with a code sent by e-mail.
@@ -2049,11 +2076,11 @@ try {
   await page.getByLabel('Kod iz e-poruke').fill('482913')
   await page.getByRole('button', { name: 'Poveži moj nalog', exact: true }).click()
   await page.getByRole('button', { name: 'Nastavi', exact: true }).click()
-  await page.getByLabel('Aktivna uloga').waitFor()
+  await page.locator('.organization-identity').waitFor()
   assert.equal(calls.filter(c => c.resource === '/api/v1/account-invitations/code').length, 1)
   assert.deepEqual(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').map(c => c.body.code), ['000000', '482913'])
   assert.equal(await page.evaluate(() => sessionStorage.getItem('ribolov.pending-account-link')), null)
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await toWork(page)
   await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
   await page.getByLabel('Godina članstva').selectOption('2026')
@@ -2073,7 +2100,7 @@ try {
   await page.reload()
   await toWork(page)
   await page.locator('.organization-identity .role-name', { hasText: 'Ribočuvar' }).waitFor()
-  assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'A single role needs no choice')
+  assert.equal((await identityChoices(page)).length, 2, 'A single role besides acting privately')
   assert.equal(await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).count(), 0, 'A warden has no records of the association')
   assert.equal(await page.getByLabel('Područje kontrole').inputValue(), areaId, 'The only area is chosen at once')
   await page.getByLabel('Broj dozvole').fill(wardenPermit.number.replace('-', ''))
@@ -2158,11 +2185,11 @@ try {
   await page.reload()
   await toWork(page)
   for (const other of [sys, operator]) {
-    await page.getByLabel('Aktivna uloga').selectOption(other)
+    await chooseIdentity(page, other)
     await page.locator('.admin-tabs button').first().waitFor()
     assert.equal(await page.getByRole('button', { name: 'Kontrole', exact: true }).count(), 0, 'Only the administrator of the association reads inspections')
   }
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await page.getByRole('button', { name: 'Kontrole', exact: true }).click()
   await page.locator('.inspection').nth(2).waitFor()
   await page.locator('.inspections .admin-toolbar select').selectOption('IRREGULARITY')
@@ -2183,7 +2210,7 @@ try {
   await toWork(page)
   await checkText(page, 'Moje dozvole')
   await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
-  assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'An angler has no role of an association to choose')
+  assert.deepEqual(await identityChoices(page), [], 'An angler has no role of an association to choose')
   assert.equal(await page.getByRole('button', { name: 'Administracija', exact: true }).count(), 0, 'An angler has no administration')
   // The web site of associations is for association administrators; an angler has the home page and their permits.
   assert.deepEqual(await page.locator('.workspace-tabs button').allInnerTexts(), ['Početna', 'Moje dozvole'])
