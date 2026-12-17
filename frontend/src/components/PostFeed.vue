@@ -93,9 +93,9 @@ onBeforeUnmount(() => request?.abort())
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <button class="secondary" @click="load">Pokušaj ponovo</button></div>
     <p v-if="loading" role="status">Učitavanje objava…</p>
-    <p v-else-if="!posts.length && !error" class="scope-label">{{ authorId ? 'Nema prikazanih objava.' : mine ? 'Još niste ništa objavili. Objavu dodajete dugmetom „+” pored svoje slike.'
+    <p v-else-if="!posts.length && !error" class="scope-label">{{ authorId ? 'Nema prikazanih objava.' : mine ? 'Još niste ništa objavili. Objavu dodajete dugmetom „Dodaj post” na dnu ekrana.'
       : associationId ? 'Još nema postova o udruženju ' + associationName + '.'
-      : 'Još nema objava. Objavite prvu dugmetom „+” pored svoje slike.' }}</p>
+      : 'Još nema objava. Objavite prvu dugmetom „Dodaj post” na dnu ekrana.' }}</p>
     <ul v-else class="post-list">
       <li v-for="post in posts" :key="post.id" class="post">
         <!-- The author stands over the photos, with their small profile photo on the left, as on a social network. -->

@@ -1036,14 +1036,13 @@ try {
   assert.ok(calls.at(-1).context, 'The administrator removes a post in their role')
   assert.deepEqual(calls.at(-1).body, { reason: 'Fotografija nije s ribolova.' })
   await checkText(page, 'Još nema postova o udruženju ' + org.name + '.')
-  // The "+" beside the user's photo adds a post, from wherever the user is.
-  const addPost = page.getByRole('button', { name: 'Dodaj post', exact: true })
-  assert.equal(await addPost.innerText(), '+')
+  // The floating panel adds a post, from wherever the user is; the header no longer has it.
+  const addPost = page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Dodaj post', exact: true })
+  assert.equal(await page.getByRole('button', { name: 'Dodaj post', exact: true }).count(), 1, 'Only the floating panel adds a post')
+  assert.equal(await page.locator('.account-menu .add-post').count(), 0)
   assert.equal(await addPost.getAttribute('data-tooltip'), 'Dodaj post')
-  assert.ok(await page.locator('.account-menu').evaluate(menu => menu.firstElementChild.classList.contains('add-post')
-    && menu.children[1].querySelector('.account-avatar') !== null), 'The + stands right beside the photo of the user')
   await addPost.hover()
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.add-post'), '::after').opacity === '1')
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.floating-add'), '::after').opacity === '1')
   await addPost.click()
   const composer = page.getByRole('dialog').locator('.post-composer')
   const publishButton = composer.getByRole('button', { name: 'Objavi post', exact: true })
@@ -1128,7 +1127,7 @@ try {
   // The profile lists the user's own posts, and only theirs.
   const mine = page.locator('.posts.mine')
   await mine.getByRole('heading', { name: 'Moje objave' }).waitFor()
-  await checkText(page, 'Još niste ništa objavili. Objavu dodajete dugmetom „+” pored svoje slike.')
+  await checkText(page, 'Još niste ništa objavili. Objavu dodajete dugmetom „Dodaj post” na dnu ekrana.')
   assert.ok(calls.some(call => call.resource === 'posts' && call.query === '?mine=true'), 'The profile reads only the own posts of the user')
   assert.equal(await mine.getByText('Klen sa Vrbasa').count(), 0, 'Posts of others are not on the profile')
   await page.getByRole('button', { name: 'Nazad', exact: true }).click()

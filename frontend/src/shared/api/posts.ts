@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { ApiError } from './admin'
 
-// The composer opens from the "+" next to the user's photo, wherever they are; the published post opens the site of its
+// The composer opens from the floating panel at the bottom, wherever the user is; the published post opens the site of its
 // association.
 export const composerOpen = ref(false)
 export const publishedPost = ref<Post>()

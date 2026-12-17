@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ensureOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../shared/api/profile'
-import { composerOpen } from '../shared/api/posts'
 
 // The signed-in user's name opens their own menu: the personal profile, the password and signing out.
 const props = defineProps<{ userName?: string | null; accountUrl?: string | null; disabled?: boolean }>()
@@ -40,8 +39,6 @@ onBeforeUnmount(() => document.removeEventListener('click', outside))
 
 <template>
   <div ref="root" class="account-menu" @keydown="key">
-    <button type="button" class="add-post" aria-label="Dodaj post" data-tooltip="Dodaj post" :disabled="props.disabled"
-      @click="close(); composerOpen = true">+</button>
     <button ref="toggle" type="button" class="account-toggle" aria-haspopup="menu" :aria-expanded="open" :disabled="props.disabled"
       @click="show"><img v-if="photo" class="account-avatar" :src="photo" alt="" @error="brokenPhoto = true"><span v-else
       class="account-avatar" aria-hidden="true">{{ initials }}</span>{{ props.userName || 'Moj nalog' }}<span aria-hidden="true">▾</span></button>

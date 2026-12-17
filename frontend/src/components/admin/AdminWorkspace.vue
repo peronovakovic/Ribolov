@@ -152,9 +152,14 @@ onMounted(refresh)
       </ul>
     </div>
     <nav v-if="!loading && !error" class="floating-nav" aria-label="Brza navigacija">
-      <button type="button" class="floating-home" :class="{ active: atHome }" aria-label="Početna" title="Početna"
+      <button type="button" class="floating-home" :class="{ active: atHome }" aria-label="Početna" data-tooltip="Početna"
         :aria-current="atHome ? 'page' : undefined" :disabled="busy" @click="goHome">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <!-- A new post is added from wherever the user is. -->
+      <button type="button" class="floating-home floating-add" aria-label="Dodaj post" data-tooltip="Dodaj post" :disabled="busy"
+        @click="composerOpen = true">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></svg>
       </button>
     </nav>
     <p v-if="!loading && !error && !profileOpen && !authorOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
