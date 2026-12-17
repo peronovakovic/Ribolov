@@ -60,11 +60,6 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
       <AdminWorkspace v-if="session && !loading && !error && !invitationToken && !accountLinkToken" :user-name="session.displayName"
         :account-url="session.accountUrl"
         @sign-out="signOut" @identity="workspaceHeader = $event" @vue:unmounted="workspaceHeader = false" />
-      <div class="areas" aria-label="Oblasti portala">
-        <article><span>01</span><h2>Članstvo</h2><p>Evidencija članstva i članske kartice.</p></article>
-        <article><span>02</span><h2>Dozvole</h2><p>Zahtjevi i pregled ribolovnih dozvola.</p></article>
-        <article><span>03</span><h2>Područja</h2><p>Vode, reviri i pravila ribolova.</p></article>
-      </div>
     </main>
     <footer>Ribolov · Portal u pripremi</footer>
   </div>
