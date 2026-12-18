@@ -19,6 +19,8 @@ class AdministrationController {
     record CreateOrganization(String name, OrganizationType type, String contactEmail, String contactPhone, UUID parentId, String reason) {}
     record UpdateOrganization(Long version, String name, String contactEmail, String contactPhone, String reason) {}
     record ChangeParent(Long version, UUID parentId, Instant effectiveFrom, String reason) {}
+    /** {@code image} is the Base64 of the file; null removes the emblem. */
+    record ChangeEmblem(Long version, byte[] image, String reason) {}
 
     @GetMapping("/organizations")
     ResponseEntity<OrganizationManagement.Page> organizations(@AuthenticationPrincipal OidcUser user,
@@ -49,6 +51,21 @@ class AdministrationController {
         return response(service.changeParent(AdminCaller.from(user), context, id,
                 new OrganizationManagement.ChangeParent(request.version(), request.parentId(), request.effectiveFrom()), request.reason()));
     }
+    @GetMapping("/organizations/{id}/emblem")
+    ResponseEntity<byte[]> emblem(@AuthenticationPrincipal OidcUser user,
+            @RequestHeader("X-Access-Context") UUID context, @PathVariable UUID id) {
+        return service.emblem(AdminCaller.from(user), context, id)
+                .map(emblem -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                        .contentType(org.springframework.http.MediaType.parseMediaType(emblem.contentType()))
+                        .header("Content-Security-Policy", "default-src 'none'; sandbox").body(emblem.content()))
+                .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
+    }
+    @PutMapping("/organizations/{id}/emblem")
+    ResponseEntity<OrganizationManagement.View> changeEmblem(@AuthenticationPrincipal OidcUser user,
+            @RequestHeader("X-Access-Context") UUID context, @PathVariable UUID id, @RequestBody ChangeEmblem request) {
+        return response(service.changeEmblem(AdminCaller.from(user), context, id,
+                new OrganizationManagement.ChangeEmblem(request.version(), request.image()), request.reason()));
+    }
     @GetMapping("/users")
     ResponseEntity<AdminViews.Page<AdminViews.User>> users(@AuthenticationPrincipal OidcUser user,
             @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "") String search,
@@ -62,8 +79,9 @@ class AdministrationController {
     }
     @GetMapping("/roles")
     ResponseEntity<AdminViews.Page<AdminViews.Assignment>> roles(@AuthenticationPrincipal OidcUser user,
-            @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "0") int page) {
-        return response(service.assignments(AdminCaller.from(user), context, page));
+            @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) UUID organization) {
+        return response(service.assignments(AdminCaller.from(user), context, page, organization));
     }
     @PostMapping("/roles/{id}/revoke")
     ResponseEntity<AdminViews.Assignment> revoke(@AuthenticationPrincipal OidcUser user,

@@ -176,7 +176,7 @@ Odgovori za greške:
 
 Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
 
-Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udruženja.
+Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udruženja. Kartica je za sada skrivena, jer će se dozvola kupovati online kod udruženja; kod i backend ostaju. Razvojni build je prikazuje kada `localStorage` ima `ribolov.deferred-tabs=show`, što koriste UI testovi. Isto važi za karticu „Historija promjena”.
 
 - Lista se pretražuje po imenu i stanju i prikazuje osobu, dozvolu s periodom, iznos, stanje i broj izdate dozvole.
 - Novi zahtjev bira osobu iz evidencije i dozvolu u prodaji. Polja za dane zavise od trajanja proizvoda. Prvo dugme računa i provjerava, a drugo unosi prikazani zahtjev. Izabrana dozvola ostaje za sljedeći unos.

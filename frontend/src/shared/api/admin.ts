@@ -1,12 +1,14 @@
 import type { Role } from './access'
 export type OrganizationType = 'MINISTRY' | 'FEDERATION' | 'ASSOCIATION'
-export interface Organization { id: string; version: number; name: string; type: OrganizationType; status: string; contactEmail: string | null; contactPhone: string | null; parent: { id: string; name: string } | null }
+export interface Organization { id: string; version: number; name: string; type: OrganizationType; status: string; contactEmail: string | null; contactPhone: string | null; parent: { id: string; name: string } | null; emblemUpdatedAt?: string | null }
 export interface User { id: string; version: number; subject: string; displayName: string; active: boolean }
 export interface Assignment { id: string; version: number; user: { id: string; displayName: string }; organization: { id: string; name: string } | null; role: Role; validFrom: string; validUntil: string | null; revokedAt: string | null }
 export interface AuditEvent { id: string; occurredAt: string; action: string; actor: string; organization: string | null; targetUser: string | null; role: Role | null; reason: string; area: string | null }
 export interface Jurisdiction { id: string; organization: { id: string; name: string }; validFrom: string; validUntil: string | null; basis: string }
-export interface Area { id: string; version: number; name: string; jurisdiction: Jurisdiction | null }
 export type TerritoryStatus = 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' | 'REVOKED' | 'ROLE_INACTIVE' | 'NO_JURISDICTION'
+/** A warden whose authorization for the area is current or scheduled; an area may have several. */
+export interface AreaWarden { authorizationId: string; version: number; warden: { id: string; displayName: string }; organization: { id: string; name: string }; validFrom: string; validUntil: string | null; status: TerritoryStatus }
+export interface Area { id: string; version: number; name: string; jurisdiction: Jurisdiction | null; wardens?: AreaWarden[] }
 export interface TerritoryAuthorization { id: string; version: number; assignmentId: string; warden: { id: string; displayName: string }; organization: { id: string; name: string }; area: { id: string; name: string }; validFrom: string; validUntil: string | null; revokedAt: string | null; status: TerritoryStatus }
 export interface Affiliation { id: string; parent: { id: string; name: string }; validFrom: string; validUntil: string | null }
 export interface Page<T> { items: T[]; page: number; hasNext: boolean }

@@ -2,13 +2,21 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { AccessContext } from '../../shared/api/access'
 import { adminRequest, ApiError, dateLabel, instantOrNull } from '../../shared/api/admin'
-import type { Area, Jurisdiction, Page } from '../../shared/api/admin'
+import type { Area, AreaWarden, Assignment, Jurisdiction, Page, TerritoryStatus } from '../../shared/api/admin'
 import OrganizationLookup from './OrganizationLookup.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'create' | 'rename' | 'jurisdiction' | 'history'
+type Form = '' | 'create' | 'rename' | 'jurisdiction' | 'history' | 'warden' | 'revoke-warden'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
+// The administrator of the association decides which of its wardens work in which of its areas.
+const isAssociation = computed(() => props.context.role === 'ASSOCIATION_ADMIN')
+const wardens = ref<Assignment[]>([])
+const moreWardens = ref(false)
+const selectedWarden = ref<AreaWarden>()
+const wardenFields = reactive({ assignmentId: '', validFrom: '', validUntil: '' })
+// Only exceptions are spelled out beside a name; a warden who works in the area now needs no remark.
+const wardenRemarks: Partial<Record<TerritoryStatus, string>> = { SCHEDULED: 'zakazano', ROLE_INACTIVE: 'uloga nije aktivna', NO_JURISDICTION: 'bez nadležnosti udruženja' }
 const rows = ref<Area[]>([])
 const history = ref<Jurisdiction[]>([])
 const search = ref('')
@@ -46,6 +54,31 @@ function open(action: Form, item?: Area) {
   form.value = action; selected.value = item
   Object.assign(fields, { name: item?.name ?? '', organizationId: '', effectiveFrom: '', validUntil: '', basis: '', reason: '' })
 }
+/** A new authorization can be given only while the association's jurisdiction over the area has not ended. */
+function assignable(item: Area) {
+  return !!item.jurisdiction && (!item.jurisdiction.validUntil || new Date(item.jurisdiction.validUntil).getTime() > Date.now())
+}
+async function wardenForm(item: Area) {
+  open('warden', item)
+  Object.assign(wardenFields, { assignmentId: '', validFrom: '', validUntil: '' })
+  // The list of an earlier opening is never offered for this area while the new one loads.
+  wardens.value = []; moreWardens.value = false
+  try {
+    const data = await adminRequest<Page<Assignment>>(props.context.id, '/wardens?page=0')
+    // A warden already responsible for the area is not offered again.
+    const present = new Set((item.wardens ?? []).map(w => w.warden.id))
+    wardens.value = data.items.filter(w => !present.has(w.user.id)); moreWardens.value = data.hasNext
+  } catch (cause) { failure(cause) }
+}
+function revokeWardenForm(item: Area, warden: AreaWarden) {
+  open('revoke-warden', item); selectedWarden.value = warden
+}
+function wardenPeriod(item: AreaWarden) {
+  const remark = wardenRemarks[item.status]
+  const until = item.validUntil ? 'do ' + dateLabel(item.validUntil) : ''
+  const from = item.status === 'SCHEDULED' ? 'od ' + dateLabel(item.validFrom) : ''
+  return [remark, from, until].filter(Boolean).join(', ')
+}
 async function showHistory(item: Area) {
   open('history', item); history.value = []
   try { history.value = await adminRequest<Jurisdiction[]>(props.context.id, '/areas/' + item.id + '/jurisdictions') }
@@ -70,6 +103,12 @@ async function save() {
     } else if (form.value === 'jurisdiction' && item) {
       await adminRequest(props.context.id, '/areas/' + item.id + '/jurisdiction', 'POST', { version: item.version, organizationId: fields.organizationId,
         effectiveFrom: instantOrNull(fields.effectiveFrom), validUntil: instantOrNull(fields.validUntil), basis: fields.basis, reason: fields.reason })
+    } else if (form.value === 'warden' && item) {
+      await adminRequest(props.context.id, '/territories', 'POST', { assignmentId: wardenFields.assignmentId, areaId: item.id,
+        validFrom: instantOrNull(wardenFields.validFrom), validUntil: instantOrNull(wardenFields.validUntil), reason: fields.reason })
+    } else if (form.value === 'revoke-warden' && selectedWarden.value) {
+      await adminRequest(props.context.id, '/territories/' + selectedWarden.value.authorizationId + '/revoke', 'POST',
+        { version: selectedWarden.value.version, reason: fields.reason })
     }
     form.value = ''; success.value = 'Promjena je sačuvana.'
     await load()
@@ -120,24 +159,49 @@ onBeforeUnmount(() => controller?.abort())
             </div>
             <label>Osnov nadležnosti<input v-model="fields.basis" required maxlength="500"><small>Broj i datum rješenja ili drugog potvrđenog dokumenta.</small></label>
           </template>
+          <template v-if="form === 'warden'">
+            <h3>Nadležni ribočuvar · {{ selected?.name }}</h3>
+            <p>Područje može imati više nadležnih ribočuvara. Ribočuvar radi u području dok važe njegova uloga, ova dodjela i nadležnost udruženja.</p>
+            <label>Ribočuvar<select v-model="wardenFields.assignmentId" required><option value="">Odaberite ribočuvara</option>
+              <option v-for="w in wardens" :key="w.id" :value="w.id">{{ w.user.displayName }}</option></select>
+              <small v-if="!wardens.length">Nema ribočuvara udruženja koji već nisu nadležni za ovo područje.</small>
+              <small v-else-if="moreWardens">Prikazano je prvih 50 ribočuvara.</small></label>
+            <div class="form-columns">
+              <label>Početak ({{ zone }})<input v-model="wardenFields.validFrom" type="datetime-local"><small>Prazno polje znači odmah.</small></label>
+              <label>Kraj ({{ zone }})<input v-model="wardenFields.validUntil" type="datetime-local"><small>Opciono. Prazno znači bez krajnjeg roka.</small></label>
+            </div>
+          </template>
+          <template v-if="form === 'revoke-warden'">
+            <h3>Opoziv nadležnog ribočuvara</h3><p><strong>{{ selectedWarden?.warden.displayName }}</strong> · {{ selected?.name }}</p>
+            <p>Ribočuvar nakon potvrde više ne radi u ovom području. Zapis ostaje u historiji i opoziv se ne može poništiti.</p>
+          </template>
           <label>Razlog promjene<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea></label>
-          <div class="editor-actions"><button class="primary compact">{{ busy ? 'Čuvanje…' : 'Sačuvaj' }}</button><button type="button" class="secondary compact" @click="form = ''">Odustani</button></div>
+          <div class="editor-actions"><button class="primary compact">{{ busy ? 'Čuvanje…' : form === 'revoke-warden' ? 'Potvrdi opoziv' : form === 'warden' ? 'Dodijeli' : 'Sačuvaj' }}</button><button type="button" class="secondary compact" @click="form = ''">Odustani</button></div>
         </fieldset>
       </form>
     </section>
 
     <p v-if="loading" role="status">Učitavanje područja…</p>
     <div v-else class="table-scroll">
-      <table><caption class="sr-only">Ribolovna područja dostupna u izabranoj ulozi</caption><thead><tr><th>Područje</th><th>Nadležno udruženje</th><th>Nadležnost</th><th>Radnje</th></tr></thead><tbody>
+      <table><caption class="sr-only">Ribolovna područja dostupna u izabranoj ulozi</caption><thead><tr><th>Područje</th><th>Nadležno udruženje</th><th>Nadležnost</th><th>Nadležni ribočuvari</th><th>Radnje</th></tr></thead><tbody>
         <tr v-for="item in rows" :key="item.id"><td><strong>{{ item.name }}</strong></td>
           <td>{{ item.jurisdiction?.organization.name ?? 'Bez nadležnog udruženja' }}</td>
           <td><template v-if="item.jurisdiction">{{ periodLabel(item.jurisdiction) }}<small>Osnov: {{ item.jurisdiction.basis }}</small></template><template v-else>—</template></td>
+          <td>
+            <ul v-if="item.wardens?.length" class="warden-list">
+              <li v-for="w in item.wardens" :key="w.authorizationId"><span>{{ w.warden.displayName }}<small v-if="isSystem">{{ w.organization.name }}</small>
+                <small v-if="wardenPeriod(w)">{{ wardenPeriod(w) }}</small></span>
+                <button v-if="isAssociation" class="text-button" :disabled="busy" :aria-label="'Opozovi ' + w.warden.displayName" @click="revokeWardenForm(item, w)">Opozovi</button></li>
+            </ul>
+            <template v-else>—</template>
+          </td>
           <td class="row-actions">
             <button v-if="isSystem" class="text-button" :disabled="busy" @click="open('rename', item)">Uredi</button>
             <button v-if="isSystem" class="text-button" :disabled="busy" @click="open('jurisdiction', item)">Dodijeli nadležnost</button>
+            <button v-if="isAssociation && assignable(item)" class="text-button" :disabled="busy" @click="wardenForm(item)">Dodaj ribočuvara</button>
             <button class="text-button" :disabled="busy" @click="showHistory(item)">Historija</button>
           </td></tr>
-        <tr v-if="!rows.length"><td colspan="4">Nema područja za ovaj pregled.</td></tr>
+        <tr v-if="!rows.length"><td colspan="5">Nema područja za ovaj pregled.</td></tr>
       </tbody></table>
     </div>
     <div class="pagination"><button class="secondary compact" :disabled="page === 0 || loading || busy" @click="page--; load()">Prethodna</button><span>Stranica {{ page + 1 }}</span><button class="secondary compact" :disabled="!hasNext || loading || busy" @click="page++; load()">Sljedeća</button></div>

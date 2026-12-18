@@ -31,6 +31,9 @@ public class MembershipCategory {
     // Marked in advance: only members of such a category may be exempted from paying the fee.
     @Column(name = "exemption_allowed", nullable = false)
     private boolean exemptionAllowed;
+    // "Redovni član": every association has it from its start and never retires it. Only the database makes one.
+    @Column(nullable = false, updatable = false)
+    private boolean regular;
     @OneToMany(mappedBy = "category", fetch = FetchType.LAZY)
     @OrderBy("validFrom")
     private List<MembershipFee> fees = new ArrayList<>();
@@ -50,6 +53,7 @@ public class MembershipCategory {
 
     /** A retired category takes no new requests or prices; memberships that use it keep it. */
     public void retire(Instant now) {
+        if (regular) throw new IllegalStateException("Kategorija „" + name + "” postoji u svakom udruženju i ne povlači se.");
         if (retiredAt != null) throw new IllegalStateException("Kategorija je već povučena.");
         retiredAt = Objects.requireNonNull(now);
     }
@@ -67,6 +71,15 @@ public class MembershipCategory {
         return fees.stream().filter(fee -> !fee.getValidFrom().isAfter(start)).max(Comparator.comparing(MembershipFee::getValidFrom));
     }
 
+    /**
+     * The price list version for a membership of the period [start, end): the one in force on the first day, or, when
+     * the category had no price yet, the first one introduced during the period.
+     */
+    public Optional<MembershipFee> feeFor(LocalDate start, LocalDate end) {
+        return feeOn(start).or(() -> fees.stream().filter(fee -> fee.getValidFrom().isBefore(end))
+                .min(Comparator.comparing(MembershipFee::getValidFrom)));
+    }
+
     void addFee(MembershipFee fee) { fees.add(fee); }
 
     public UUID getId() { return id; }
@@ -76,5 +89,6 @@ public class MembershipCategory {
     public Instant getRetiredAt() { return retiredAt; }
     public boolean isRetired() { return retiredAt != null; }
     public boolean isExemptionAllowed() { return exemptionAllowed; }
+    public boolean isRegular() { return regular; }
     public List<MembershipFee> getFees() { return Collections.unmodifiableList(fees); }
 }

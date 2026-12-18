@@ -2,20 +2,31 @@
 
 Implementirano 5.12.2026. Ovo je drugi dio cjeline „Osobe i članstvo”: kategorije članstva s cjenovnikom i članstvo osobe koju udruženje vodi u [evidenciji osoba](Osobe.md). Obaveza i uplata članarine opisane su u dokumentu [Evidencija članarine](Clanarina.md). Članski broj i članska kartica nisu obuhvaćeni; vidi [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
+## Član i osoba
+
+Od 16.12.2026. razlikuju se osoba i član. Osoba je svako koga sistem poznaje, i ne mora biti član nijednog udruženja. Član je osoba koju udruženje vodi kroz članstvo, s nalogom na sistemu ili bez njega.
+
+- Web više nema karticu „Osobe”, jer administrator udruženja ne treba pregled osoba kao takvih. Član se unosi u kartici „Članstvo” dugmetom „Novi član”. Prvo se pretražuju osobe koje vodi udruženje. Ako osobe nema, njeni podaci se upisuju u isti obrazac i ona se sačuva prije članstva, uz istu provjeru mogućih duplikata kao ranije.
+- JMBG i broj lične karte su podaci člana, pa se čuvaju uz članstvo, a ne uz osobu (migracija V020). Oba su opciona, jer ih član iz inostranstva možda nema. JMBG mora imati 13 cifara, ispravnu kontrolnu cifru i datum koji odgovara datumu rođenja osobe. Brojevi se upisuju sa zahtjevom i ne mijenjaju se; za novu godinu obrazac nudi brojeve iz posljednjeg članstva iste osobe. Vraćaju se samo u pregledu jednog članstva, nikada u listi.
+- Članarina je godišnja i važi za kalendarsku godinu, od 1. januara do 31. decembra. Web zato traži godinu, a ne prvi i posljednji dan, i šalje period `[1.1., 1.1. naredne godine)`. API i dalje prima proizvoljan period.
+- Lista članstava prikazuje jednu godinu (podrazumijevano tekuću) i kolonu „Plaćena članarina”. Red je blago zelen kada je članarina izmirena ili je član oslobođen plaćanja. Blago crven je kada članarina nije plaćena, kada je obaveza zatvorena ili zahtjev još nije odobren. Odbijen i otkazan zahtjev nemaju boju. Stanje dolazi iz modula `billing` jednim pozivom za cijelu stranicu.
+- Potvrda identiteta, poziv za povezivanje naloga i izmjena podataka osobe otvaraju se dugmetom „Podaci o osobi” u pregledu članstva i u pregledu zahtjeva za dozvolu.
+
 ## Kategorije i cjenovnik
 
-1. Administrator udruženja unosi kategorije članstva svog udruženja. Naziv je jedinstven među kategorijama koje nisu povučene, bez obzira na velika i mala slova, i poslije unosa se ne mijenja.
-2. Cjenovnik kategorije čine cijene s početkom važenja. Cijena se primjenjuje na članstva čiji period počinje tog dana ili kasnije, sve do početka sljedeće cijene. Iznos je u konvertibilnim markama, veći od nule, s najviše dvije decimale.
-3. Promjena cijene je nova cijena s kasnijim početkom. Ranije uneseni zahtjevi zadržavaju cijenu pod kojom su uneseni (CLA-03, KP-12).
-4. Pogrešno unesen iznos može se ispraviti, uz razlog, samo dok se nijedno članstvo ne poziva na tu cijenu. Poslije prvog zahtjeva iznos je konačan.
-5. Povučena kategorija ne prima nove zahtjeve ni nove cijene. Postojeća članstva ostaju kakva jesu. Povlačenje je konačno, a isti naziv može se upotrijebiti za novu kategoriju.
-6. Operater čita kategorije i cjenovnik, ali ih ne mijenja.
+1. Svako udruženje ima kategoriju **„Redovni član”** od trenutka kada je udruženje napravljeno. Ona se ne povlači i prva je u spisku; pri upisu novog člana unaprijed je izabrana. Administrator joj samo određuje cijenu; dok cijene nema, članovi se ne mogu upisati. Administratori i ribočuvari nisu kategorije: redovni članovi se na te uloge pozivaju iz zapisa članstva (vidi Organizacije_i_pristup.md).
+2. Pored nje, administrator udruženja može unijeti i druge kategorije članstva svog udruženja (npr. Penzioner). Naziv je jedinstven među kategorijama koje nisu povučene, bez obzira na velika i mala slova, i poslije unosa se ne mijenja.
+3. Cjenovnik kategorije čine cijene s početkom važenja. Cijena se primjenjuje na članstva čiji period počinje tog dana ili kasnije, sve do početka sljedeće cijene. Iznos je u konvertibilnim markama, veći od nule, s najviše dvije decimale.
+4. Promjena cijene je nova cijena s kasnijim početkom. Ranije uneseni zahtjevi zadržavaju cijenu pod kojom su uneseni (CLA-03, KP-12).
+5. Pogrešno unesen iznos može se ispraviti, uz razlog, samo dok se nijedno članstvo ne poziva na tu cijenu. Poslije prvog zahtjeva iznos je konačan.
+6. Povučena kategorija ne prima nove zahtjeve ni nove cijene. Postojeća članstva ostaju kakva jesu. Povlačenje je konačno, a isti naziv može se upotrijebiti za novu kategoriju.
+7. Operater čita kategorije i cjenovnik, ali ih ne mijenja.
 
 ## Članstvo
 
 1. Administrator ili operater unosi zahtjev za osobu iz evidencije svog udruženja: kategoriju, period i po želji napomenu (CLA-01).
 2. Period je `[početak, kraj)`: kraj je prvi dan koji period više ne obuhvata. Web prikazuje i traži prvi i posljednji dan, a API prima kraj kao naredni dan.
-3. Zahtjev trajno nosi vezu na cijenu koja važi na prvi dan perioda. Ako kategorija tog dana nema cijenu, zahtjev se odbija.
+3. Zahtjev trajno nosi vezu na cijenu koja važi na prvi dan perioda. Ako kategorija tog dana još nema cijenu, važi prva cijena uvedena tokom perioda; tako udruženje koje prvu cijenu unese u decembru i dalje upisuje članove za tekuću godinu. Ako cijene nema ni tokom perioda, zahtjev se odbija.
 4. Nova sezona je novo članstvo. Ranije članstvo se ne prepisuje (CLA-03).
 
 Stanja i dozvoljene promjene:
@@ -81,10 +92,12 @@ Migracija V008 dodaje `membership.membership_category`, `membership.membership_f
 - Službenik čita kategorije, cijene, članstva i historiju samo svog udruženja. Bez provjerenog identiteta i operativnog konteksta nije vidljiv nijedan red. Administrator sistema, ribočuvar i administrativni kontekst ne vide ništa.
 - Kategorije i cijene upisuje i mijenja samo administrator udruženja. Runtime račun može promijeniti samo povlačenje kategorije, iznos cijene i stanje članstva.
 - Okidač odbija promjenu iznosa cijene na koju se poziva neko članstvo, čak i administratoru. Upis članstva zaključava red cijene, pa se ispravka i novi zahtjev ne mogu mimoići.
-- Okidač pri upisu članstva provjerava da kategorija, cijena, autor i evidencija osobe pripadaju istom udruženju i da je cijena upravo ona koja važi na prvi dan perioda. Runtime račun upisuje samo zahtjev, u svoje ime.
+- Okidač pri upisu članstva provjerava da kategorija, cijena, autor i evidencija osobe pripadaju istom udruženju i da je cijena upravo ona koja važi na prvi dan perioda, odnosno, bez nje, prva uvedena tokom perioda (V031). Runtime račun upisuje samo zahtjev, u svoje ime.
 - Okidač dopušta samo prelaze iz tabele stanja, a odobreno ili suspendovano članstvo mijenja samo administrator udruženja.
 - Ograničenje isključenja nad osobom, udruženjem i periodom sprečava preklapanje odobrenih i suspendovanih članstava i kada bi aplikacijska provjera bila zaobiđena.
 - Runtime račun ne može brisati ove zapise niti mijenjati historiju.
+
+Migracija V030 dodaje kolonu `regular`: postojeća kategorija „Redovni član” svakog udruženja postaje osnovna, a udruženje bez nje je dobija. Okidač na `organizations.organization` pravi je za svako novo udruženje. Jedinstveni indeks dopušta jednu osnovnu kategoriju po udruženju, ograničenje provjere zabranjuje njeno povlačenje, a runtime račun ne može sam označiti kategoriju kao osnovnu niti mijenjati tu kolonu. Strani ključ kategorije prema udruženju briše se kaskadno kako bi testovi mogli ukloniti svoja udruženja; aplikacija organizacije ne briše, a kategorija s cijenama ili članstvima i dalje sprečava brisanje.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a. Poređenje naziva kategorija radi se u aplikaciji, jer `lower()` u bazi ne ujednačava slova s dijakriticima u svakoj kolaciji; jedinstveni indeks u bazi je dodatna zaštita.
 

@@ -127,6 +127,52 @@ paths:
           description: Prijava je potrebna
         '403':
           description: Tuđe, nepostojeće, opozvano ili isteklo ovlaštenje
+  /api/v1/access-contexts/{id}/emblem:
+    get:
+      operationId: getWebAccessContextEmblem
+      summary: Grb organizacije vlastitog ovlaštenja
+      description: Slika za prikaz uz naziv organizacije. Adresa iz klijenta nosi parametar v=emblemUpdatedAt, pa se
+        mijenja sa svakim novim grbom i odgovor se smije privatno keširati.
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Slika grba
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: private, max-age=2592000
+            Content-Security-Policy:
+              schema:
+                type: string
+              description: default-src 'none'; sandbox
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Tuđe, nepostojeće, opozvano ili isteklo ovlaštenje
+        '404':
+          description: Organizacija nema grb ili ovlaštenje nije vezano za organizaciju
   /api/v1/admin/organizations:
     get:
       operationId: listOrganizations
@@ -291,6 +337,112 @@ paths:
                 $ref: '#/components/schemas/Problem'
       description: Upis zahtijeva auth_time ne stariji od 5 minuta i
         obavezan razlog.
+  /api/v1/admin/organizations/{id}/emblem:
+    get:
+      operationId: getOrganizationEmblem
+      summary: 'SYS i ADM: trenutni grb organizacije u izabranoj ulozi'
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Slika grba, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Organizacija nije u opsegu izabrane uloge
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Organizacija nema grb
+    put:
+      operationId: changeOrganizationEmblem
+      summary: 'SYS i ADM: postavljanje, zamjena ili uklanjanje grba'
+      description: Tip slike određuje se iz njenog sadržaja (PNG, JPEG ili WebP), do 256 KB. Svaka promjena povećava
+        verziju organizacije i bilježi se kao EMBLEM_CHANGED. Upis zahtijeva auth_time ne stariji od 5 minuta i
+        obavezan razlog.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AdminContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeEmblem'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Slika nije PNG, JPEG ili WebP, veća je od 256 KB, ili organizacija nema grb za uklanjanje
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljen kontekst/radnja, CSRF ili zastarjela prijava; reauthenticate=true traži novu prijavu
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zapis nije dostupan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Zastarjela verzija organizacije
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/admin/organizations/{id}/parent:
     post:
       operationId: changeOrganizationParent
@@ -527,6 +679,11 @@ paths:
       parameters:
       - $ref: '#/components/parameters/AdminContext'
       - $ref: '#/components/parameters/Page'
+      - name: organization
+        in: query
+        required: false
+        description: Samo dodjele u toj organizaciji, npr. administratori udruženja; nikad izvan opsega izabrane uloge
+        schema: {type: string, format: uuid}
       responses:
         '200':
           description: Uspješno; DTO, bez keširanja
@@ -1893,6 +2050,13 @@ paths:
           type: string
           format: uuid
         description: Samo članstva ove osobe.
+      - name: year
+        in: query
+        schema:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        description: Samo članstva čiji period obuhvata bar jedan dan ove kalendarske godine. Članarina je godišnja, pa web prikazuje jednu godinu.
       - $ref: '#/components/parameters/Page'
       responses:
         '200':
@@ -2464,10 +2628,15 @@ paths:
         description: Samo članarine u ovom stanju.
       - name: membership
         in: query
+        style: form
+        explode: true
         schema:
-          type: string
-          format: uuid
-        description: Samo članarina ovog članstva.
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        description: Samo članarine ovih članstava. Parametar se ponavlja, najviše 50 puta, da bi pregled članstava jednim pozivom dobio stanje članarine za cijelu stranicu.
       - $ref: '#/components/parameters/Page'
       responses:
         '200':
@@ -4540,6 +4709,586 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo u vlastitoj ulozi ribolovca (DOZ-13). Vraća osobu koju nalog predstavlja (OSO-07) i njene dozvole svih udruženja, najnovije prvo, najviše 100. Bez povezane osobe holder je null, a lista prazna. Važeća ili buduća dozvola nosi zabrane na svom obuhvatu od sada, odnosno od početka, do kraja važenja; ostale nemaju zabrana. Ribolovac ne dobija ko je dozvolu izdao ili opozvao, ni zahtjev i uplatu. Ništa ne upisuje; svježa prijava se ne traži. QR kod dokumenta sadrži samo broj dozvole, a ribočuvar važenje provjerava u sistemu.
+  /api/v1/me/profile:
+    get:
+      operationId: getOwnProfile
+      summary: Lični profil prijavljenog korisnika
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Uspješno
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnProfile'
+        '401':
+          description: Prijava je potrebna
+      description: Dostupno svakom prijavljenom korisniku, bez izabrane uloge. Ime je ime osobe koju nalog predstavlja, a bez povezane osobe ime iz prijave. memberOf su udruženja u kojima osoba danas ima odobreno članstvo; prazna lista znači gost. Ništa ne upisuje.
+  /api/v1/me/photo:
+    get:
+      operationId: getOwnPhoto
+      summary: Slika profila prijavljenog korisnika
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP; privatni keš 30 dana, adresa se mijenja s novom slikom
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Korisnik nema sliku
+    put:
+      operationId: changeOwnPhoto
+      summary: Postavljanje ili uklanjanje slike profila
+      security:
+      - webSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: [string, 'null']
+                  description: Base64 slike PNG, JPEG ili WebP do 256 KB; null uklanja sliku
+      responses:
+        '200':
+          description: Profil poslije izmjene
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnProfile'
+        '400':
+          description: Slika nije PNG, JPEG ili WebP do 256 KB
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nalog nije aktivan, ili nedostaje CSRF token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Svaki prijavljeni korisnik mijenja samo svoju sliku, bez izabrane uloge, uz CSRF token. Korisnik bez lokalnog naloga pri tome dobija nalog bez uloge. Deaktiviran nalog se ne otvara ponovo.
+  /api/v1/posts:
+    get:
+      operationId: listPosts
+      summary: Postovi svih udruženja (početna stranica) ili jednog udruženja (njegova web stranica)
+      security:
+      - webSession: []
+      parameters:
+      - name: association
+        in: query
+        required: false
+        description: Bez parametra vraća postove svih aktivnih udruženja, za početnu stranicu
+        schema: {type: string, format: uuid}
+      - name: mine
+        in: query
+        required: false
+        description: Samo postovi prijavljenog korisnika, za njegov profil
+        schema: {type: boolean, default: false}
+      - name: author
+        in: query
+        required: false
+        description: Samo prikazani postovi tog korisnika, za njegov javni profil
+        schema: {type: string, format: uuid}
+      - name: before
+        in: query
+        required: false
+        description: Samo postovi objavljeni prije ovog trenutka; createdAt posljednjeg posta prethodne stranice
+        schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Najnovijih 50 postova, najnoviji prvi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Post'
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Udruženje nije aktivno ili ne postoji
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Čita svaki prijavljeni korisnik, bez izabrane uloge. Uklonjeni postovi se ne prikazuju.
+    post:
+      operationId: publishPost
+      summary: Objava posta
+      security:
+      - webSession: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [association, description, files]
+              properties:
+                association:
+                  type: string
+                  format: uuid
+                  description: Ribolovačko udruženje na koje se post odnosi; bez njega post se ne objavljuje
+                description: {type: string, maxLength: 2000}
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  description: Slike PNG, JPEG ili WebP do 5 MB i video MP4, WebM ili MOV do 50 MB; ukupno do 100 MB. Vrsta se određuje po sadržaju fajla.
+                  items: {type: string, format: binary}
+      responses:
+        '201':
+          description: Objavljen post
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          description: Nije označeno aktivno udruženje, nema opisa ili fajla, ili fajl nije dozvoljen
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nalog nije aktivan, ili nedostaje CSRF token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: Post je prevelik
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Objavljuje svaki prijavljeni korisnik, bez izabrane uloge, uz CSRF token. Korisnik bez lokalnog naloga pri tome dobija nalog bez uloge.
+  /api/v1/posts/{id}/removal:
+    post:
+      operationId: removePost
+      summary: Uklanjanje posta
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: X-Access-Context
+        in: header
+        required: false
+        schema: {type: string, format: uuid}
+        description: Bez zaglavlja autor uklanja svoj post. Sa zaglavljem administrator udruženja označenog na postu uklanja post u toj ulozi, uz razlog.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: {type: [string, 'null'], maxLength: 500}
+      responses:
+        '204':
+          description: Post je uklonjen; ostaje zapisan, ali se više ne prikazuje
+        '400':
+          description: Administrator nije naveo razlog
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Uloga nije administrator udruženja, ili nedostaje CSRF token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Post nije dostupan ovom korisniku
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Post je već uklonjen
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/posts/mine/count:
+    get:
+      operationId: countOwnPosts
+      summary: Broj prikazanih objava prijavljenog korisnika, za njegov profil
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Broj objava
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [posts]
+                properties:
+                  posts: {type: integer, minimum: 0}
+  /api/v1/profiles/{userId}/memberships:
+    get:
+      operationId: listPublicMemberships
+      summary: Udruženja čiji je korisnik danas član, za njegov javni profil
+      description: Prazno za gosta i za deaktiviran nalog.
+      security:
+      - webSession: []
+      parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Udruženja
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
+  /api/v1/posts/authors:
+    get:
+      operationId: searchPostAuthors
+      summary: Pretraga svih aktivnih korisnika po imenu
+      description: Bez obzira na velika i mala slova i kvačice; najviše 20, po imenu. Prazna pretraga ne nalazi nikoga.
+      security:
+      - webSession: []
+      parameters:
+      - {name: search, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: Korisnici, kao javni profil
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, photoUpdatedAt, posts]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
+                    photoUpdatedAt: {type: [string, 'null'], format: date-time}
+                    posts: {type: integer, minimum: 0}
+  /api/v1/posts/authors/{userId}:
+    get:
+      operationId: getPostAuthor
+      summary: Javni profil korisnika s prikazanim objavama ili komentarima
+      security:
+      - webSession: []
+      parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Ime, slika i broj prikazanih objava
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name, photoUpdatedAt, posts]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+                  photoUpdatedAt: {type: [string, 'null'], format: date-time}
+                  posts: {type: integer, minimum: 0}
+        '404': {description: Korisnik ne postoji ili nalog nije aktivan}
+  /api/v1/posts/authors/{userId}/photo:
+    get:
+      operationId: getPostAuthorProfilePhoto
+      summary: Profilna slika korisnika s javnim profilom
+      security:
+      - webSession: []
+      parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '404': {description: Nema slike ili javnog profila}
+  /api/v1/posts/{id}/like:
+    put:
+      operationId: likePost
+      summary: Sviđa mi se prikazani post
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Broj sviđanja posle izmjene
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PostReaction'}
+        '404': {description: Post nije prikazan}
+    delete:
+      operationId: unlikePost
+      summary: Povlači sviđanje
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Broj sviđanja posle izmjene
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PostReaction'}
+        '404': {description: Post nije prikazan}
+  /api/v1/posts/{id}/likes:
+    get:
+      operationId: listPostLikers
+      summary: Kome se sviđa prikazani post, najnoviji prvi
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Korisnici; slika na /api/v1/posts/authors/{userId}/photo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, photoUpdatedAt, own]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
+                    photoUpdatedAt: {type: [string, 'null'], format: date-time}
+                    own: {type: boolean, description: Prijavljeni korisnik}
+        '404': {description: Post nije prikazan}
+  /api/v1/posts/{id}/comments:
+    get:
+      operationId: listPostComments
+      summary: Komentari prikazanog posta, od najstarijeg
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Komentari
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/PostComment'}
+        '404': {description: Post nije prikazan}
+    post:
+      operationId: commentOnPost
+      summary: Komentar na prikazani post
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, maxLength: 1000}
+      responses:
+        '201':
+          description: Objavljen komentar
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PostComment'}
+        '400': {description: Prazan ili predug komentar}
+        '404': {description: Post nije prikazan}
+  /api/v1/posts/{id}/comments/{commentId}/removal:
+    post:
+      operationId: removePostComment
+      summary: Autor uklanja svoj komentar; s X-Access-Context administrator udruženja uklanja bilo koji
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: commentId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: X-Access-Context, in: header, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '204': {description: Komentar uklonjen}
+        '404': {description: Komentar nije dostupan}
+  /api/v1/posts/{id}/comments/{commentId}/author-photo:
+    get:
+      operationId: getPostCommentAuthorPhoto
+      summary: Profilna slika autora prikazanog komentara
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: commentId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '404': {description: Autor nema sliku, ili komentar nije prikazan}
+  /api/v1/posts/{id}/author-photo:
+    get:
+      operationId: getPostAuthorPhoto
+      summary: Profilna slika autora prikazanog posta
+      security:
+      - webSession: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP; privatni keš 30 dana, adresa se mijenja s novom slikom
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '404':
+          description: Autor nema sliku, ili post nije prikazan
+  /api/v1/posts/{postId}/media/{mediaId}:
+    get:
+      operationId: getPostMedia
+      summary: Slika ili video posta
+      security:
+      - webSession: []
+      parameters:
+      - {name: postId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: mediaId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Fajl; video se može čitati u dijelovima (Range)
+        '206':
+          description: Traženi dio videa
+        '404':
+          description: Post je uklonjen ili fajl ne postoji
+  /api/v1/site/associations:
+    get:
+      operationId: listSiteAssociations
+      summary: Udruženja na web stranici
+      security:
+      - webSession: []
+      parameters:
+      - name: search
+        in: query
+        required: false
+        description: Dio naziva udruženja, najviše 120 znakova
+        schema:
+          type: string
+          maxLength: 120
+      responses:
+        '200':
+          description: Uspješno; aktivna udruženja po nazivu, najviše 200
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SiteAssociation'
+        '400':
+          description: Pretraga je preduga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+      description: Dostupno svakom prijavljenom korisniku, bez izabrane uloge i bez zaglavlja X-Access-Context. Ništa ne upisuje. Deaktiviran lokalni nalog dobija praznu listu.
+  /api/v1/site/associations/{id}:
+    get:
+      operationId: getSiteAssociation
+      summary: Web stranica udruženja
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Site'
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Udruženje ne postoji, nije aktivno ili nalog nije aktivan
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno svakom prijavljenom korisniku, bez izabrane uloge. Prikazuje naziv, kontakt i grb aktivnog udruženja, područja kojima upravlja sada ili će upravljati sa zabranama koje nisu završene, dozvole u prodaji s verzijom koja je danas u ponudi ili sljedećom najavljenom, i članarinu kategorija u upotrebi. Ne prikazuje osobe, članstva, uplate, izdate dozvole ni autore promjena. Ništa ne upisuje; sve se mijenja u administraciji udruženja.
+  /api/v1/site/associations/{id}/emblem:
+    get:
+      operationId: getSiteAssociationEmblem
+      summary: Grb udruženja na web stranici
+      security:
+      - webSession: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Slika PNG, JPEG ili WebP; privatni keš 30 dana, adresa se mijenja s novim grbom
+          content:
+            image/png: {}
+            image/jpeg: {}
+            image/webp: {}
+        '401':
+          description: Prijava je potrebna
+        '404':
+          description: Udruženje nema grb ili nije dostupno
   /api/v1/permits/{id}:
     get:
       operationId: getIssuedPermit
@@ -4980,9 +5729,13 @@ components:
       required:
       - subject
       - displayName
+      - accountUrl
       properties:
         subject:
           type: string
+        accountUrl:
+          type: [string, 'null']
+          description: Stranica naloga kod izdavaoca identiteta, gdje korisnik mijenja lozinku
         displayName:
           type:
           - string
@@ -5012,7 +5765,7 @@ components:
           - ANGLER
         organization:
           anyOf:
-          - $ref: '#/components/schemas/OrganizationSummary'
+          - $ref: '#/components/schemas/AccessContextOrganization'
           - type: 'null'
         validFrom:
           type: string
@@ -5043,6 +5796,47 @@ components:
                 - 'null'
                 format: date-time
                 description: Najraniji kraj ovlaštenja, uloge i nadležnosti udruženja.
+    AccessContextOrganization:
+      type: object
+      required:
+      - id
+      - name
+      - emblemUpdatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        emblemUpdatedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Kada je grb posljednji put postavljen; null kada organizacija nema grb. Slika je na
+            /api/v1/access-contexts/{id}/emblem.
+    ChangeEmblem:
+      type: object
+      required:
+      - version
+      - image
+      - reason
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        image:
+          type:
+          - string
+          - 'null'
+          format: byte
+          description: Base64 slike (PNG, JPEG ili WebP, do 256 KB); null uklanja grb.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
     OrganizationSummary:
       type: object
       required:
@@ -5071,6 +5865,7 @@ components:
       - contactEmail
       - contactPhone
       - parent
+      - emblemUpdatedAt
       properties:
         id:
           type: string
@@ -5104,6 +5899,12 @@ components:
           anyOf:
           - $ref: '#/components/schemas/OrganizationSummary'
           - type: 'null'
+        emblemUpdatedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Kada je grb posljednji put postavljen; null kada organizacija nema grb.
     OrganizationAffiliation:
       type: object
       required:
@@ -5237,6 +6038,7 @@ components:
           - BOOTSTRAP_ADMIN
           - ORGANIZATION_CREATED
           - ORGANIZATION_UPDATED
+          - EMBLEM_CHANGED
           - PARENT_CHANGED
           - USER_CONNECTED
           - USER_UPDATED
@@ -5578,7 +6380,6 @@ components:
       - email
       - role
       - organizationId
-      - reason
       properties:
         email:
           type: string
@@ -5595,24 +6396,27 @@ components:
           - 'null'
           format: date-time
         reason:
-          type: string
-          minLength: 1
+          type:
+          - string
+          - 'null'
           maxLength: 1000
+          description: Opciono. Bez razloga historija promjena bilježi „Razlog nije naveden.”
       description: Poziv važi 48 sati; validUntil mora biti kasniji od isteka poziva. SYS poziva analitičare/administratore;
         ADM operatera ili ribočuvara svog udruženja. Još ne dodjeljuje ulogu.
     ChangeInvitation:
       type: object
       required:
       - version
-      - reason
       properties:
         version:
           type: integer
           minimum: 0
         reason:
-          type: string
-          minLength: 1
+          type:
+          - string
+          - 'null'
           maxLength: 1000
+          description: Opciono. Bez razloga historija promjena bilježi „Razlog nije naveden.”
     InvitationToken:
       type: object
       required:
@@ -5718,6 +6522,48 @@ components:
           - $ref: '#/components/schemas/Jurisdiction'
           - type: 'null'
           description: Nadležnost koja važi; ako je nema, naredna zakazana; inače posljednja. Administratoru udruženja samo period vlastitog udruženja.
+        wardens:
+          type: array
+          items:
+            $ref: '#/components/schemas/AreaWarden'
+          description: Samo u pregledu područja. Nadležni ribočuvari čija dodjela nije opozvana ni istekla, poredani po imenu; područje može imati više ribočuvara. Administrator udruženja vidi samo ribočuvare svog udruženja.
+    AreaWarden:
+      type: object
+      required:
+      - authorizationId
+      - version
+      - warden
+      - organization
+      - validFrom
+      - validUntil
+      - status
+      properties:
+        authorizationId:
+          type: string
+          format: uuid
+          description: Ovlaštenje ribočuvara za područje; opoziva se preko /api/v1/admin/territories/{id}/revoke.
+        version:
+          type: integer
+          format: int64
+        warden:
+          $ref: '#/components/schemas/UserSummary'
+        organization:
+          $ref: '#/components/schemas/OrganizationSummary'
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SCHEDULED
+          - ROLE_INACTIVE
+          - NO_JURISDICTION
     AreaPage:
       type: object
       required:
@@ -6440,6 +7286,7 @@ components:
       - name
       - retiredAt
       - exemptionAllowed
+      - regular
       - fees
       properties:
         id:
@@ -6451,6 +7298,9 @@ components:
         name:
           type: string
           maxLength: 100
+        regular:
+          type: boolean
+          description: Osnovna kategorija „Redovni član”, koju svako udruženje ima od početka i koja se ne povlači; prva je u spisku.
         retiredAt:
           type:
           - string
@@ -6591,9 +7441,23 @@ components:
       - requestedAt
       - requestedBy
       - history
+      - nationalId
+      - identityCardNumber
       properties:
         membership:
           $ref: '#/components/schemas/Membership'
+        nationalId:
+          type:
+          - string
+          - 'null'
+          pattern: '^[0-9]{13}$'
+          description: JMBG člana. Vraća se samo u pregledu jednog članstva, nikada u listi.
+        identityCardNumber:
+          type:
+          - string
+          - 'null'
+          maxLength: 30
+          description: Broj lične karte člana. Vraća se samo u pregledu jednog članstva, nikada u listi.
         note:
           type:
           - string
@@ -6637,6 +7501,17 @@ components:
           - string
           - 'null'
           maxLength: 1000
+        nationalId:
+          type:
+          - string
+          - 'null'
+          description: JMBG člana, opciono. 13 cifara s ispravnom kontrolnom cifrom; datum u njemu mora odgovarati datumu rođenja osobe. Upisuje se sa zahtjevom i kasnije se ne mijenja.
+        identityCardNumber:
+          type:
+          - string
+          - 'null'
+          maxLength: 30
+          description: Broj lične karte člana, opciono. Slova, cifre, razmak, crtica i kosa crta; slova se čuvaju kao velika.
     ChangeMembershipStatus:
       type: object
       required:
@@ -7267,9 +8142,9 @@ components:
           maxLength: 4000
         areaIds:
           type: array
-          minItems: 1
           maxItems: 50
-          description: Područja nad kojima udruženje ima nadležnost sada ili kasnije.
+          description: Područja nad kojima udruženje ima nadležnost sada ili kasnije. Prazna lista znači sva područja u nadležnosti
+            udruženja za cijelu ponudu; tako ih server i upisuje.
           items:
             type: string
             format: uuid
@@ -8456,6 +9331,146 @@ components:
           description: Zabrane na obuhvatu važeće ili buduće dozvole, od sada ili od njenog početka do kraja važenja; ostale dozvole ih nemaju.
           items:
             $ref: '#/components/schemas/PermitCheckBan'
+    PostReaction:
+      type: object
+      required: [likes, liked]
+      properties:
+        likes: {type: integer, minimum: 0}
+        liked: {type: boolean}
+    PostComment:
+      type: object
+      required: [id, authorId, authorName, authorPhotoUpdatedAt, text, createdAt, own]
+      properties:
+        id: {type: string, format: uuid}
+        authorId: {type: string, format: uuid}
+        authorName: {type: string}
+        authorPhotoUpdatedAt: {type: [string, 'null'], format: date-time}
+        text: {type: string, maxLength: 1000}
+        createdAt: {type: string, format: date-time}
+        own: {type: boolean, description: Komentar prijavljenog korisnika, koji ga može ukloniti}
+    Post:
+      type: object
+      required: [id, associationId, associationName, authorId, authorName, authorPhotoUpdatedAt, description, createdAt, own, media, likes, liked, comments]
+      properties:
+        id: {type: string, format: uuid}
+        associationId: {type: string, format: uuid}
+        associationName: {type: string}
+        authorId: {type: string, format: uuid}
+        authorName: {type: string}
+        authorPhotoUpdatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Kada je autor promijenio profilnu sliku; null bez slike
+        likes: {type: integer, minimum: 0}
+        liked: {type: boolean, description: Sviđa li se post prijavljenom korisniku}
+        comments: {type: integer, minimum: 0, description: Broj prikazanih komentara}
+        description: {type: string}
+        createdAt: {type: string, format: date-time}
+        own:
+          type: boolean
+          description: Post prijavljenog korisnika, koji ga može ukloniti
+        media:
+          type: array
+          items:
+            type: object
+            required: [id, kind, contentType, size]
+            properties:
+              id: {type: string, format: uuid}
+              kind: {type: string, enum: [IMAGE, VIDEO]}
+              contentType: {type: string}
+              size: {type: integer, format: int64}
+    OwnProfile:
+      type: object
+      required: [name, photoUpdatedAt, memberOf]
+      properties:
+        name: {type: string}
+        photoUpdatedAt: {type: [string, 'null'], format: date-time}
+        memberOf:
+          type: array
+          description: Prazno za gosta
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+    SiteAssociation:
+      type: object
+      required: [id, name, emblemUpdatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        emblemUpdatedAt: {type: [string, 'null'], format: date-time}
+    SiteBan:
+      type: object
+      required: [from, until, reason]
+      properties:
+        from: {type: string, format: date-time}
+        until: {type: [string, 'null'], format: date-time, description: Prazno dok zabrana traje do daljnjeg}
+        reason: {type: string}
+    SiteArea:
+      type: object
+      required: [id, name, managedFrom, bans]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        managedFrom: {type: [string, 'null'], format: date-time, description: Kada udruženje tek preuzima područje; prazno ako njime upravlja sada}
+        bans:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteBan'
+    SiteOffer:
+      type: object
+      required: [productId, name, duration, maxDays, price, exemptionBasis, membershipRequired, validFrom, validUntil, terms, areas]
+      properties:
+        productId: {type: string, format: uuid}
+        name: {type: string}
+        duration: {type: string, enum: [DAY, DATE_RANGE, CALENDAR_YEAR]}
+        maxDays: {type: [integer, 'null']}
+        price: {type: string, description: Iznos u KM s dvije decimale; 0.00 za besplatnu dozvolu}
+        exemptionBasis: {type: [string, 'null']}
+        membershipRequired: {type: boolean}
+        validFrom: {type: string, format: date}
+        validUntil: {type: [string, 'null'], format: date, description: Prvi dan kada ponuda više ne važi}
+        terms: {type: [string, 'null']}
+        areas:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+    SiteMembershipPrice:
+      type: object
+      required: [categoryId, name, amount, validFrom]
+      properties:
+        categoryId: {type: string, format: uuid}
+        name: {type: string}
+        amount: {type: string, description: Iznos u KM s dvije decimale}
+        validFrom: {type: string, format: date}
+    Site:
+      type: object
+      required: [id, name, contactEmail, contactPhone, emblemUpdatedAt, day, areas, permits, membership]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        contactEmail: {type: [string, 'null']}
+        contactPhone: {type: [string, 'null']}
+        emblemUpdatedAt: {type: [string, 'null'], format: date-time}
+        day: {type: string, format: date, description: Poslovni datum za koji je ponuda izračunata}
+        areas:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteArea'
+        permits:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteOffer'
+        membership:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteMembershipPrice'
     OwnPermits:
       type: object
       required:

@@ -92,7 +92,8 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
                                 "/actuator/health/readiness", "/api/v1/csrf").permitAll()
                         .requestMatchers("/oauth2/**", "/login/**", "/error").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/session", "/api/v1/access-contexts", "/api/v1/access-contexts/{id}").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/session", "/api/v1/access-contexts", "/api/v1/access-contexts/{id}",
+                                "/api/v1/access-contexts/{id}/emblem").authenticated()
                         .requestMatchers("/api/v1/admin/**").authenticated()
                         // Each module authorizes the selected role and association on every request.
                         .requestMatchers("/api/v1/people/**").authenticated()
@@ -101,6 +102,18 @@ class SecurityConfiguration {
                                 "/api/v1/inspections/**").authenticated()
                         // The angler's own records; the module requires the caller's own angler role.
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/permits").authenticated()
+                        // The web site of associations: every signed-in user reads it, without a role; nothing is written.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/site/**").authenticated()
+                        // The signed-in user's own profile: read without a role; only the user's own photo is changed.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/me/profile", "/api/v1/me/photo", "/api/v1/profiles/*/memberships").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/me/photo").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/posts", "/api/v1/posts/*/media/*", "/api/v1/posts/*/author-photo",
+                                "/api/v1/posts/*/comments", "/api/v1/posts/*/comments/*/author-photo", "/api/v1/posts/authors", "/api/v1/posts/authors/*", "/api/v1/posts/*/likes", "/api/v1/posts/mine/count",
+                                "/api/v1/posts/authors/*/photo").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/posts", "/api/v1/posts/*/removal", "/api/v1/posts/*/comments",
+                                "/api/v1/posts/*/comments/*/removal").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/posts/*/like").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/posts/*/like").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/account-invitations/preview", "/api/v1/account-invitations/code",
                                 "/api/v1/account-invitations/accept").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/invitations/preview", "/api/v1/invitations/accept").authenticated()

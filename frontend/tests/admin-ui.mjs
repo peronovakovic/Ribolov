@@ -15,7 +15,8 @@ const contexts = [{ id: sys, role: 'SYSTEM_ADMIN', organization: null, validFrom
 const areaId = uuid(30), wardenRole = uuid(7)
 const wardenContexts = [{ id: wardenRole, role: 'WARDEN', organization: { id: orgId, name: org.name }, validFrom: date, validUntil: null,
   areas: [{ id: areaId, name: 'Vrbas – gornji tok', validUntil: null }] }]
-const wardens = [{ id: wardenRole, version: 0, user: { id: uuid(8), displayName: 'Čuvar Marko' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null }]
+const wardens = [{ id: wardenRole, version: 0, user: { id: uuid(8), displayName: 'Čuvar Marko' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null },
+  { id: uuid(40), version: 0, user: { id: uuid(41), displayName: 'Čuvar Petar' }, organization: { id: orgId, name: org.name }, role: 'WARDEN', validFrom: date, validUntil: null, revokedAt: null }]
 // The permit a warden checks on the water, by its number and by its QR on the fake camera.
 const wardenPermit = { id: uuid(700), number: '2026-000777', state: 'VALID', holder: 'Jelena Kovačević',
   person: { id: uuid(701), firstName: 'Jelena', lastName: 'Kovačević', birthDate: '1992-01-27', identityStatus: 'VERIFIED' },
@@ -76,9 +77,12 @@ const personDetails = person => ({ person: personView(person), registeredAt: dat
 const accountInvitationId = uuid(60), accountLink = accountInvitationId + '.' + 'B'.repeat(43)
 const personEvent = (action, extra = {}) => personEvents.unshift({ id: uuid(80 + personEvents.length), occurredAt: date, action, actor: 'Test operater', actorRole: 'OPERATOR',
   reason: null, previousFirstName: null, previousLastName: null, previousBirthDate: null, ...extra })
-let categories = [], memberships = [], obligations = [], dropPaymentResponse = false
-const membershipView = ({ note, history, ...item }) => item
-const membershipDetails = item => ({ membership: membershipView(item), note: item.note, requestedAt: date, requestedBy: 'Test administrator', history: item.history })
+// Every association has "Redovni član" from its start, without a price.
+let categories = [{ id: uuid(99), version: 0, name: 'Redovni član', retiredAt: null, exemptionAllowed: false, regular: true, fees: [] }], memberships = [], obligations = [], dropPaymentResponse = false
+// The member's JMBG and identity card number come only with one membership, never in a list.
+const membershipView = ({ note, history, nationalId, identityCardNumber, ...item }) => item
+const membershipDetails = item => ({ membership: membershipView(item), note: item.note, requestedAt: date, requestedBy: 'Test administrator', history: item.history,
+  nationalId: item.nationalId ?? null, identityCardNumber: item.identityCardNumber ?? null })
 const obligationView = item => {
   const membership = memberships.find(candidate => candidate.id === item.membershipId), category = categories.find(candidate => candidate.id === membership.category.id)
   const state = item.outcome ?? (item.payments.some(payment => !payment.reversedAt) ? 'SETTLED' : 'UNSETTLED')
@@ -88,6 +92,10 @@ const obligationView = item => {
 }
 const obligationDetails = item => ({ obligation: obligationView(item), createdAt: date, decidedAt: item.decidedAt ?? null, decidedBy: item.decidedBy ?? null,
   decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
+let ownPhoto = null, ownMember = false
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+let sitePosts = null
+const postComments = {}
 const businessToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sarajevo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const shiftDay = (value, days) => { const day = new Date(value + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + days); return day.toISOString().slice(0, 10) }
 const dayLabel = value => value.slice(8, 10) + '.' + value.slice(5, 7) + '.' + value.slice(0, 4) + '.'
@@ -160,7 +168,7 @@ const requestDetails = item => ({ request: requestView(item), submittedBy: item.
     payments: item.payments.map(({ key, ...payment }) => payment), refunds: item.refunds } : null,
   permit: item.permit && requestPermit(item.permit), earlierPermits: item.earlier.map(requestPermit),
   blockers: [...['SUBMITTED', 'APPROVED'].includes(item.status) && people.find(person => person.id === item.person.id).identityStatus !== 'VERIFIED'
-    ? ['Identitet osobe nije provjeren. Provjerite ga u evidenciji osoba.'] : [],
+    ? ['Identitet osobe nije provjeren. Provjerite ga u podacima o osobi.'] : [],
     ...item.status === 'APPROVED' && openRefund(item) ? ['Za uplatu je zatražen ili izvršen povrat, pa se dozvola ne izdaje.'] : []] })
 // Published versions with their state and the day the next one takes over, then the draft for the administrator, as the server does.
 const permitView = (item, staff) => {
@@ -184,6 +192,30 @@ let serverLog = ''
 server.stdout.on('data', b => { serverLog += b })
 server.stderr.on('data', b => { serverLog += b })
 const checkText = async (page, text) => { await page.getByText(text, { exact: true }).first().waitFor() }
+// The home page opens first; the work of the role is the tab after it.
+// The role to act in is chosen in the account menu in the top right corner, which then shows its organization.
+const chooseIdentity = async (page, id) => {
+  await page.locator('.account-toggle').click()
+  await page.locator('[role="menuitemradio"][data-identity="' + id + '"]').click()
+}
+const identityChoices = async page => {
+  await page.locator('.account-toggle').click()
+  const names = await page.getByRole('menu', { name: 'Moj nalog' }).getByRole('menuitemradio').allInnerTexts()
+  await page.keyboard.press('Escape')
+  return names.map(name => name.replace(/\s+/g, ' ').trim())
+}
+const toWork = async page => {
+  await page.locator('.workspace-tabs button').first().waitFor()
+  if (!await page.locator('.organization-identity').count()) {
+    await page.locator('.account-toggle').click()
+    const roles = page.getByRole('menuitemradio')
+    if (await roles.count() > 1) { await roles.nth(1).click(); await page.locator('.organization-identity').waitFor() }
+    else await page.keyboard.press('Escape')
+  }
+  const tab = page.locator('.workspace-tabs button').nth(1)
+  await tab.waitFor()
+  await tab.click()
+}
 try {
   let ready = false
   for (let i = 0; i < 120; i++) {
@@ -204,7 +236,25 @@ try {
     try {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
-    if (path === '/api/v1/session') return respond({ subject: 'admin', displayName: 'Test administrator' })
+    if (path === '/api/v1/session') return respond({ subject: 'admin', displayName: 'Test administrator', accountUrl: 'https://identity.example.test/realms/ribolov/account' })
+    if (path.startsWith('/api/v1/me/')) {
+      // The personal profile is the user's own: read without a role; only the photo is changed.
+      assert.ok(!req.headers()['x-access-context'], 'The profile is read without a role')
+      calls.push({ method: req.method(), resource: path.replace('/api/v1/', ''), context: '', body: req.method() === 'PUT' ? req.postDataJSON() : undefined })
+      if (path === '/api/v1/me/photo' && req.method() === 'GET')
+        return ownPhoto ? route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(ownPhoto, 'base64') }) : route.fulfill({ status: 404 })
+      if (path === '/api/v1/me/photo') {
+        assert.equal(req.method(), 'PUT'); assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+        ownPhoto = req.postDataJSON().image
+      }
+      return respond({ name: ownMember ? 'Marko Šarić-Ilić' : 'Test administrator', photoUpdatedAt: ownPhoto ? date : null,
+        memberOf: ownMember ? [{ id: orgId, name: org.name }] : [] })
+    }
+    if (path.startsWith('/api/v1/profiles/')) {
+      assert.ok(!req.headers()['x-access-context'], 'A profile is read without a role')
+      calls.push({ method: 'GET', resource: 'profiles/memberships', context: '' })
+      return respond(path.split('/')[4] === uuid(1600) ? [{ id: orgId, name: org.name }] : [])
+    }
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
     if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts : contexts)
     if (path === '/api/v1/portal/permits') {
@@ -213,6 +263,110 @@ try {
       assert.equal(req.headers()['x-access-context'], anglerRole, 'The portal acts in the angler role')
       calls.push({ method: 'GET', resource: 'portal/permits', context: anglerRole })
       return respond(ownPermits())
+    }
+    if (path === '/api/v1/posts' || path.startsWith('/api/v1/posts/')) {
+      // Posts are read and published without a role; the association administrator removes one in their role.
+      sitePosts ??= [{ id: uuid(1500), associationId: orgId, associationName: org.name, authorId: uuid(1600), authorName: 'Ana Marić', authorPhotoUpdatedAt: date, description: 'Klen sa Vrbasa',
+        createdAt: date, own: false, likes: 2, liked: false, comments: 1, media: [{ id: uuid(1501), kind: 'IMAGE', contentType: 'image/png', size: 68 }] },
+        { id: uuid(1502), associationId: uuid(990), associationName: 'Udruženje Una', authorId: uuid(1601), authorName: 'Nikola Jovanović', authorPhotoUpdatedAt: null, description: 'Smuđ na Uni',
+          createdAt: date, own: false, likes: 0, liked: false, comments: 0, media: [{ id: uuid(1503), kind: 'IMAGE', contentType: 'image/png', size: 68 }] }]
+      // The public profile of an author: name, photo and how many posts are shown.
+      if (path === '/api/v1/posts/authors') {
+        const wanted = (url.searchParams.get('search') ?? '').toLowerCase()
+        calls.push({ method: 'GET', resource: 'posts/authors/search', context: '', query: url.search })
+        const shown = new Map(sitePosts.map(post => [post.authorId, { id: post.authorId, name: post.authorName, photoUpdatedAt: post.authorPhotoUpdatedAt,
+          posts: sitePosts.filter(item => item.authorId === post.authorId).length }]))
+        return respond([...shown.values()].filter(user => wanted && user.name.toLowerCase().includes(wanted)))
+      }
+      if (path === '/api/v1/posts/mine/count') return respond({ posts: sitePosts.filter(post => post.own).length })
+      if (path.startsWith('/api/v1/posts/authors/')) {
+        if (path.endsWith('/photo')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
+        const authorId = path.split('/')[5]
+        const theirs = sitePosts.filter(post => post.authorId === authorId)
+        calls.push({ method: 'GET', resource: 'posts/authors', context: req.headers()['x-access-context'] ?? '' })
+        if (!theirs.length) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"Profil nije dostupan."}' })
+        return respond({ id: authorId, name: theirs[0].authorName, photoUpdatedAt: theirs[0].authorPhotoUpdatedAt, posts: theirs.length })
+      }
+      if (path.endsWith('/author-photo') || path.includes('/media/')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(PIXEL, 'base64') })
+      // Likes and comments are given without a role; the administrator of the association removes a comment in their role.
+      const postId = path.split('/')[4]
+      if (path.endsWith('/likes')) {
+        const post = sitePosts.find(item => item.id === postId)
+        const likers = [{ id: uuid(1603), name: 'Marko Petrović', photoUpdatedAt: date, own: false }, { id: uuid(1601), name: 'Nikola Jovanović', photoUpdatedAt: null, own: false }]
+        return respond([...(post.liked ? [{ id: uuid(1602), name: 'Test administrator', photoUpdatedAt: null, own: true }] : []), ...likers].slice(0, post.likes))
+      }
+      if (path.endsWith('/like')) {
+        assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+        const post = sitePosts.find(item => item.id === postId)
+        const like = req.method() === 'PUT'
+        if (like !== post.liked) { post.likes += like ? 1 : -1; post.liked = like }
+        calls.push({ method: req.method(), resource: 'posts/like', context: '' })
+        return respond({ likes: post.likes, liked: post.liked })
+      }
+      if (path.includes('/comments')) {
+        postComments[postId] ??= postId === uuid(1500) ? [{ id: uuid(1530), authorId: uuid(1603), authorName: 'Marko Petrović', authorPhotoUpdatedAt: null, text: 'Svaka čast!', createdAt: date, own: false }] : []
+        if (req.method() === 'GET') return respond(postComments[postId])
+        assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+        if (path.endsWith('/removal')) {
+          const commentId = path.split('/')[6]
+          calls.push({ method: 'POST', resource: 'posts/comments/removal', context: req.headers()['x-access-context'] ?? '' })
+          postComments[postId] = postComments[postId].filter(item => item.id !== commentId)
+          return route.fulfill({ status: 204 })
+        }
+        const comment = { id: uuid(1540 + postComments[postId].length), authorId: uuid(1602), authorName: 'Test administrator', authorPhotoUpdatedAt: null,
+          text: req.postDataJSON().text, createdAt: date, own: true }
+        calls.push({ method: 'POST', resource: 'posts/comments', context: req.headers()['x-access-context'] ?? '', body: req.postDataJSON() })
+        postComments[postId].push(comment)
+        return respond(comment, 201)
+      }
+      if (req.method() === 'GET') {
+        assert.ok(!req.headers()['x-access-context'], 'Posts are read without a role')
+        const query = new URL(req.url()).searchParams
+        const association = query.get('association')
+        calls.push({ method: 'GET', resource: 'posts', context: '', query: new URL(req.url()).search })
+        return respond(sitePosts.filter(post => (!association || post.associationId === association) && (query.get('mine') !== 'true' || post.own)
+          && (!query.get('author') || post.authorId === query.get('author'))))
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      if (path === '/api/v1/posts') {
+        assert.ok(!req.headers()['x-access-context'], 'A post is published without a role')
+        const body = req.postDataBuffer().toString('latin1')
+        const field = name => (body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)')) ?? [])[1]
+        const association = field('association')
+        assert.ok(association, 'A post is published only with an association')
+        const files = [...body.matchAll(/name="files"; filename="([^"]+)"\r\nContent-Type: ([^\r]+)/g)]
+        const post = { id: uuid(1510 + sitePosts.length), associationId: association, associationName: association === orgId ? org.name : 'Udruženje Una',
+          authorId: uuid(1602), authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true, likes: 0, liked: false, comments: 0,
+          media: files.map((file, index) => ({ id: uuid(1520 + index), kind: file[2].startsWith('video/') ? 'VIDEO' : 'IMAGE', contentType: file[2], size: 68 })) }
+        calls.push({ method: 'POST', resource: 'posts', context: '', body: { association, description: post.description, files: files.map(file => file[1]) } })
+        sitePosts.unshift(post)
+        return respond(post, 201)
+      }
+      const id = path.split('/')[4]
+      calls.push({ method: 'POST', resource: 'posts/removal', context: req.headers()['x-access-context'] ?? '', body: req.postDataJSON() })
+      sitePosts = sitePosts.filter(post => post.id !== id)
+      return route.fulfill({ status: 204 })
+    }
+    if (path.startsWith('/api/v1/site/')) {
+      // The web site of associations is read by every signed-in user without a role, and nothing on it is changed.
+      assert.equal(req.method(), 'GET', 'The web site only reads')
+      assert.ok(!req.headers()['x-access-context'], 'The web site is read without a role')
+      calls.push({ method: 'GET', resource: path.replace('/api/v1/', ''), context: '' })
+      if (path === '/api/v1/site/associations') return respond([{ id: orgId, name: org.name, emblemUpdatedAt: null },
+        { id: uuid(990), name: 'Udruženje Una', emblemUpdatedAt: null }].filter(item => item.name.toLowerCase().includes((url.searchParams.get('search') ?? '').toLowerCase())))
+      const day = businessToday
+      if (path === '/api/v1/site/associations/' + orgId) return respond({ id: orgId, name: org.name, contactEmail: org.contactEmail, contactPhone: '051 123 456',
+        emblemUpdatedAt: null, day,
+        areas: [{ id: uuid(31), name: 'Vrbas – donji tok', managedFrom: null, bans: [{ from: date, until: null, reason: 'Mrijest' }] },
+          { id: uuid(32), name: 'Pliva', managedFrom: null, bans: [] }],
+        permits: [{ productId: uuid(270), name: 'Dnevna dozvola', duration: 'DAY', maxDays: null, price: '15.00', exemptionBasis: null,
+            membershipRequired: false, validFrom: day, validUntil: null, terms: 'Ribolov s obale.', areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }] },
+          { productId: uuid(272), name: 'Dječja dozvola', duration: 'CALENDAR_YEAR', maxDays: null, price: '0.00', exemptionBasis: 'Djeca do 14 godina',
+            membershipRequired: true, validFrom: day, validUntil: null, terms: null, areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }] }],
+        membership: [{ categoryId: uuid(400), name: 'Redovni član', amount: '50.00', validFrom: day.slice(0, 4) + '-01-01' }] })
+      if (path === '/api/v1/site/associations/' + uuid(990)) return respond({ id: uuid(990), name: 'Udruženje Una', contactEmail: null, contactPhone: null,
+        emblemUpdatedAt: null, day, areas: [], permits: [], membership: [] })
+      return respond({ detail: 'Udruženje nije dostupno.' }, 404)
     }
     if(path.startsWith('/api/v1/invitations/')) {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
@@ -305,7 +459,7 @@ try {
       assert.ok(!Object.hasOwn(body, 'code'))
       calls.push({ method: req.method(), resource: 'membership-categories' + rest, context: staff, body })
       if (rest === '') {
-        const item = { id: uuid(100 + categories.length), version: 0, name: body.name, retiredAt: null, exemptionAllowed: body.exemptionAllowed === true, fees: [] }
+        const item = { id: uuid(100 + categories.length), version: 0, name: body.name, retiredAt: null, exemptionAllowed: body.exemptionAllowed === true, regular: false, fees: [] }
         categories.push(item)
         return respond(item, 201)
       }
@@ -339,8 +493,9 @@ try {
       const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/memberships'.length)
       assert.ok([association, operator].includes(staff), 'Memberships are kept by association staff only')
       if (req.method() === 'GET') {
-        const status = url.searchParams.get('status')
-        if (rest === '') return respond({ items: memberships.filter(item => !status || item.status === status).map(membershipView), page: 0, hasNext: false })
+        const status = url.searchParams.get('status'), person = url.searchParams.get('person'), year = url.searchParams.get('year')
+        if (rest === '') return respond({ items: memberships.filter(item => (!status || item.status === status) && (!person || item.person.id === person)
+          && (!year || (item.startDate < (Number(year) + 1) + '-01-01' && item.endDate > year + '-01-01'))).map(membershipView), page: 0, hasNext: false })
         return respond(membershipDetails(memberships.find(item => '/' + item.id === rest)))
       }
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
@@ -355,7 +510,8 @@ try {
         fee.used = true
         const item = { id: uuid(120 + memberships.length), version: 0, person: { id: person.id, firstName: person.firstName, lastName: person.lastName, birthDate: person.birthDate },
           category: { id: category.id, name: category.name }, startDate: body.startDate, endDate: body.endDate, status: 'REQUESTED', validity: 'CURRENT', fee: fee.amount,
-          note: body.note, history: [{ id: uuid(140), occurredAt: date, previousStatus: null, newStatus: 'REQUESTED', ...author, reason: null }] }
+          note: body.note, nationalId: body.nationalId, identityCardNumber: body.identityCardNumber,
+          history: [{ id: uuid(140), occurredAt: date, previousStatus: null, newStatus: 'REQUESTED', ...author, reason: null }] }
         memberships.push(item)
         return respond(membershipDetails(item), 201)
       }
@@ -372,8 +528,9 @@ try {
       const staff = req.headers()['x-access-context'], rest = path.slice('/api/v1/obligations'.length)
       assert.ok([association, operator].includes(staff), 'Fees are kept by association staff only')
       if (req.method() === 'GET') {
-        const state = url.searchParams.get('state'), membership = url.searchParams.get('membership')
-        if (rest === '') return respond({ items: obligations.map(obligationView).filter(item => (!state || item.state === state) && (!membership || item.membership.id === membership)), page: 0, hasNext: false })
+        // The membership list asks for the fees of a whole page at once, repeating the membership parameter.
+        const state = url.searchParams.get('state'), wanted = url.searchParams.getAll('membership')
+        if (rest === '') return respond({ items: obligations.map(obligationView).filter(item => (!state || item.state === state) && (!wanted.length || wanted.includes(item.membership.id))), page: 0, hasNext: false })
         return respond(obligationDetails(obligations.find(item => '/' + item.id === rest)))
       }
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
@@ -427,9 +584,11 @@ try {
         assert.ok(body.validUntil === null || body.validUntil > body.validFrom, 'An offer ends on the first day that is no longer offered')
         assert.equal(Number(body.price) === 0, body.exemptionBasis !== null, 'Only a free permit names the basis of the exemption')
         assert.equal(body.duration === 'DATE_RANGE', body.maxDays !== null, 'Only a date range has a number of days')
-        assert.ok(body.areaIds.length > 0, 'A permit covers at least one area')
+        assert.ok(Array.isArray(body.areaIds), 'The chosen areas are always sent, none meaning every area managed for the whole offer')
         const { version, areaIds, ...data } = body
-        return { ...data, price: Number(body.price).toFixed(2), areas: permitAreas.filter(area => areaIds.includes(area.id)).map(({ id, name }) => ({ id, name })) }
+        const covered = area => area.id !== uuid(32) || (body.validUntil !== null && body.validUntil <= plivaEnd)
+        return { ...data, price: Number(body.price).toFixed(2),
+          areas: permitAreas.filter(area => areaIds.length ? areaIds.includes(area.id) : covered(area)).map(({ id, name }) => ({ id, name })) }
       }
       const addVersion = (item, data) => item.versions.push({ id: uuid(200 + 10 * permitProducts.indexOf(item) + item.versions.length), version: 0, ...data,
         createdBy: 'Test administrator', createdAt: date, publishedBy: null, publishedAt: null })
@@ -731,7 +890,7 @@ try {
     if (req.method() !== 'GET') {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       const body = req.postDataJSON()
-      assert.ok(body.reason)
+      assert.ok(resource.startsWith('invitations') || body.reason, 'Every administrative change except an invitation and its revocation states its reason')
       assert.ok(!Object.hasOwn(body, 'code'))
       calls.push({ method: req.method(), resource, context, body })
       if (responseMode === 'stale-login') return respond({ detail: 'Obnovite prijavu za ovu promjenu.', reauthenticate: true }, 403)
@@ -742,15 +901,18 @@ try {
         return respond(item, 201)
       }
       if (resource === 'invitations') {
-        assert.equal(context,association)
+        // The association invites its staff; the system level invites the administrator of an association.
+        // The association also invites another of its administrators.
+        assert.ok(body.role === 'ASSOCIATION_ADMIN' ? [sys, association].includes(context) : context === association)
         assert.equal(body.organizationId,orgId)
-        const item={id:uuid(15),version:0,...body,organization:org.name,createdAt:date,expiresAt:date,status:'PENDING',sentAt:null,attempts:0,deliveryFailure:null}
+        const item={id:uuid(600+invitations.length),version:0,...body,organization:org.name,createdAt:date,expiresAt:date,status:'PENDING',sentAt:null,attempts:0,deliveryFailure:null}
         invitations.push(item)
         return respond(item,201)
       }
       if(resource.startsWith('invitations/') && resource.endsWith('/revoke')){
-        invitations[0]={...invitations[0],version:1,status:'REVOKED'}
-        return respond(invitations[0])
+        const index=Math.max(0,invitations.findIndex(item=>resource==='invitations/'+item.id+'/revoke'))
+        invitations[index]={...invitations[index],version:1,status:'REVOKED'}
+        return respond(invitations[index])
       }
       if (resource === 'areas') {
         assert.equal(context, sys, 'Only the system level records areas')
@@ -767,17 +929,20 @@ try {
       }
       if (resource === 'territories') {
         assert.equal(context, association, 'Only the association administrator authorizes wardens')
-        assert.equal(body.assignmentId, wardenRole)
         assert.equal(body.areaId, areaId)
-        const item = { id: uuid(32), version: 0, assignmentId: wardenRole, warden: wardens[0].user, organization: { id: orgId, name: org.name },
+        const warden = wardens.find(w => w.id === body.assignmentId)
+        assert.ok(warden, 'A warden of the association is chosen')
+        const item = { id: uuid(32 + territories.length * 10), version: 0, assignmentId: warden.id, warden: warden.user, organization: { id: orgId, name: org.name },
           area: { id: areaId, name: areas[0].name }, validFrom: date, validUntil: body.validUntil, revokedAt: null, status: 'ACTIVE' }
         territories.push(item)
         return respond(item, 201)
       }
       if (resource.startsWith('territories/') && resource.endsWith('/revoke')) {
         assert.equal(context, association)
-        territories[0] = { ...territories[0], version: 1, revokedAt: date, status: 'REVOKED' }
-        return respond(territories[0])
+        const index = territories.findIndex(t => resource === 'territories/' + t.id + '/revoke')
+        assert.equal(body.version, territories[index].version)
+        territories[index] = { ...territories[index], version: 1, revokedAt: date, status: 'REVOKED' }
+        return respond(territories[index])
       }
       if (resource === 'roles') {
         assert.equal(context, association)
@@ -795,7 +960,10 @@ try {
     }
     if (/^areas\/[^/]+\/jurisdictions$/.test(resource)) return respond(areas[0].jurisdiction ? [areas[0].jurisdiction] : [])
     if (resource === 'wardens') assert.equal(context, association)
-    const items = resource === 'areas' ? areas : resource === 'wardens' ? wardens : resource === 'territories' ? territories
+    // Areas carry the wardens whose authorization has been neither revoked nor ended, several per area.
+    const items = resource === 'areas' ? areas.map(a => ({ ...a, wardens: territories.filter(t => t.area.id === a.id && !t.revokedAt)
+        .map(t => ({ authorizationId: t.id, version: t.version, warden: t.warden, organization: t.organization, validFrom: t.validFrom, validUntil: t.validUntil, status: t.status })) }))
+      : resource === 'wardens' ? wardens : resource === 'territories' ? territories
       : resource === 'organizations' ? context === sys ? [org, ...created] : [org]
       : resource === 'users' ? [{ id: userId, version: 0, subject: 'operator-subject', displayName: 'Novi operater', active: true }]
       : resource === 'roles' ? assignments : resource === 'invitations' ? invitations : []
@@ -803,7 +971,303 @@ try {
     } catch (error) { errors.push(String(error)); await route.fulfill({status: 500, body: '{}'}) }
   })
   await page.goto('http://127.0.0.1:4173')
-  await page.getByLabel('Aktivna uloga').selectOption(sys)
+  // After signing in every user lands on the home page: the posts of all users, of every association.
+  const home = page.locator('.posts.home')
+  await home.getByRole('heading', { name: 'Objave' }).waitFor()
+  assert.equal(await page.locator('.workspace-tabs button').first().innerText(), 'Početna')
+  assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna', 'The home page is open after signing in')
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  await home.getByText('Smuđ na Uni').waitFor()
+  assert.equal(calls.find(call => call.resource === 'posts').query, '', 'The home page reads the posts of every association')
+  // The name of an author opens their public profile: photo, name and their posts only; the house returns.
+  await home.locator('.post').filter({ hasText: 'Klen sa Vrbasa' }).getByRole('button', { name: 'Ana Marić' }).click()
+  const authorPage = page.locator('.author-profile')
+  await authorPage.getByRole('heading', { name: 'Ana Marić' }).waitFor()
+  await checkText(authorPage.locator('.profile-posts'), '1 objava')
+  await checkText(authorPage.locator('.profile-membership'), 'Član udruženja ' + org.name)
+  assert.deepEqual(await authorPage.locator('.profile-head > *').evaluateAll(items => items.map(item => item.className)), ['profile-photo', 'profile-facts'])
+  assert.deepEqual(await authorPage.locator('.profile-facts > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
+    ['H2.', 'P.profile-posts', 'UL.profile-membership'])
+  const head = await authorPage.locator('.profile-head').evaluate(el => [el.children[0].getBoundingClientRect(), el.children[1].getBoundingClientRect()].map(r => r.left))
+  assert.ok(head[0] < head[1], 'The photo stands left of the name')
+  assert.ok((await authorPage.locator('img.profile-photo').getAttribute('src')).startsWith('/api/v1/posts/authors/' + uuid(1600) + '/photo?v='))
+  await authorPage.getByText('Klen sa Vrbasa').waitFor()
+  assert.equal(await authorPage.getByText('Smuđ na Uni').count(), 0, 'Only the author’s posts are on their profile')
+  assert.ok(calls.some(call => call.resource === 'posts' && call.query === '?author=' + uuid(1600)))
+  assert.ok(!(await page.locator('.workspace-body').isVisible()), 'The profile takes the place of the tabs')
+  assert.equal(await authorPage.getByRole('button', { name: 'Nazad' }).count(), 0, 'A profile has no back button')
+  await page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' }).click()
+  await home.getByText('Smuđ na Uni').waitFor()
+  // The floating house leads home from anywhere: from an author's profile and from another tab; it is marked there.
+  const house = page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' })
+  assert.equal(await house.getAttribute('aria-current'), 'page')
+  assert.equal(await page.locator('.floating-nav').evaluate(nav => getComputedStyle(nav).position), 'fixed', 'The house floats over the page')
+  await home.locator('.post').filter({ hasText: 'Klen sa Vrbasa' }).getByRole('button', { name: 'Ana Marić' }).click()
+  await authorPage.getByRole('heading', { name: 'Ana Marić' }).waitFor()
+  assert.equal(await house.getAttribute('aria-current'), null)
+  await house.click()
+  await home.getByText('Smuđ na Uni').waitFor()
+  assert.equal(await page.locator('.author-profile').count(), 0)
+  await toWork(page)
+  await house.click()
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna')
+  // The panel's last button, the user's photo or initials, opens their own profile; the house leaves it.
+  const panel = page.getByRole('navigation', { name: 'Brza navigacija' })
+  assert.deepEqual(await panel.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
+    ['Početna', 'Pretraga', 'Dodaj post', 'Moj profil'])
+  // The magnifier searches associations and users: an association opens its site, a user their profile.
+  await panel.getByRole('button', { name: 'Pretraga' }).click()
+  const search = page.locator('.search-view')
+  assert.ok(await search.getByLabel('Pretraga').evaluate(input => input === document.activeElement), 'The search field takes the cursor')
+  assert.equal(await panel.getByRole('button', { name: 'Pretraga' }).getAttribute('aria-current'), 'page')
+  await search.getByLabel('Pretraga').fill('vrb')
+  await search.getByRole('region', { name: 'Udruženja' }).getByText(org.name).waitFor()
+  assert.equal(await search.getByRole('region', { name: 'Korisnici' }).count(), 0)
+  await search.getByLabel('Pretraga').fill('mar')
+  await search.getByRole('region', { name: 'Korisnici' }).getByText('Ana Marić').waitFor()
+  await checkText(search, '1 objava')
+  assert.ok(calls.some(call => call.resource === 'posts/authors/search' && call.query === '?search=mar'))
+  await search.getByRole('button', { name: /Ana Marić/ }).click()
+  await page.locator('.author-profile').getByRole('heading', { name: 'Ana Marić' }).waitFor()
+  assert.equal(await page.locator('.search-view').count(), 0)
+  await panel.getByRole('button', { name: 'Pretraga' }).click()
+  await search.getByLabel('Pretraga').fill('una')
+  await search.getByRole('button', { name: /Udruženje Una/ }).click()
+  await page.locator('.site-header').getByText('Udruženje Una').waitFor()
+  await search.getByLabel('Pretraga').waitFor({ state: 'detached' })
+  await panel.getByRole('button', { name: 'Pretraga' }).click()
+  await search.getByLabel('Pretraga').fill('nema takvog')
+  await checkText(search, 'Nema rezultata za „nema takvog”.')
+  await house.click()
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  await panel.getByRole('button', { name: 'Moj profil' }).click()
+  await page.locator('.profile-card').waitFor()
+  assert.equal(await panel.getByRole('button', { name: 'Moj profil' }).getAttribute('aria-current'), 'page')
+  assert.equal(await house.getAttribute('aria-current'), null)
+  await house.click()
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  assert.equal(await page.locator('.profile-card').count(), 0)
+  await toWork(page)
+  // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
+  for (const role of [sys, association]) {
+    await chooseIdentity(page, role)
+    await checkText(page, org.name)
+    for (const name of ['Zahtjevi za dozvole', 'Historija promjena'])
+      assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, name + ' is hidden')
+  }
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).count(), 0)
+  // The administration and the web site are the two parts of the application. The site of the chosen association is read
+  // without a role and shows nothing that can be changed; another association is chosen from the list.
+  await page.getByRole('button', { name: 'Administracija', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Web site', exact: true }).click()
+  const sitePage = page.locator('.site-page')
+  await sitePage.getByRole('heading', { name: org.name }).waitFor()
+  for (const text of ['vrbas@example.test', '051 123 456', 'Vrbas – donji tok', 'Zabrana ribolova:', 'Mrijest', 'Nema zabrane ribolova',
+    'Dnevna dozvola', '15,00 KM', 'Ribolov s obale.', 'Besplatna', 'Djeca do 14 godina', 'Samo za članove udruženja', 'Redovni član', '50,00 KM'])
+    assert.ok((await sitePage.innerText()).includes(text), 'The web site shows ' + text)
+  assert.equal(await sitePage.locator(':scope > :not(.posts)').getByRole('button').count(), 0, 'Nothing on the web site is changed')
+  // Posts: every user publishes one, and it is not published until a fishing association is chosen from the list. The
+  // administrator of this association removes a post from its site with a reason, in their role.
+  const posts = sitePage.locator('.posts')
+  await posts.getByText('Klen sa Vrbasa').waitFor()
+  // The posts come first on the site; under the photos stands the association, then the description.
+  assert.deepEqual(await sitePage.evaluate(page => [...page.children].slice(0, 2).map(child => child.tagName + '.' + child.className)),
+    ['HEADER.site-header', 'SECTION.posts'])
+  assert.deepEqual(await posts.locator('.post').first().evaluate(post => [...post.children].map(child => child.className)),
+    ['post-frame', 'post-actions', 'post-association', 'post-description', 'post-comments', 'editor-actions'])
+  // The author stands over the photo with their small profile photo on the left; a pin marks the association.
+  const firstPost = posts.locator('.post').first()
+  assert.deepEqual(await firstPost.locator('.post-frame').evaluate(frame => [...frame.children].map(child => child.className)), ['post-author', 'post-media single'])
+  assert.equal(await firstPost.locator('.post-author').evaluate(header => getComputedStyle(header).position), 'absolute', 'The author lies over the photo')
+  assert.deepEqual(await firstPost.locator('.post-author > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
+    ['BUTTON.post-author-link', 'TIME.'])
+  assert.deepEqual(await firstPost.locator('.post-author-link > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
+    ['IMG.post-avatar', 'STRONG.'])
+  assert.ok((await firstPost.locator('img.post-avatar').getAttribute('src')).startsWith('/api/v1/posts/' + uuid(1500) + '/author-photo?v='))
+  assert.equal(await firstPost.locator('.post-association > :first-child').evaluate(icon => icon.tagName.toLowerCase()), 'svg', 'A pin stands before the association')
+  assert.equal(await posts.locator('.post-association').first().innerText(), org.name)
+  // Likes: the heart likes the post and takes the like back; the count follows.
+  assert.equal(await firstPost.locator('.post-like-count').innerText(), '2', 'The count stands beside the heart')
+  assert.equal(await firstPost.locator('.post-actions > *').evaluateAll(items => items.map(item => item.className).join(' | ')),
+    'post-icon post-like | post-count post-like-count | post-icon post-comment-icon | post-count post-comment-count')
+  assert.equal(await firstPost.locator('.post-comment-count').innerText(), '1', 'The number of comments stands beside the bubble')
+  await firstPost.getByRole('button', { name: 'Sviđa mi se', exact: true }).click()
+  await firstPost.getByRole('button', { name: 'Ne sviđa mi se više' }).waitFor()
+  assert.equal(await firstPost.locator('.post-like-count').innerText(), '3')
+  assert.equal(await firstPost.locator('.post-like').getAttribute('aria-pressed'), 'true')
+  await firstPost.getByRole('button', { name: 'Ne sviđa mi se više' }).click()
+  await firstPost.getByRole('button', { name: 'Sviđa mi se', exact: true }).waitFor()
+  assert.equal(await firstPost.locator('.post-like-count').innerText(), '2')
+  // The count opens who likes the post; a name there opens their profile.
+  await firstPost.getByRole('button', { name: '2 sviđanja, pogledaj ko' }).click()
+  const likersDialog = page.getByRole('dialog', { name: 'Sviđanja' })
+  await likersDialog.getByText('Marko Petrović').waitFor()
+  assert.deepEqual(await likersDialog.locator('.liker strong').allInnerTexts(), ['Marko Petrović', 'Nikola Jovanović'])
+  assert.deepEqual(await likersDialog.locator('.liker > :first-child').evaluateAll(items => items.map(item => item.tagName)), ['IMG', 'SPAN'])
+  await likersDialog.getByRole('button', { name: 'Zatvori' }).click()
+  await likersDialog.waitFor({ state: 'detached' })
+  assert.deepEqual(calls.filter(call => call.resource === 'posts/like').map(call => call.method), ['PUT', 'DELETE'])
+  // Comments: they open on request, a new one is added at the end, and the administrator removes another's in their role.
+  await firstPost.getByRole('button', { name: 'Pogledaj komentare (1)' }).click()
+  await firstPost.locator('.comment').getByText('Svaka čast!').waitFor()
+  await firstPost.getByLabel('Komentar', { exact: true }).fill('Lijep klen')
+  await firstPost.getByRole('button', { name: 'Objavi', exact: true }).click()
+  await firstPost.locator('.comment').getByText('Lijep klen').waitFor()
+  assert.equal(await firstPost.locator('.post-comment-count').innerText(), '2', 'A new comment counts at once')
+  assert.deepEqual(await firstPost.locator('.comment-author').allInnerTexts(), ['Marko Petrović', 'Test administrator'])
+  assert.equal(await firstPost.getByLabel('Komentar', { exact: true }).inputValue(), '')
+  assert.deepEqual(calls.find(call => call.resource === 'posts/comments').body, { text: 'Lijep klen' })
+  await firstPost.locator('.comment').first().getByRole('button', { name: 'Ukloni' }).click()
+  await firstPost.locator('.comment').getByText('Svaka čast!').waitFor({ state: 'detached' })
+  assert.equal(await firstPost.locator('.post-comment-count').innerText(), '1', 'A removed comment no longer counts')
+  assert.ok(calls.find(call => call.resource === 'posts/comments/removal').context, 'Another user\u2019s comment is removed in the administrator role')
+  await firstPost.getByRole('button', { name: 'Sakrij komentare' }).click()
+  await posts.locator('.post img').first().waitFor()
+  await posts.getByRole('button', { name: 'Ukloni', exact: true }).click()
+  const removeButton = posts.getByRole('button', { name: 'Ukloni post', exact: true })
+  assert.ok(await removeButton.isDisabled(), 'The administrator gives a reason')
+  await posts.getByLabel('Razlog uklanjanja').fill('Fotografija nije s ribolova.')
+  await removeButton.click()
+  await checkText(page, 'Post je uklonjen.')
+  assert.ok(calls.at(-1).context, 'The administrator removes a post in their role')
+  assert.deepEqual(calls.at(-1).body, { reason: 'Fotografija nije s ribolova.' })
+  await checkText(page, 'Još nema postova o udruženju ' + org.name + '.')
+  // The floating panel adds a post, from wherever the user is; the header no longer has it.
+  const addPost = page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Dodaj post', exact: true })
+  assert.equal(await page.getByRole('button', { name: 'Dodaj post', exact: true }).count(), 1, 'Only the floating panel adds a post')
+  assert.equal(await page.locator('.account-menu .add-post').count(), 0)
+  assert.equal(await addPost.getAttribute('data-tooltip'), 'Dodaj post')
+  await addPost.hover()
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.floating-add'), '::after').opacity === '1')
+  await addPost.click()
+  const composer = page.getByRole('dialog').locator('.post-composer')
+  const publishButton = composer.getByRole('button', { name: 'Objavi post', exact: true })
+  assert.equal(await composer.getByLabel(/Ribolovačko udruženje/).inputValue(), '', 'No association is chosen in advance')
+  await composer.getByLabel('Opis').fill('Šaran od 8 kg, Una kod Bihaća')
+  await composer.getByLabel('Slike i video posta').setInputFiles([
+    { name: 'saran.png', mimeType: 'image/png', buffer: Buffer.from(PIXEL, 'base64') },
+    { name: 'ulov.mp4', mimeType: 'video/mp4', buffer: Buffer.from('000000186674797069736f6d', 'hex') }])
+  await composer.locator('.post-previews li').nth(1).waitFor()
+  assert.ok(await publishButton.isDisabled(), 'A post is not published without an association')
+  await checkText(page, 'Da biste objavili post, označite udruženje.')
+  assert.ok(!calls.some(call => call.method === 'POST' && call.resource === 'posts'))
+  // Opening the field shows every association; typing narrows them by any part of the name, regardless of case and
+  // diacritics. Typed text alone chooses nothing.
+  const picker = composer.getByRole('combobox', { name: /Ribolovačko udruženje/ })
+  await picker.click()
+  const options = page.getByRole('listbox', { name: 'Udruženja' }).getByRole('option')
+  assert.deepEqual(await options.allInnerTexts(), [org.name, 'Udruženje Una'], 'Every association is listed')
+  await picker.fill('UDRUZENJE U')
+  assert.deepEqual(await options.allInnerTexts(), ['Udruženje Una'])
+  await picker.fill('una')
+  assert.ok(await publishButton.isDisabled(), 'Typed text alone chooses no association')
+  await picker.fill('zzz')
+  await checkText(page, 'Nema udruženja čiji naziv sadrži „zzz”.')
+  await picker.fill('un')
+  assert.deepEqual(await options.allInnerTexts(), ['Udruženje Una'])
+  await options.first().click()
+  assert.equal(await picker.inputValue(), 'Udruženje Una')
+  assert.equal(await page.getByRole('listbox', { name: 'Udruženja' }).isVisible(), false, 'Picking closes the list')
+  // The keyboard picks too: down to the first match, Enter chooses it.
+  await picker.fill('una'); await picker.press('Enter')
+  assert.equal(await picker.inputValue(), 'Udruženje Una')
+  await publishButton.click()
+  // The published post comes first on the home page; its association opens that association's site.
+  const homeFeed = page.locator('.posts.home')
+  await checkText(page, 'Post je objavljen.')
+  assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna')
+  assert.equal(await page.getByRole('dialog').count(), 0, 'The dialog closes')
+  assert.ok(calls.some(call => call.resource === 'posts' && call.method === 'POST' && call.body.association === uuid(990)
+    && call.body.description === 'Šaran od 8 kg, Una kod Bihaća' && call.body.files.join() === 'saran.png,ulov.mp4'))
+  assert.equal(await homeFeed.locator('.post-description').first().innerText(), 'Šaran od 8 kg, Una kod Bihaća')
+  await homeFeed.locator('.post').first().getByRole('button', { name: 'Udruženje Una', exact: true }).click()
+  await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
+  await posts.getByText('Šaran od 8 kg, Una kod Bihaća').waitFor()
+  await posts.locator('.post video').waitFor()
+  // The author removes their own post, without a role.
+  await posts.getByRole('button', { name: 'Ukloni', exact: true }).click()
+  await checkText(page, 'Ukloniti ovaj post?')
+  await posts.getByRole('button', { name: 'Ukloni post', exact: true }).click()
+  await checkText(page, 'Post je uklonjen.')
+  assert.equal(calls.at(-1).context, '', 'The author removes their own post without a role')
+  assert.equal(await page.locator('.admin-tabs').count(), 0, 'The web site shows no administration')
+  await page.getByLabel('Udruženje', { exact: true }).selectOption({ label: 'Udruženje Una' })
+  await sitePage.getByRole('heading', { name: 'Udruženje Una' }).waitFor()
+  await checkText(page, 'Udruženje trenutno nema dozvola u ponudi.')
+  await page.screenshot({ path: '../.cache/association-site.png', fullPage: true })
+  await page.getByRole('button', { name: 'Administracija', exact: true }).click()
+  await page.locator('.admin-tabs').waitFor()
+  // The user's name opens their own menu. The personal profile shows the photo, the name and the association of membership,
+  // or "Gost"; the photo is the user's own to change. The open records stay as they were.
+  // The menu shows who the user acts as: the association of the chosen role, which they switch to themselves privately.
+  assert.equal((await page.locator('.account-toggle').innerText()).replace(/\s+/g, ' ').trim().replace(' ▾', ''), 'UV ' + org.name)
+  const choices = await identityChoices(page)
+  assert.equal(choices[0], 'TA Test administrator Privatni profil')
+  assert.ok(choices.includes('RS Sistemski nivo Administrator sistema'), choices.join(' / '))
+  await chooseIdentity(page, 'person')
+  await page.locator('.account-toggle', { hasText: 'Test administrator' }).waitFor()
+  assert.equal(await page.locator('.organization-identity').count(), 0, 'Privately the user has no organization header')
+  assert.deepEqual(await page.locator('.workspace-tabs button').allInnerTexts(), ['Početna'], 'Privately the user has no administration')
+  await page.reload()
+  await page.locator('.account-toggle', { hasText: 'Test administrator' }).waitFor()
+  assert.equal(await page.locator('.organization-identity').count(), 0, 'The private choice stays after a reload')
+  await chooseIdentity(page, association)
+  await page.evaluate(() => sessionStorage.clear())
+  await page.reload()
+  await page.locator('.account-toggle', { hasText: 'Test administrator' }).waitFor()
+  assert.equal(await page.locator('.organization-identity').count(), 0, 'A new sign-in starts privately')
+  await chooseIdentity(page, association)
+  await page.locator('.organization-identity').waitFor()
+  // The panel follows the menu: acting as the association its last button shows the emblem and opens the association's page.
+  const floating = page.getByRole('navigation', { name: 'Brza navigacija' })
+  assert.equal(await floating.getByRole('button', { name: 'Moj profil' }).count(), 0)
+  await floating.getByRole('button', { name: 'Profil udruženja' }).click()
+  await page.locator('.site-header').getByText(org.name).waitFor()
+  assert.equal(await floating.getByRole('button', { name: 'Profil udruženja' }).getAttribute('aria-current'), 'page')
+  await chooseIdentity(page, 'person')
+  await floating.getByRole('button', { name: 'Moj profil' }).waitFor()
+  assert.equal(await floating.getByRole('button', { name: 'Profil udruženja' }).count(), 0)
+  await chooseIdentity(page, association)
+  await toWork(page)
+  await page.locator('.admin-tabs').waitFor()
+  await page.locator('.account-toggle').click()
+  const menu = page.getByRole('menu', { name: 'Moj nalog' })
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), ['Moj profil', 'Promjena lozinke', 'Odjava'])
+  assert.equal(await menu.getByRole('menuitem', { name: 'Promjena lozinke' }).getAttribute('href'), 'https://identity.example.test/realms/ribolov/account')
+  await page.keyboard.press('Escape')
+  assert.equal(await menu.count(), 0, 'Escape closes the menu')
+  await page.locator('.account-toggle').click()
+  await menu.getByRole('menuitem', { name: 'Moj profil' }).click()
+  await page.getByRole('heading', { name: 'Test administrator', level: 2 }).waitFor()
+  await checkText(page, 'Gost')
+  await page.locator('.profile-posts').filter({ hasText: / objav[ae]$/ }).waitFor()
+  assert.equal(await page.locator('.admin-tabs').isVisible(), false, 'The profile stands in for the records')
+  await page.getByLabel('Slika profila').setInputFiles({ name: 'ja.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') })
+  await checkText(page, 'Slika je sačuvana.')
+  assert.equal(calls.at(-1).resource, 'me/photo')
+  await page.locator('img.profile-photo').waitFor()
+  ownMember = true
+  await page.getByRole('button', { name: 'Ukloni sliku', exact: true }).click()
+  await checkText(page, 'Slika je uklonjena.')
+  assert.deepEqual(calls.at(-1).body, { image: null })
+  await checkText(page, 'Član udruženja ' + org.name)
+  // The profile lists the user's own posts, and only theirs.
+  const mine = page.locator('.posts.mine')
+  await mine.getByRole('heading', { name: 'Moje objave' }).waitFor()
+  await checkText(page, 'Još niste ništa objavili. Objavu dodajete dugmetom „Dodaj post” na dnu ekrana.')
+  assert.ok(calls.some(call => call.resource === 'posts' && call.query === '?mine=true'), 'The profile reads only the own posts of the user')
+  assert.equal(await mine.getByText('Klen sa Vrbasa').count(), 0, 'Posts of others are not on the profile')
+  await page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' }).click()
+  await toWork(page)
+  await page.locator('.admin-tabs').waitFor()
+  // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
+  await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))
+  await page.reload()
+  await toWork(page)
+  await chooseIdentity(page, sys)
   await checkText(page, org.name)
   await page.getByRole('button', { name: 'Nova organizacija', exact: true }).click()
   await page.getByLabel('Naziv', { exact: true }).fill('Testno ministarstvo')
@@ -814,6 +1278,23 @@ try {
   await checkText(page, 'Testno ministarstvo')
   assert.equal(calls.at(-1).body.parentId, null)
   assert.equal(calls.at(-1).body.type, 'MINISTRY')
+
+  // The edit form of an association at the system level shows its administrators and invites a new one.
+  const rolesRead = page.waitForRequest(request => request.url().includes('/api/v1/admin/roles') && request.url().includes('organization=' + orgId))
+  await page.locator('tr').filter({ hasText: org.name }).getByRole('button', { name: 'Uredi', exact: true }).click()
+  const admins = page.getByRole('region', { name: 'Administrator udruženja' })
+  await rolesRead
+  await checkText(admins, 'Udruženje još nema administratora.')
+  await admins.getByLabel('Adresa e-pošte novog administratora').fill('predsjednik@vrbas.example.test')
+  await admins.getByLabel('Razlog').fill('Izbor predsjednika')
+  await admins.getByRole('button', { name: 'Pozovi administratora', exact: true }).click()
+  await checkText(admins.locator('.admin-notice'), 'Poziv je poslan na predsjednik@vrbas.example.test. Uloga se aktivira kada korisnik prihvati poziv (važi 48 sati).')
+  const invitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
+  assert.equal(invitation.context, sys)
+  assert.deepEqual({ ...invitation.body }, { email: 'predsjednik@vrbas.example.test', role: 'ASSOCIATION_ADMIN', organizationId: orgId, validUntil: null, reason: 'Izbor predsjednika' })
+  assert.equal(await admins.getByLabel('Adresa e-pošte novog administratora').inputValue(), '')
+  await page.locator('.editor').getByRole('button', { name: 'Odustani', exact: true }).click()
+  assert.equal(await admins.count(), 0)
 
   await page.getByRole('button', { name: 'Područja', exact: true }).click()
   await page.getByRole('button', { name: 'Novo područje', exact: true }).click()
@@ -834,86 +1315,136 @@ try {
   await page.getByRole('button', { name: 'Historija', exact: true }).click()
   await checkText(page, 'Osnov: Rješenje 01/26')
   await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
-  await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).click()
-  await checkText(page, 'Nema ovlaštenja za ovaj pregled.')
-  assert.equal(await page.getByRole('button', { name: 'Dodijeli područje', exact: true }).count(), 0, 'The system level only reads warden authorizations')
+  assert.equal(await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).count(), 0, 'Wardens are shown with their areas')
+  assert.equal(await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).count(), 0, 'The system level only reads responsible wardens')
 
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await checkText(page, org.name)
   assert.equal(await page.getByRole('button', { name: 'Nova organizacija', exact: true }).count(), 0)
   assert.equal(await page.getByText('Testno ministarstvo', { exact: true }).count(), 0)
-  await page.getByRole('button', { name: 'Uloge', exact: true }).click()
-  await page.getByRole('button', { name: 'Opozovi', exact: true }).click()
-  await page.getByLabel('Razlog promjene').fill('Prestanak zaduženja')
-  await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
-  await checkText(page, 'Promjena je sačuvana.')
-  assert.equal(await page.getByRole('button', { name: 'Opozovi', exact: true }).count(), 0)
-
-  await page.getByRole('button', { name:'Pozivi', exact:true }).click()
-  await page.getByRole('button', { name:'Pozovi korisnika', exact:true }).click()
-  await page.getByLabel('Adresa e-pošte').fill('member@example.test')
-  const roles=await page.locator('.editor').getByLabel('Uloga').locator('option').evaluateAll(options=>options.map(o=>o.value))
-  assert.deepEqual(roles,['OPERATOR','WARDEN'])
-  await page.getByLabel('Razlog promjene').fill('Novo zaduženje')
-  await page.getByRole('button',{name:'Pošalji poziv',exact:true}).click()
-  await page.getByRole('cell', {name:/member@example.test/}).waitFor()
-  await mkdir('../.cache',{recursive:true})
-  await page.screenshot({path:'../.cache/invitations-admin.png',fullPage:true})
-  await page.getByRole('button',{name:'Opozovi poziv',exact:true}).click()
-  await page.getByLabel('Razlog promjene').fill('Povlačenje')
-  await page.getByRole('button',{name:'Potvrdi',exact:true}).click()
-  await checkText(page,'Opozvan')
+  // Accounts, roles and invitations belong to the system level; an association keeps its people as members.
+  for (const name of ['Korisnici', 'Uloge', 'Pozivi'])
+    assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, name + ' is not an association tab')
 
   await page.getByRole('button', { name: 'Područja', exact: true }).click()
   await checkText(page, 'Vrbas – gornji tok')
   assert.equal(await page.getByRole('button', { name: 'Novo područje', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Dodijeli nadležnost', exact: true }).count(), 0)
-  await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).click()
-  await page.getByRole('button', { name: 'Dodijeli područje', exact: true }).click()
-  await page.locator('.editor').getByLabel('Ribočuvar').selectOption(wardenRole)
-  await page.locator('.editor').getByLabel('Područje').selectOption(areaId)
-  await page.getByLabel('Razlog promjene').fill('Raspored za sezonu')
-  await page.getByRole('button', { name: 'Dodijeli', exact: true }).click()
-  await checkText(page, 'Važi')
-  assert.equal(calls.at(-1).body.validFrom, null)
+  assert.equal(await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).count(), 0, 'Wardens are shown with their areas')
+  // One area can have several responsible wardens; one already responsible is not offered again.
+  for (const [warden, name] of [[wardenRole, 'Čuvar Marko'], [uuid(40), 'Čuvar Petar']]) {
+    await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()
+    await page.locator('.editor').getByLabel('Ribočuvar').selectOption(warden)
+    await page.getByLabel('Razlog promjene').fill('Raspored za sezonu')
+    await page.getByRole('button', { name: 'Dodijeli', exact: true }).click()
+    await checkText(page, 'Promjena je sačuvana.')
+    await page.locator('.warden-list').getByText(name).waitFor()
+    assert.equal(calls.at(-1).body.areaId, areaId)
+    assert.equal(calls.at(-1).body.validFrom, null)
+  }
+  assert.equal(await page.locator('.warden-list li').count(), 2)
+  await Promise.all([page.waitForResponse(response => response.url().includes('/api/v1/admin/wardens')),
+    page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()])
+  assert.equal(await page.locator('.editor').getByLabel('Ribočuvar').locator('option').count(), 1, 'Only the empty choice is left')
+  await page.getByRole('button', { name: 'Odustani', exact: true }).click()
   await mkdir('../.cache',{recursive:true})
   await page.screenshot({path:'../.cache/territories-admin.png',fullPage:true})
-  await page.getByRole('button', { name: 'Opozovi', exact: true }).click()
+  await page.getByRole('button', { name: 'Opozovi Čuvar Marko', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Promjena rasporeda')
   await page.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
-  await checkText(page, 'Opozvano')
-  assert.equal(await page.getByRole('button', { name: 'Opozovi', exact: true }).count(), 0)
+  await checkText(page, 'Promjena je sačuvana.')
+  // The list reloads after the change: wait for it before counting.
+  await page.locator('.warden-list').getByText('Čuvar Petar').waitFor()
+  assert.equal(await page.locator('.warden-list li').count(), 1)
 
-  // An operator keeps people of the association and has no administrative records.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
-  await checkText(page, 'Udruženje još nema evidentiranih osoba.')
+  // An operator works with the members of the association and has no administrative records; people have no tab of their own.
+  await chooseIdentity(page, operator)
+  await checkText(page, 'Nema članstava za ' + businessToday.slice(0, 4) + '. godinu.')
   assert.equal(await page.getByRole('button', { name: 'Organizacije', exact: true }).count(), 0)
-  assert.equal(calls.filter(call => call.context === operator && !call.resource.startsWith('people')).length, 0)
-  const fillPerson = async () => {
-    await page.getByRole('button', { name: 'Nova osoba', exact: true }).click()
+  assert.equal(await page.getByRole('button', { name: 'Osobe', exact: true }).count(), 0, 'People are entered as members')
+  assert.equal(calls.filter(call => call.context === operator).length, 0)
+  await chooseIdentity(page, association)
+  assert.equal(await page.getByRole('button', { name: 'Osobe', exact: true }).count(), 0, 'People are entered as members')
+
+  // The administrator keeps categories and the price list; a request keeps the price of its first day.
+  await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
+  await checkText(page, 'Nema članstava za ' + businessToday.slice(0, 4) + '. godinu.')
+  await page.getByLabel('Godina članstva').selectOption('')
+  await checkText(page, 'Udruženje još nema evidentiranih članstava.')
+  await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
+  // "Redovni član" is there from the start and is never retired; other categories are the association's choice.
+  const regularRow = page.getByRole('row', { name: /Redovni član/ })
+  await checkText(regularRow, 'Osnovna kategorija; postoji u svakom udruženju i ne povlači se')
+  assert.equal(await regularRow.getByRole('button', { name: 'Povuci kategoriju' }).count(), 0)
+  await page.getByRole('button', { name: 'Nova kategorija', exact: true }).click()
+  await page.getByLabel('Naziv kategorije').fill('Penzioner')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await page.getByRole('row', { name: /Penzioner/ }).getByRole('button', { name: 'Povuci kategoriju' }).click()
+  await page.getByRole('button', { name: 'Potvrdi povlačenje', exact: true }).click()
+  await page.getByRole('row', { name: /Penzioner/ }).getByText(/^Povučena /).waitFor()
+  await checkText(regularRow, 'Bez cijene; zahtjevi još nisu mogući.')
+  await regularRow.getByRole('button', { name: 'Nova cijena', exact: true }).click()
+  await page.getByLabel('Važi za periode koji počinju od').fill('2026-01-01')
+  await page.getByLabel('Iznos (KM)').fill('120,5')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, '120,50 KM')
+  assert.equal(calls.at(-1).body.amount, '120.5', 'A decimal comma is sent as a point')
+  assert.equal(calls.at(-1).body.validFrom, '2026-01-01', 'A price starts on a calendar date')
+  await page.getByRole('button', { name: 'Ispravi iznos', exact: true }).click()
+  await page.getByLabel('Iznos (KM)').fill('120')
+  await page.getByLabel('Razlog ispravke').fill('Pogrešan unos')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, '120,00 KM')
+  assert.equal(calls.at(-1).method, 'PUT')
+  await page.getByRole('button', { name: 'Nazad na članstva', exact: true }).click()
+  // A new member who is not yet a person of the association is entered in the same form; the person is saved first.
+  await page.getByRole('button', { name: 'Novi član', exact: true }).click()
+  const fillMember = async () => {
+    await page.getByRole('button', { name: 'Osobe nema, unesi novu', exact: true }).click()
     await page.getByLabel('Ime', { exact: true }).fill('Marko')
     await page.getByLabel('Prezime', { exact: true }).fill('Šarić')
     await page.getByLabel('Datum rođenja').fill('1990-05-17')
-    await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+    assert.equal(await page.locator('.editor').getByLabel('Kategorija').inputValue(), categories[0].id, 'A new member is a regular member')
+    await page.locator('.editor').getByLabel('Godina članstva').selectOption('2026')
   }
-  await fillPerson()
-  await checkText(page, 'Promjena je sačuvana.')
-  await page.getByRole('cell', { name: /Šarić Marko/ }).waitFor()
-  assert.equal(calls.at(-1).body.birthDate, '1990-05-17', 'A birth date is sent as a calendar date')
-  assert.equal(calls.at(-1).body.residenceCountry, 'BA')
-  assert.equal(calls.at(-1).body.email, null, 'A person needs no e-mail address')
-  assert.equal(calls.at(-1).body.confirmedDistinct, false)
-  await fillPerson()
+  await fillMember()
+  await page.getByLabel('JMBG').fill('1705990100028')
+  await page.getByLabel('Broj lične karte').fill('AB123456')
+  await checkText(page, 'Godišnja članarina: 120,00 KM')
+  await page.getByRole('button', { name: 'Sačuvaj člana', exact: true }).click()
+  await checkText(page, 'Stanje: Zahtjev')
+  const personCall = calls.at(-2), memberCall = calls.at(-1)
+  assert.equal(personCall.resource, 'people')
+  assert.deepEqual(personCall.body, { firstName: 'Marko', lastName: 'Šarić', birthDate: '1990-05-17', residenceCountry: 'BA', email: null, phone: null, confirmedDistinct: false })
+  assert.equal(memberCall.body.personId, people[0].id)
+  assert.equal(memberCall.body.startDate, '2026-01-01', 'A membership covers a calendar year')
+  assert.equal(memberCall.body.endDate, '2027-01-01', 'The period is sent with the first day that is not covered')
+  assert.equal(memberCall.body.nationalId, '1705990100028')
+  assert.equal(memberCall.body.identityCardNumber, 'AB123456')
+  await checkText(page, '1705990100028')
+  await page.getByLabel('Godina članstva').selectOption('2026')
+  await page.getByRole('cell', { name: '01.01.2026. – 31.12.2026.', exact: true }).waitFor()
+  assert.equal(await page.locator('tr.row-unpaid').count(), 1, 'A request is not paid')
+  await page.getByRole('cell', { name: 'Ne · zahtjev nije odobren', exact: true }).waitFor()
+  // The same person entered again is not saved until staff decide; choosing the existing one offers the numbers given last time.
+  await page.getByRole('button', { name: 'Novi član', exact: true }).click()
+  await fillMember()
+  await page.getByRole('button', { name: 'Sačuvaj člana', exact: true }).click()
   await page.getByRole('button', { name: 'Sačuvaj kao novu osobu', exact: true }).waitFor()
-  assert.equal(people.length, 1, 'A possible duplicate is not saved before the operator decides')
-  await page.getByRole('button', { name: 'Otvori postojeću osobu', exact: true }).click()
+  assert.equal(people.length, 1, 'A possible duplicate is not saved before staff decide')
+  await page.getByRole('button', { name: 'Izaberi ovu osobu', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('input[maxlength="13"]')?.value === '1705990100028')
+  assert.equal(await page.getByLabel('Broj lične karte').inputValue(), 'AB123456')
+  await page.getByRole('button', { name: 'Odustani', exact: true }).click()
+  // Identity checks and the account invitation are reached from the member's record.
+  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Podaci o osobi', exact: true }).click()
   await checkText(page, 'Identitet još nije provjeren lično.')
   await page.getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
   await page.getByLabel('Način provjere').selectOption('PASSPORT')
   await page.locator('.editor form').getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
   await checkText(page, 'Identitet: Potvrđen')
   assert.equal(calls.at(-1).body.method, 'PASSPORT')
-  assert.equal(await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).count(), 0, 'Operators do not read the audit')
   await page.getByRole('button', { name: 'Pozovi na povezivanje naloga', exact: true }).click()
   await page.getByLabel('Adresa e-pošte za poziv').fill('Marko@Example.test')
   await page.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
@@ -929,11 +1460,6 @@ try {
   await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
   await checkText(page, 'Identitet: Nije potvrđen')
   assert.equal(await page.getByRole('button', { name: 'Pozovi na povezivanje naloga', exact: true }).count(), 0, 'No account invitation before a new identity check')
-  await mkdir('../.cache', { recursive: true })
-  await page.screenshot({ path: '../.cache/people-admin.png', fullPage: true })
-  await page.getByLabel('Aktivna uloga').selectOption(association)
-  await page.getByRole('button', { name: 'Osobe', exact: true }).click()
-  await page.getByRole('button', { name: 'Otvori', exact: true }).click()
   await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).click()
   await checkText(page, 'Unos osobe')
   await checkText(page, 'Razlog: Promjena prezimena')
@@ -945,47 +1471,46 @@ try {
   await page.getByLabel('Adresa e-pošte za poziv').fill('marko@example.test')
   await page.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
   await checkText(page, 'Korisnički nalog: poziv na čekanju')
-
-  // The administrator keeps categories and the price list; a request keeps the price of its first day.
-  await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
-  await checkText(page, 'Udruženje još nema evidentiranih članstava.')
-  await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
-  await checkText(page, 'Udruženje još nema kategorija članstva.')
-  await page.getByRole('button', { name: 'Nova kategorija', exact: true }).click()
-  await page.getByLabel('Naziv kategorije').fill('Redovni')
-  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
-  await checkText(page, 'Bez cijene; zahtjevi još nisu mogući.')
-  await page.getByRole('button', { name: 'Nova cijena', exact: true }).click()
-  await page.getByLabel('Važi za periode koji počinju od').fill('2026-01-01')
-  await page.getByLabel('Iznos (KM)').fill('120,5')
-  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
-  await checkText(page, '120,50 KM')
-  assert.equal(calls.at(-1).body.amount, '120.5', 'A decimal comma is sent as a point')
-  assert.equal(calls.at(-1).body.validFrom, '2026-01-01', 'A price starts on a calendar date')
-  await page.getByRole('button', { name: 'Ispravi iznos', exact: true }).click()
-  await page.getByLabel('Iznos (KM)').fill('120')
-  await page.getByLabel('Razlog ispravke').fill('Pogrešan unos')
-  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
-  await checkText(page, '120,00 KM')
-  assert.equal(calls.at(-1).method, 'PUT')
-  await page.getByRole('button', { name: 'Nazad na članstva', exact: true }).click()
-  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
-  await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
-  await page.locator('.editor').getByLabel('Kategorija').selectOption(categories[0].id)
-  await page.getByLabel('Prvi dan').fill('2026-01-01')
-  await page.getByLabel('Posljednji dan').fill('2026-12-31')
-  await checkText(page, 'Cijena po cjenovniku: 120,00 KM')
-  await page.getByRole('button', { name: 'Sačuvaj zahtjev', exact: true }).click()
+  await mkdir('../.cache', { recursive: true })
+  await page.screenshot({ path: '../.cache/people-admin.png', fullPage: true })
+  await page.getByRole('button', { name: 'Nazad na članstvo', exact: true }).click()
   await checkText(page, 'Stanje: Zahtjev')
-  assert.equal(calls.at(-1).body.personId, people[0].id)
-  assert.equal(calls.at(-1).body.startDate, '2026-01-01')
-  assert.equal(calls.at(-1).body.endDate, '2027-01-01', 'The period is sent with the first day that is not covered')
-  await page.getByRole('cell', { name: '01.01.2026. – 31.12.2026.', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Odobri', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi odobrenje', exact: true }).click()
   await checkText(page, 'Stanje: Odobreno')
   assert.equal(calls.at(-1).body.status, 'APPROVED')
   assert.equal(calls.at(-1).body.reason, null, 'An approval needs no reason')
+  // The administrator makes an approved member another administrator of the association, or a warden, by invitation.
+  const memberRoles = page.getByRole('region', { name: 'Uloga u udruženju' })
+  await memberRoles.getByRole('button', { name: 'Postavi za: administrator udruženja' }).click()
+  await memberRoles.getByLabel('Adresa e-pošte za poziv').fill('marko@example.test')
+  await memberRoles.getByLabel('Razlog').fill('Izabran za sekretara')
+  await memberRoles.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
+  await checkText(memberRoles, 'Poziv za ulogu „Administrator udruženja” poslan je na marko@example.test. Uloga se aktivira kada ga Marko Šarić prihvati (važi 48 sati).')
+  let roleInvitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
+  assert.equal(roleInvitation.context, association)
+  assert.deepEqual({ ...roleInvitation.body }, { email: 'marko@example.test', role: 'ASSOCIATION_ADMIN', organizationId: orgId, validUntil: null, reason: 'Izabran za sekretara' })
+  await memberRoles.getByRole('button', { name: 'Postavi za: ribočuvar' }).click()
+  assert.equal(await memberRoles.getByLabel('Uloga').inputValue(), 'WARDEN')
+  await memberRoles.getByText('Ribočuvar provjerava dozvole na područjima koja mu dodijelite u kartici „Područja”').first().waitFor()
+  // The reason is optional.
+  await memberRoles.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
+  await memberRoles.getByText('Poziv za ulogu „Ribočuvar” poslan je na marko@example.test.').first().waitFor()
+  roleInvitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
+  assert.equal(roleInvitation.body.role, 'WARDEN')
+  assert.equal(roleInvitation.body.reason, '', 'An invitation may be sent without a reason')
+  // Both invitations wait to be accepted; one sent to a wrong address is revoked with a reason.
+  const waiting = memberRoles.getByRole('list', { name: 'Pozivi na čekanju' })
+  await waiting.getByText('Ribočuvar', { exact: false }).waitFor()
+  assert.equal(await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).count(), 2)
+  await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).last().click()
+  // The reason of a revocation is optional too.
+  await memberRoles.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
+  await checkText(memberRoles, 'Poziv za marko@example.test je opozvan i više ne važi.')
+  const revokeCall = calls.filter(call => call.resource.endsWith('/revoke') && call.resource.startsWith('invitations/')).at(-1)
+  assert.equal(revokeCall.context, association)
+  assert.deepEqual({ ...revokeCall.body }, { version: 0, reason: '' })
+  assert.equal(await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).count(), 1, 'The revoked invitation leaves the list')
   await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
   await checkText(page, '120,00 KM')
   assert.equal(await page.getByRole('button', { name: 'Ispravi iznos', exact: true }).count(), 0, 'A price that a request refers to is final')
@@ -1037,7 +1562,7 @@ try {
   assert.equal(calls.at(-1).method, 'PUT')
   assert.equal(calls.at(-1).body.allowed, true)
   // An operator enters and decides on requests, reads the price list and does not change an approved membership.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
   await page.getByLabel('Stanje članstva').selectOption('REQUESTED')
   await page.getByRole('button', { name: 'Pretraži', exact: true }).click()
@@ -1054,12 +1579,11 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Nova cijena', exact: true }).count(), 0)
   await page.screenshot({ path: '../.cache/membership-catalog.png', fullPage: true })
   await page.getByRole('button', { name: 'Nazad na članstva', exact: true }).click()
-  await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
+  await page.getByRole('button', { name: 'Novi član', exact: true }).click()
   await page.locator('.editor').getByLabel('Osoba').selectOption(people[0].id)
   await page.locator('.editor').getByLabel('Kategorija').selectOption(categories[0].id)
-  await page.getByLabel('Prvi dan').fill('2027-01-01')
-  await page.getByLabel('Posljednji dan').fill('2027-12-31')
-  await page.getByRole('button', { name: 'Sačuvaj zahtjev', exact: true }).click()
+  await page.locator('.editor').getByLabel('Godina članstva').selectOption('2027')
+  await page.getByRole('button', { name: 'Sačuvaj člana', exact: true }).click()
   await checkText(page, 'Stanje: Zahtjev')
   await page.getByRole('button', { name: 'Odbij', exact: true }).click()
   await page.getByLabel('Razlog promjene').fill('Nepotpuna dokumentacija')
@@ -1091,7 +1615,7 @@ try {
   await page.screenshot({ path: '../.cache/fees-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Fees page fits a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   // The administrator reverses the operator's payment, entered by mistake, and exempts the member instead.
   await page.getByRole('button', { name: 'Članarine', exact: true }).click()
   await page.getByLabel('Stanje članarine').selectOption('SETTLED')
@@ -1110,7 +1634,7 @@ try {
   assert.equal(await page.locator('.payment-entry.reversed').count(), 2, 'Reversed payments stay in the record')
 
   // The administrator prepares a permit as a draft, publishes it within the association's jurisdiction and prepares a new price.
-  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await checkText(page, 'Udruženje još nema proizvoda dozvola.')
   await page.getByRole('button', { name: 'Novi proizvod', exact: true }).click()
   await page.getByLabel('Naziv dozvole').fill('Sedmodnevna dozvola')
@@ -1121,15 +1645,23 @@ try {
   await page.getByLabel('Cijena (KM)').fill('35,50')
   assert.equal(await page.getByLabel('Osnov oslobađanja').count(), 0, 'Only a free permit asks for the basis of the exemption')
   await page.getByText('Nadležnost udruženja do ' + dayLabel(plivaLast), { exact: true }).waitFor()
-  await page.getByLabel('Vrbas – donji tok').check()
-  await page.getByLabel('Pliva').check()
+  await checkText(page, 'Opciono. Ako ne izaberete nijedno, dozvola obuhvata sva područja u nadležnosti udruženja za cijelu ponudu.')
   await page.getByLabel('Uslovi korištenja').fill('Ribolov s obale, bez čamca.')
-  await page.screenshot({ path: '../.cache/permits-form.png', fullPage: true })
+  // An association with a single area does not choose it: no choice covers every area managed for the whole offer.
   await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
   await checkText(page, 'Nacrt je sačuvan. Operateri vide proizvod kada objavite verziju.')
+  assert.deepEqual(calls.at(-1).body.areaIds, [])
+  await checkText(page, 'Područja: Vrbas – donji tok')
+  await page.getByRole('button', { name: 'Uredi nacrt', exact: true }).click()
+  assert.ok(await page.getByLabel('Vrbas – donji tok').isChecked(), 'The draft shows the areas it covers')
+  await page.getByLabel('Pliva').check()
+  await page.screenshot({ path: '../.cache/permits-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
+  await checkText(page, 'Nacrt je sačuvan.')
   assert.deepEqual([calls.at(-1).body.price, calls.at(-1).body.validFrom, calls.at(-1).body.validUntil, calls.at(-1).body.exemptionBasis, calls.at(-1).body.maxDays],
     ['35.50', businessToday, null, null, 7])
   assert.deepEqual(calls.at(-1).body.areaIds, [uuid(31), uuid(32)])
+  assert.equal(calls.at(-1).body.version, 0)
   await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
   await checkText(page, 'Nadležnost udruženja nad područjem „Pliva” prestaje prije kraja ponude. Posljednji dan ponude može biti najkasnije '
@@ -1140,11 +1672,11 @@ try {
   await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
   await checkText(page, 'Nacrt je sačuvan.')
   assert.equal(calls.at(-1).body.validUntil, plivaEnd, 'The last day of the offer is sent as the first day that is no longer offered')
-  assert.equal(calls.at(-1).body.version, 0, 'Saving carries the version of the draft that was shown')
+  assert.equal(calls.at(-1).body.version, 1, 'Saving carries the version of the draft that was shown')
   await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
   await checkText(page, 'Verzija je objavljena i više se ne mijenja.')
-  assert.equal(calls.at(-1).body.version, 1, 'Publishing carries the version of the saved draft')
+  assert.equal(calls.at(-1).body.version, 2, 'Publishing carries the version of the saved draft')
   await checkText(page, 'Sedmodnevna dozvola · U prodaji')
   await page.getByRole('button', { name: 'Nova verzija', exact: true }).click()
   await checkText(page, 'Nacrt nove verzije je pripremljen iz posljednje objavljene verzije.')
@@ -1155,8 +1687,8 @@ try {
   assert.equal(await page.locator('.version-list li').count(), 2)
   await page.screenshot({ path: '../.cache/permits-admin.png', fullPage: true })
   // An operator reads the published version only; drafts and catalog changes stay with the administrator.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
-  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await chooseIdentity(page, operator)
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await checkText(page, 'Prikazane su objavljene verzije. Katalog uređuje administrator udruženja.')
   assert.equal(await page.getByRole('button', { name: 'Novi proizvod', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Otvori', exact: true }).click()
@@ -1167,8 +1699,8 @@ try {
   await page.screenshot({ path: '../.cache/permits-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Permit catalog fits a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
-  await page.getByLabel('Aktivna uloga').selectOption(association)
-  await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).click()
+  await chooseIdentity(page, association)
+  await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).click()
   await page.getByRole('button', { name: 'Otvori', exact: true }).click()
   await page.getByRole('button', { name: 'Povuci iz prodaje', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi povlačenje', exact: true }).click()
@@ -1214,7 +1746,7 @@ try {
   assert.match(await page.locator('tbody tr').first().innerText(), /Vrbas – donji tok[\s\S]*Na snazi/, 'Bans in effect come first')
   await page.screenshot({ path: '../.cache/bans-admin.png', fullPage: true })
   // An operator reads the bans of the association and changes nothing.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Zabrane ribolova', exact: true }).click()
   await checkText(page, 'Prikazane su zabrane ribolova udruženja. Objavljuje ih i ukida administrator udruženja.')
   await page.locator('td', { hasText: 'Zagađenje nakon izlivanja' }).waitFor()
@@ -1224,7 +1756,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Bans fit a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
   // The administrator lifts the ban in effect and withdraws the scheduled one; both stay in the record.
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await page.getByRole('button', { name: 'Zabrane ribolova', exact: true }).click()
   await page.getByRole('button', { name: 'Ukini', exact: true }).click()
   await checkText(page, 'Ukidanje zabrane · Vrbas – donji tok')
@@ -1256,7 +1788,7 @@ try {
   const permitYear = businessToday.slice(0, 4), nextYear = String(Number(permitYear) + 1)
   assert.equal(people[0].identityStatus, 'VERIFIED')
   // An operator sells a day permit: the price, the period and the checks are shown first; then approval, payment and issue.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
   await checkText(page, 'Udruženje još nema zahtjeva za dozvole.')
   await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
@@ -1319,22 +1851,21 @@ try {
   await page.getByRole('button', { name: 'Unesi zahtjev', exact: true }).click()
   await checkText(page, 'Zahtjev je unesen.')
   assert.deepEqual(calls.at(-1).body, { personId: uuid(59), productId: uuid(272), firstDay: nextYear + '-01-01', lastDay: null })
-  await checkText(page, 'Identitet osobe nije provjeren. Provjerite ga u evidenciji osoba.')
+  await checkText(page, 'Identitet osobe nije provjeren. Provjerite ga u podacima o osobi.')
   assert.ok(await page.getByRole('button', { name: 'Odobri', exact: true }).isDisabled(), 'A request is approved only after the identity check')
-  await page.getByRole('button', { name: 'Osobe', exact: true }).click()
-  await page.getByRole('row', { name: /Kovač Ana/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  // People have no tab of their own; the identity is checked from the request and the request opens again.
+  await page.getByRole('button', { name: 'Podaci o osobi', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
   await page.getByLabel('Način provjere').selectOption('ID_CARD')
   await page.locator('.editor form').getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
   await checkText(page, 'Identitet: Potvrđen')
-  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
-  await page.getByRole('row', { name: /Kovač Ana/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Nazad na zahtjev', exact: true }).click()
   await page.getByRole('button', { name: 'Odobri', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi odobravanje', exact: true }).click()
   await checkText(page, 'Zahtjev je odobren i besplatna dozvola ' + permitYear + '-000002 je izdata.')
   assert.equal(calls.filter(call => call.resource.endsWith('/payments') && call.resource.startsWith('permit-requests/' + uuid(281))).length, 0, 'A free permit takes no payment')
   // The administrator cancels an approved request that was not paid and rejects a submitted one; both keep their reason.
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
   for (const decision of ['cancel', 'reject']) {
     await page.getByRole('button', { name: 'Novi zahtjev', exact: true }).click()
@@ -1440,7 +1971,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Issued permits fit a mobile viewport')
   await page.setViewportSize({ width: 1440, height: 1100 })
   // An operator checks permits but does not revoke them; the request shows that its permit was revoked.
-  await page.getByLabel('Aktivna uloga').selectOption(operator)
+  await chooseIdentity(page, operator)
   await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).click()
   await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
   await checkText(page, 'Dozvola broj ' + permitYear + '-000002 · Buduća')
@@ -1451,7 +1982,7 @@ try {
   await page.getByRole('row').filter({ hasText: '· opozvana' }).getByRole('button', { name: 'Otvori', exact: true }).click()
   await page.getByText('Razlog: Pogrešno ime na dozvoli', { exact: false }).waitFor()
   assert.equal(calls.filter(call => call.resource.startsWith('permits/') && call.method === 'POST' && call.context !== association).length, 0)
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
 
   // DOZ-12: Ana's surname was corrected in the register. Her permit is replaced once her identity is checked again: the old
   // one is revoked and a new one, with a new number, carries the corrected name on the same request and payment.
@@ -1461,7 +1992,7 @@ try {
   await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
   await checkText(page, 'U evidenciji sada: Ana Kovačević')
   assert.ok(await page.getByRole('button', { name: 'Zamijeni dozvolu', exact: true }).isDisabled(), 'A corrected name goes onto a permit after the identity check')
-  await checkText(page, 'Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u kartici „Osobe”.')
+  await checkText(page, 'Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u podacima o osobi.')
   people.find(person => person.id === uuid(59)).identityStatus = 'VERIFIED'
   await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
   await page.getByRole('row', { name: /Ana Kovač/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
@@ -1600,7 +2131,7 @@ try {
   assert.equal(calls.filter(c=>c.resource==='/api/v1/invitations/accept').length,0,'Opening a link does not consume it')
   await page.reload()
   await page.getByRole('button',{name:'Prihvati poziv',exact:true}).click()
-  await page.getByLabel('Aktivna uloga').waitFor()
+  await page.locator('.organization-identity').waitFor()
   assert.equal(calls.filter(c=>c.resource==='/api/v1/invitations/accept').length,1)
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('ribolov.pending-invitation')),null)
   // The invited person opens the link, sees whose records it connects and confirms with a code sent by e-mail.
@@ -1617,13 +2148,16 @@ try {
   await page.getByLabel('Kod iz e-poruke').fill('482913')
   await page.getByRole('button', { name: 'Poveži moj nalog', exact: true }).click()
   await page.getByRole('button', { name: 'Nastavi', exact: true }).click()
-  await page.getByLabel('Aktivna uloga').waitFor()
+  await page.locator('.organization-identity').waitFor()
   assert.equal(calls.filter(c => c.resource === '/api/v1/account-invitations/code').length, 1)
   assert.deepEqual(calls.filter(c => c.resource === '/api/v1/account-invitations/accept').map(c => c.body.code), ['000000', '482913'])
   assert.equal(await page.evaluate(() => sessionStorage.getItem('ribolov.pending-account-link')), null)
-  await page.getByLabel('Aktivna uloga').selectOption(association)
-  await page.getByRole('button', { name: 'Osobe', exact: true }).click()
-  await page.getByRole('row', { name: /Šarić-Ilić Marko/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await chooseIdentity(page, association)
+  await toWork(page)
+  await page.getByRole('button', { name: 'Članstvo', exact: true }).click()
+  await page.getByLabel('Godina članstva').selectOption('2026')
+  await page.getByRole('row', { name: /Šarić Marko/ }).getByRole('button', { name: 'Otvori', exact: true }).click()
+  await page.getByRole('button', { name: 'Podaci o osobi', exact: true }).click()
   await checkText(page, 'Korisnički nalog: povezan')
   await page.locator('.editor').getByRole('button', { name: 'Historija promjena', exact: true }).click()
   await checkText(page, 'Nalog povezan')
@@ -1636,7 +2170,9 @@ try {
   contextMode = 'warden'
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
-  await checkText(page, 'Provjera dozvola')
+  await toWork(page)
+  await page.locator('.organization-identity .role-name', { hasText: 'Ribočuvar' }).waitFor()
+  assert.equal((await identityChoices(page)).length, 2, 'A single role besides acting privately')
   assert.equal(await page.getByRole('button', { name: 'Izdate dozvole', exact: true }).count(), 0, 'A warden has no records of the association')
   assert.equal(await page.getByLabel('Područje kontrole').inputValue(), areaId, 'The only area is chosen at once')
   await page.getByLabel('Broj dozvole').fill(wardenPermit.number.replace('-', ''))
@@ -1692,6 +2228,7 @@ try {
   assert.equal(inspections[0].numberSource, 'TYPED')
   // KON-03: without a permit the finding is recorded and no person is named.
   await page.reload()
+  await toWork(page)
   await page.getByRole('button', { name: 'Kontrola bez dozvole ili sa starim dokumentom', exact: true }).click()
   await page.getByLabel('Uočena nepravilnost').check()
   await page.getByLabel('Vrsta nepravilnosti').selectOption('NO_VALID_PERMIT')
@@ -1718,12 +2255,13 @@ try {
   contextMode = 'admin'
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.reload()
+  await toWork(page)
   for (const other of [sys, operator]) {
-    await page.getByLabel('Aktivna uloga').selectOption(other)
+    await chooseIdentity(page, other)
     await page.locator('.admin-tabs button').first().waitFor()
     assert.equal(await page.getByRole('button', { name: 'Kontrole', exact: true }).count(), 0, 'Only the administrator of the association reads inspections')
   }
-  await page.getByLabel('Aktivna uloga').selectOption(association)
+  await chooseIdentity(page, association)
   await page.getByRole('button', { name: 'Kontrole', exact: true }).click()
   await page.locator('.inspection').nth(2).waitFor()
   await page.locator('.inspections .admin-toolbar select').selectOption('IRREGULARITY')
@@ -1741,10 +2279,17 @@ try {
   // DOZ-13 in the portal, on a phone: an angler whose account represents no person is told how it gets linked.
   contextMode = 'angler'
   await page.reload()
+  await toWork(page)
   await checkText(page, 'Moje dozvole')
   await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
-  assert.equal(await page.getByLabel('Aktivna uloga').count(), 0, 'An angler has no role of an association to choose')
-  assert.equal(await page.locator('#workspace-heading').count(), 0, 'An angler has no workspace of an association')
+  assert.deepEqual(await identityChoices(page), [], 'An angler has no role of an association to choose')
+  assert.equal(await page.getByRole('button', { name: 'Administracija', exact: true }).count(), 0, 'An angler has no administration')
+  // The web site of associations is for association administrators; an angler has the home page and their permits.
+  assert.deepEqual(await page.locator('.workspace-tabs button').allInnerTexts(), ['Početna', 'Moje dozvole'])
+  await page.locator('.workspace-tabs button').first().click()
+  await page.locator('.posts.home .post').first().waitFor()
+  assert.equal(await page.locator('.posts.home .post-association button').count(), 0, 'Without the web site an association is no link')
+  await page.locator('.workspace-tabs button').nth(1).click()
   // Once linked, a current permit shows its QR for the warden, the bans in its coverage and the earlier permits apart.
   anglerLinked = true
   await page.getByRole('button', { name: 'Osvježi', exact: true }).click()

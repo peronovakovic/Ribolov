@@ -1,5 +1,5 @@
 -- Synthetic demo data for a probe installation: an association with its staff and warden, three areas, permit products,
--- people, and permits of today in every state a warden meets. Run with the migration owner, never the application
+-- people, members of the current year with the yearly fee paid or not, and permits of today in every state a warden meets. Run with the migration owner, never the application
 -- account, through infra/demo/seed-demo.sh, which creates the Keycloak accounts and passes their subjects.
 -- psql variables: issuer, admin_subject, operator_subject, warden_subject, angler_subject.
 --
@@ -53,8 +53,9 @@ BEGIN
     RETURN assignment;
 END $$;
 
--- The angler's own account with the angler role, linked to a person of the association as an accepted invitation links
--- it (OSO-07), so that the portal shows that person's permits. An existing link of either side is kept.
+-- An account with the angler role, linked to a person of the association as an accepted invitation links it (OSO-07),
+-- so that the portal shows that person's permits and the profile their membership. An existing link of either side is
+-- kept.
 CREATE FUNCTION pg_temp.angler(ref_key text, account_subject text, account_name text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE account uuid; holder uuid := pg_temp.ref(ref_key);
 BEGIN
@@ -70,7 +71,7 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM people.person_account a WHERE a.user_id = account AND a.ended_at IS NULL) THEN RETURN; END IF;
     IF EXISTS (SELECT 1 FROM people.person_account a WHERE a.person_id = holder AND a.ended_at IS NULL) THEN
-        RAISE NOTICE 'Preskočeno: osoba za demo ribolovca već ima povezan drugi nalog.';
+        RAISE NOTICE 'Preskočeno: osoba za nalog % već ima povezan drugi nalog.', account_name;
         RETURN;
     END IF;
     INSERT INTO people.person_account(id, person_id, user_id, linked_at) VALUES (gen_random_uuid(), holder, account, now());
@@ -145,6 +146,67 @@ BEGIN
     END IF;
     INSERT INTO demo_ref VALUES (ref_key, found);
     RETURN found;
+END $$;
+
+-- The membership category with the price that applies on the given day, set by the administrator from that day when
+-- the category has none yet. An existing category of the same name is kept with its prices.
+CREATE FUNCTION pg_temp.category(ref_key text, category_name text, price numeric, from_day date) RETURNS uuid
+LANGUAGE plpgsql AS $$
+DECLARE organization uuid := pg_temp.ref('organization'); administrator uuid := pg_temp.ref('admin'); found uuid; fee uuid;
+BEGIN
+    SELECT c.id INTO found FROM membership.membership_category c
+    WHERE c.organization_id = organization AND lower(c.name) = lower(category_name) AND c.retired_at IS NULL;
+    IF found IS NULL THEN
+        INSERT INTO membership.membership_category(id, organization_id, name) VALUES (gen_random_uuid(), organization, category_name)
+        RETURNING id INTO found;
+        INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, category_id, action)
+        VALUES (gen_random_uuid(), now(), administrator, organization, found, 'CATEGORY_CREATED');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM membership.membership_fee f WHERE f.category_id = found AND f.valid_from <= from_day) THEN
+        INSERT INTO membership.membership_fee(id, category_id, valid_from, amount, created_by_id, created_at)
+        VALUES (gen_random_uuid(), found, from_day, price, administrator, now()) RETURNING id INTO fee;
+        INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, category_id, fee_id, action)
+        VALUES (gen_random_uuid(), now(), administrator, organization, found, fee, 'FEE_SET');
+    END IF;
+    INSERT INTO demo_ref VALUES (ref_key, found);
+    RETURN found;
+END $$;
+
+-- An approved yearly membership of the current calendar year, with the member's JMBG and identity card number and the
+-- membership fee it owes, paid in cash when paid is true. A person who is already a member this year is left as is.
+CREATE FUNCTION pg_temp.member(person_key text, category_key text, jmbg text, card text, paid boolean) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE organization uuid := pg_temp.ref('organization'); operator uuid := pg_temp.ref('operator');
+        administrator uuid := pg_temp.ref('admin'); holder uuid := pg_temp.ref(person_key);
+        first_day date := date_trunc('year', pg_temp.today())::date; fee membership.membership_fee%ROWTYPE;
+        joined uuid := gen_random_uuid(); obligation uuid := gen_random_uuid();
+BEGIN
+    IF EXISTS (SELECT 1 FROM membership.membership m WHERE m.person_id = holder AND m.organization_id = organization
+               AND m.status IN ('APPROVED', 'SUSPENDED') AND m.start_date < (first_day + interval '1 year')::date
+               AND m.end_date > first_day) THEN
+        RETURN;
+    END IF;
+    SELECT * INTO fee FROM membership.membership_fee f WHERE f.category_id = pg_temp.ref(category_key) AND f.valid_from <= first_day
+    ORDER BY f.valid_from DESC LIMIT 1;
+    -- Requested by the operator and approved by the administrator, as Članstvo does it.
+    INSERT INTO membership.membership(id, person_id, organization_id, category_id, fee_id, start_date, end_date, status,
+                                      requested_by_id, requested_at, national_id, identity_card_number)
+    VALUES (joined, holder, organization, fee.category_id, fee.id, first_day, (first_day + interval '1 year')::date, 'APPROVED',
+            operator, now(), jmbg, card);
+    INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, membership_id, action, new_status)
+    VALUES (gen_random_uuid(), now(), operator, organization, joined, 'MEMBERSHIP_REQUESTED', 'REQUESTED');
+    INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, membership_id, action,
+                                            previous_status, new_status)
+    VALUES (gen_random_uuid(), now(), administrator, organization, joined, 'MEMBERSHIP_STATUS_CHANGED', 'REQUESTED', 'APPROVED');
+    -- As Obligation: due on the first day of the membership, or on the day of approval when that is later.
+    INSERT INTO billing.obligation(id, organization_id, kind, person_id, membership_id, amount, created_at, due_date)
+    VALUES (obligation, organization, 'MEMBERSHIP_FEE', holder, joined, fee.amount, now(), greatest(first_day, pg_temp.today()));
+    IF paid THEN
+        INSERT INTO billing.payment(id, organization_id, obligation_id, method, amount, collected_on, reference, operation_key,
+                                    recorded_by_id, recorded_at)
+        VALUES (gen_random_uuid(), organization, obligation, 'CASH', fee.amount, pg_temp.today(),
+                'DEMO-C-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)), gen_random_uuid(), operator, now());
+    END IF;
 END $$;
 
 -- The next permit number of the year of issue, from the same counter the application uses.
@@ -255,6 +317,26 @@ BEGIN
     END IF;
     INSERT INTO demo_ref VALUES ('organization', organization);
 
+    -- More active associations, so that the web site and the association list of a post have several to choose from.
+    -- They have no areas, products, staff or members; one with diacritics shows that the list filters without them.
+    DECLARE other text; other_id uuid;
+    BEGIN
+        SELECT o.id INTO federation FROM organizations.organization o
+        WHERE o.type = 'FEDERATION' AND o.status = 'ACTIVE' ORDER BY o.name LIMIT 1;
+        FOREACH other IN ARRAY ARRAY['Una', 'Drina', 'Sana', 'Trebišnjica', 'Sutjeska'] LOOP
+            IF NOT EXISTS (SELECT 1 FROM organizations.organization o WHERE o.name = 'Demo udruženje ' || other AND o.type = 'ASSOCIATION') THEN
+                INSERT INTO organizations.organization(id, name, type, status, contact_email)
+                VALUES (gen_random_uuid(), 'Demo udruženje ' || other, 'ASSOCIATION', 'ACTIVE',
+                        lower(translate(other, 'šđčćž', 'sdccz')) || '@ribolov.local')
+                RETURNING id INTO other_id;
+                IF federation IS NOT NULL THEN
+                    INSERT INTO organizations.organization_affiliation(id, child_id, parent_id, valid_from)
+                    VALUES (gen_random_uuid(), other_id, federation, now());
+                END IF;
+            END IF;
+        END LOOP;
+    END;
+
     PERFORM pg_temp.user_assignment('admin', current_setting('demo.admin_subject'), 'Demo administrator', 'ASSOCIATION_ADMIN', organization);
     PERFORM pg_temp.user_assignment('operator', current_setting('demo.operator_subject'), 'Demo operater', 'OPERATOR', organization);
     warden := pg_temp.user_assignment('warden', current_setting('demo.warden_subject'), 'Demo ribočuvar', 'WARDEN', organization);
@@ -287,8 +369,24 @@ BEGIN
     PERFORM pg_temp.person('luka', 'Luka', 'Marić', DATE '2015-05-02', true);
     PERFORM pg_temp.person('petar', 'Petar', 'Ilić', DATE '1990-02-10', true);
     PERFORM pg_temp.person('sara', 'Sara', 'Tomić', DATE '2001-08-19', false);
+    -- The demo administrator is also a person of the association, so that their own profile shows a member.
+    PERFORM pg_temp.person('administrator', 'Demo', 'Administrator', DATE '1980-05-14', true);
     -- The demo angler is Jelena, whose yearly permit covers the lake under a ban.
     PERFORM pg_temp.angler('jelena', current_setting('demo.angler_subject'), 'Demo ribolovac');
+    -- Linked as an accepted invitation links it, which also gives the administrator's account the angler role.
+    PERFORM pg_temp.angler('administrator', current_setting('demo.admin_subject'), 'Demo administrator');
+END $$;
+
+-- Members of the current calendar year: two have paid the yearly fee and two have not. Run again in a new year, it
+-- makes them members of that year as well. The JMBGs are invented, but match the birth dates and their check digit.
+DO $$
+BEGIN
+    PERFORM pg_temp.category('regular', 'Redovni član', 50.00, date_trunc('year', pg_temp.today())::date);
+    PERFORM pg_temp.member('ana', 'regular', '1204988105005', 'DEMO0001', true);
+    PERFORM pg_temp.member('marko', 'regular', '0309979100036', 'DEMO0002', false);
+    PERFORM pg_temp.member('milica', 'regular', '1503995105026', 'DEMO0003', true);
+    PERFORM pg_temp.member('nikola', 'regular', '3006985100046', 'DEMO0004', false);
+    PERFORM pg_temp.member('administrator', 'regular', '1405980100077', 'DEMO0005', true);
 END $$;
 
 -- The permits of today. Each case stands alone: one that cannot be issued is reported and the others go on.
@@ -348,4 +446,18 @@ JOIN permits.product_version v ON v.id = p.product_version_id
 LEFT JOIN permits.permit r ON r.replaces_id = p.id
 WHERE p.organization_id = pg_temp.ref('organization') AND p.ends_at > now()
 ORDER BY p.number;
+
+\echo
+\echo 'Članovi demo udruženja ove godine:'
+SELECT s.last_name || ' ' || s.first_name AS clan, c.name AS kategorija, m.national_id AS jmbg,
+       CASE WHEN o.outcome = 'EXEMPTED' THEN 'oslobođen'
+            WHEN EXISTS (SELECT 1 FROM billing.payment p WHERE p.obligation_id = o.id AND p.reversed_at IS NULL) THEN 'plaćena'
+            ELSE 'nije plaćena' END AS clanarina
+FROM membership.membership m
+JOIN people.person s ON s.id = m.person_id
+JOIN membership.membership_category c ON c.id = m.category_id
+LEFT JOIN billing.obligation o ON o.membership_id = m.id
+WHERE m.organization_id = pg_temp.ref('organization') AND m.status = 'APPROVED'
+  AND m.start_date <= pg_temp.today() AND m.end_date > pg_temp.today()
+ORDER BY s.last_name, s.first_name;
 COMMIT;

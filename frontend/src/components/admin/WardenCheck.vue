@@ -105,7 +105,6 @@ onBeforeUnmount(stopScan)
 
 <template>
   <section class="warden" aria-label="Provjera dozvole na terenu">
-    <p class="scope-label">Ribočuvar · {{ context.organization?.name }}</p>
     <div v-if="!areas.length" class="admin-notice error" role="alert">
       <p>Trenutno nemate dodijeljeno područje, pa ne možete provjeravati dozvole. Obratite se administratoru udruženja, pa osvježite ovlaštenja.</p>
     </div>

@@ -94,8 +94,11 @@ services:
       SMTP_PORT: "1025"
       SMTP_FROM: noreply@ribolov.local
       SMTP_STARTTLS: "false"
+      MEDIA_DIRECTORY: /app/media
     volumes:
       - ./ribolov.jar:/app/ribolov.jar:ro
+      # The photos and videos of posts, outside the releases so they stay between them; back them up with the database.
+      - /opt/ribolov/media:/app/media
     depends_on:
       db:
         condition: service_healthy

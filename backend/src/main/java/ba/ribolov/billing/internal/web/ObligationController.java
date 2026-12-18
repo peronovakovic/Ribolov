@@ -3,6 +3,7 @@ package ba.ribolov.billing.internal.web;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.billing.internal.application.FeeLedger;
 import ba.ribolov.billing.model.Obligation;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -19,9 +20,9 @@ class ObligationController {
     @GetMapping
     ResponseEntity<FeeLedger.Page<FeeLedger.View>> list(@AuthenticationPrincipal OidcUser user,
             @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "") String search,
-            @RequestParam(required = false) Obligation.State state, @RequestParam(required = false) UUID membership,
+            @RequestParam(required = false) Obligation.State state, @RequestParam(required = false) List<UUID> membership,
             @RequestParam(defaultValue = "0") int page) {
-        return response(ledger.list(OperationalAccess.Caller.from(user), context, search, state, membership, page));
+        return response(ledger.listOf(OperationalAccess.Caller.from(user), context, search, state, membership == null ? List.<UUID>of() : membership, page));
     }
     @GetMapping("/{id}")
     ResponseEntity<FeeLedger.Details> get(@AuthenticationPrincipal OidcUser user,

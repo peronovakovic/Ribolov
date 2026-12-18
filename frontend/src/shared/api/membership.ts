@@ -10,13 +10,15 @@ export type Validity = 'UPCOMING' | 'CURRENT' | 'EXPIRED'
  */
 export interface Fee { id: string; version: number; validFrom: string; validUntil: string | null; amount: string; used: boolean; createdBy: string; createdAt: string }
 /** `exemptionAllowed` means that the administrator may exempt members of the category from paying the fee. */
-export interface Category { id: string; version: number; name: string; retiredAt: string | null; exemptionAllowed: boolean; fees: Fee[] }
+/** `regular`: "Redovni član", which every association has and never retires. */
+export interface Category { id: string; version: number; name: string; retiredAt: string | null; exemptionAllowed: boolean; regular: boolean; fees: Fee[] }
 /** The period is [startDate, endDate): `endDate` is the first day that is not covered. `fee` is the amount the request was made under. */
 export interface Membership { id: string; version: number; person: { id: string; firstName: string; lastName: string; birthDate: string }
   category: { id: string; name: string }; startDate: string; endDate: string; status: MembershipStatus; validity: Validity; fee: string }
 /** `previousStatus` is null for the request itself. */
 export interface MembershipChange { id: string; occurredAt: string; previousStatus: MembershipStatus | null; newStatus: MembershipStatus; actor: string; actorRole: Role; reason: string | null }
-export interface MembershipDetails { membership: Membership; note: string | null; requestedAt: string; requestedBy: string; history: MembershipChange[] }
+/** The member's JMBG and identity card number come only with one membership, never in a list. */
+export interface MembershipDetails { membership: Membership; note: string | null; requestedAt: string; requestedBy: string; history: MembershipChange[]; nationalId: string | null; identityCardNumber: string | null }
 
 export const membershipStatuses: Record<MembershipStatus, string> = { REQUESTED: 'Zahtjev', APPROVED: 'Odobreno', SUSPENDED: 'Suspendovano',
   REJECTED: 'Odbijeno', CANCELLED: 'Otkazano', TERMINATED: 'Prekinuto' }
@@ -34,9 +36,12 @@ export function shiftDate(value: string, days: number): string {
   const moved = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]) + days))
   return Number.isNaN(moved.getTime()) ? '' : moved.toISOString().slice(0, 10)
 }
-/** The price list version in force on the first day of a period; prices arrive ordered by their start. */
-export function feeOn(category: Category, firstDay: string): Fee | undefined {
-  return [...category.fees].reverse().find(fee => fee.validFrom <= firstDay)
+/**
+ * The price list version of a period [firstDay, end): the one in force on its first day or, when the category had no
+ * price yet, the first one introduced during the period. Prices arrive ordered by their start.
+ */
+export function feeOn(category: Category, firstDay: string, end: string): Fee | undefined {
+  return [...category.fees].reverse().find(fee => fee.validFrom <= firstDay) ?? category.fees.find(fee => fee.validFrom < end)
 }
 /** An amount is typed with a decimal comma or point and sent with a point. */
 export function amountInput(value: string): string { return value.trim().replace(',', '.') }

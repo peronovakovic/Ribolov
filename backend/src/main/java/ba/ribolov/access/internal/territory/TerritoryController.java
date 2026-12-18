@@ -22,10 +22,10 @@ public class TerritoryController {
     record AssignJurisdiction(Long version, UUID organizationId, Instant effectiveFrom, Instant validUntil, String basis, String reason) {}
 
     @GetMapping("/areas")
-    ResponseEntity<AreaManagement.Page> areas(@AuthenticationPrincipal OidcUser user,
+    ResponseEntity<TerritoryService.AreaPage> areas(@AuthenticationPrincipal OidcUser user,
             @RequestHeader("X-Access-Context") UUID context, @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page) {
-        return response(service.areas(AdminCaller.from(user), context, search, page));
+        return response(service.areasWithWardens(AdminCaller.from(user), context, search, page));
     }
     @PostMapping("/areas")
     ResponseEntity<AreaManagement.View> createArea(@AuthenticationPrincipal OidcUser user,

@@ -24,6 +24,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -93,13 +94,20 @@ public class FeeLedger {
 
     @Transactional(readOnly = true)
     public Page<View> list(OperationalAccess.Caller caller, UUID contextId, String search, State state, UUID membershipId, int page) {
+        return listOf(caller, contextId, search, state, membershipId == null ? List.of() : List.of(membershipId), page);
+    }
+
+    /** {@code memberships}, when not empty, keeps the fees of those memberships only; at most 50 at once, as on one page. */
+    @Transactional(readOnly = true)
+    public Page<View> listOf(OperationalAccess.Caller caller, UUID contextId, String search, State state, Collection<UUID> memberships, int page) {
         var context = access.require(caller, contextId, STAFF);
         if (page < 0 || page > 10000) throw new IllegalArgumentException("Neispravna stranica.");
         // Every word must occur in the person's name, in any order.
         var terms = Arrays.stream(Person.normalize(search).split(" ")).filter(term -> !term.isEmpty()).limit(5).toList();
         var jpql = new StringBuilder("select o from Obligation o join fetch o.membership m join fetch m.person p join fetch m.category"
                 + " where o.organization = :organization");
-        if (membershipId != null) jpql.append(" and m.id = :membership");
+        if (memberships.size() > 50) throw new IllegalArgumentException("Najviše 50 članstava odjednom.");
+        if (!memberships.isEmpty()) jpql.append(" and m.id in :memberships");
         if (state != null) jpql.append(switch (state) {
             case UNSETTLED -> " and o.outcome is null and not exists (" + ACTIVE_PAYMENT + ")";
             case SETTLED -> " and o.outcome is null and exists (" + ACTIVE_PAYMENT + ")";
@@ -108,7 +116,7 @@ public class FeeLedger {
         for (int i = 0; i < terms.size(); i++) jpql.append(" and p.normalizedName like :term").append(i);
         var query = em.createQuery(jpql + " order by p.lastName, p.firstName, m.startDate desc, o.id", Obligation.class)
                 .setParameter("organization", context.getOrganization()).setFirstResult(page * 50).setMaxResults(51);
-        if (membershipId != null) query.setParameter("membership", membershipId);
+        if (!memberships.isEmpty()) query.setParameter("memberships", memberships);
         if (state == State.EXEMPTED || state == State.CLOSED) query.setParameter("outcome", Outcome.valueOf(state.name()));
         for (int i = 0; i < terms.size(); i++) query.setParameter("term" + i, "%" + terms.get(i) + "%");
         var obligations = query.getResultList();
