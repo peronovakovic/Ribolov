@@ -584,9 +584,11 @@ try {
         assert.ok(body.validUntil === null || body.validUntil > body.validFrom, 'An offer ends on the first day that is no longer offered')
         assert.equal(Number(body.price) === 0, body.exemptionBasis !== null, 'Only a free permit names the basis of the exemption')
         assert.equal(body.duration === 'DATE_RANGE', body.maxDays !== null, 'Only a date range has a number of days')
-        assert.ok(body.areaIds.length > 0, 'A permit covers at least one area')
+        assert.ok(Array.isArray(body.areaIds), 'The chosen areas are always sent, none meaning every area managed for the whole offer')
         const { version, areaIds, ...data } = body
-        return { ...data, price: Number(body.price).toFixed(2), areas: permitAreas.filter(area => areaIds.includes(area.id)).map(({ id, name }) => ({ id, name })) }
+        const covered = area => area.id !== uuid(32) || (body.validUntil !== null && body.validUntil <= plivaEnd)
+        return { ...data, price: Number(body.price).toFixed(2),
+          areas: permitAreas.filter(area => areaIds.length ? areaIds.includes(area.id) : covered(area)).map(({ id, name }) => ({ id, name })) }
       }
       const addVersion = (item, data) => item.versions.push({ id: uuid(200 + 10 * permitProducts.indexOf(item) + item.versions.length), version: 0, ...data,
         createdBy: 'Test administrator', createdAt: date, publishedBy: null, publishedAt: null })
@@ -1642,15 +1644,23 @@ try {
   await page.getByLabel('Cijena (KM)').fill('35,50')
   assert.equal(await page.getByLabel('Osnov oslobađanja').count(), 0, 'Only a free permit asks for the basis of the exemption')
   await page.getByText('Nadležnost udruženja do ' + dayLabel(plivaLast), { exact: true }).waitFor()
-  await page.getByLabel('Vrbas – donji tok').check()
-  await page.getByLabel('Pliva').check()
+  await checkText(page, 'Opciono. Ako ne izaberete nijedno, dozvola obuhvata sva područja u nadležnosti udruženja za cijelu ponudu.')
   await page.getByLabel('Uslovi korištenja').fill('Ribolov s obale, bez čamca.')
-  await page.screenshot({ path: '../.cache/permits-form.png', fullPage: true })
+  // An association with a single area does not choose it: no choice covers every area managed for the whole offer.
   await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
   await checkText(page, 'Nacrt je sačuvan. Operateri vide proizvod kada objavite verziju.')
+  assert.deepEqual(calls.at(-1).body.areaIds, [])
+  await checkText(page, 'Područja: Vrbas – donji tok')
+  await page.getByRole('button', { name: 'Uredi nacrt', exact: true }).click()
+  assert.ok(await page.getByLabel('Vrbas – donji tok').isChecked(), 'The draft shows the areas it covers')
+  await page.getByLabel('Pliva').check()
+  await page.screenshot({ path: '../.cache/permits-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
+  await checkText(page, 'Nacrt je sačuvan.')
   assert.deepEqual([calls.at(-1).body.price, calls.at(-1).body.validFrom, calls.at(-1).body.validUntil, calls.at(-1).body.exemptionBasis, calls.at(-1).body.maxDays],
     ['35.50', businessToday, null, null, 7])
   assert.deepEqual(calls.at(-1).body.areaIds, [uuid(31), uuid(32)])
+  assert.equal(calls.at(-1).body.version, 0)
   await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
   await checkText(page, 'Nadležnost udruženja nad područjem „Pliva” prestaje prije kraja ponude. Posljednji dan ponude može biti najkasnije '
@@ -1661,11 +1671,11 @@ try {
   await page.getByRole('button', { name: 'Sačuvaj nacrt', exact: true }).click()
   await checkText(page, 'Nacrt je sačuvan.')
   assert.equal(calls.at(-1).body.validUntil, plivaEnd, 'The last day of the offer is sent as the first day that is no longer offered')
-  assert.equal(calls.at(-1).body.version, 0, 'Saving carries the version of the draft that was shown')
+  assert.equal(calls.at(-1).body.version, 1, 'Saving carries the version of the draft that was shown')
   await page.getByRole('button', { name: 'Objavi nacrt', exact: true }).click()
   await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
   await checkText(page, 'Verzija je objavljena i više se ne mijenja.')
-  assert.equal(calls.at(-1).body.version, 1, 'Publishing carries the version of the saved draft')
+  assert.equal(calls.at(-1).body.version, 2, 'Publishing carries the version of the saved draft')
   await checkText(page, 'Sedmodnevna dozvola · U prodaji')
   await page.getByRole('button', { name: 'Nova verzija', exact: true }).click()
   await checkText(page, 'Nacrt nove verzije je pripremljen iz posljednje objavljene verzije.')

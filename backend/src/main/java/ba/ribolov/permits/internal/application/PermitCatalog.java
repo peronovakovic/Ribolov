@@ -115,7 +115,7 @@ public class PermitCatalog {
         var context = access.require(caller, contextId, ADMINISTRATOR);
         if (request == null) throw new IllegalArgumentException("Unesite podatke o proizvodu.");
         var product = new PermitProduct(context, now());
-        var draft = new ProductVersion(product, context, request.offer(), areas(context, request.areaIds()), now(), today());
+        var draft = new ProductVersion(product, context, request.offer(), areas(context, request.areaIds(), request.validFrom(), request.validUntil()), now(), today());
         em.persist(product);
         em.persist(draft);
         em.flush();
@@ -129,7 +129,7 @@ public class PermitCatalog {
         var product = requireOwn(context, id, true);
         var draft = draft(product);
         version(request.version(), draft.getVersion());
-        draft.revise(context, request.offer(), areas(context, request.areaIds()), today());
+        draft.revise(context, request.offer(), areas(context, request.areaIds(), request.validFrom(), request.validUntil()), today());
         em.flush();
         return views(context, List.of(product)).get(0);
     }
@@ -183,20 +183,11 @@ public class PermitCatalog {
 
     /** DOZ-01: the offer of every area lies within the issuer's jurisdiction, which may be several consecutive periods. */
     private void coverage(RoleAssignment context, ProductVersion draft) {
-        Instant start = draft.getValidFrom().atStartOfDay(BUSINESS_ZONE).toInstant();
-        Instant end = draft.getValidUntil() == null ? null : draft.getValidUntil().atStartOfDay(BUSINESS_ZONE).toInstant();
-        var jurisdictions = em.createQuery("select j from AreaJurisdiction j where j.organization = :organization and j.area in :areas"
-                        + " order by j.validFrom", AreaJurisdiction.class)
-                .setParameter("organization", context.getOrganization()).setParameter("areas", draft.getAreas()).getResultList();
+        var jurisdictions = jurisdictions(context, draft.getAreas());
         for (var area : draft.getAreas().stream().sorted(Comparator.comparing(FishingArea::getName)).toList()) {
-            Instant covered = start;
-            for (var jurisdiction : jurisdictions) {
-                if (!jurisdiction.getArea().getId().equals(area.getId()) || jurisdiction.getValidFrom().isAfter(covered)) continue;
-                if (jurisdiction.getValidUntil() == null) { covered = null; break; }
-                if (jurisdiction.getValidUntil().isAfter(covered)) covered = jurisdiction.getValidUntil();
-            }
-            if (covered == null || (end != null && !covered.isBefore(end))) continue;
-            if (covered.equals(start)) throw new IllegalStateException(
+            Instant covered = coveredUntil(area, jurisdictions, draft.getValidFrom(), draft.getValidUntil());
+            if (covered == null) continue;
+            if (covered.equals(start(draft.getValidFrom()))) throw new IllegalStateException(
                     "Udruženje nema nadležnost nad područjem „" + area.getName() + "” na prvi dan ponude. Uklonite područje ili promijenite početak.");
             // The offer may end on the first day that starts after the jurisdiction ended, so its last day is the one before.
             LocalDate lastDay = LocalDate.ofInstant(covered, BUSINESS_ZONE).minusDays(1);
@@ -206,9 +197,33 @@ public class PermitCatalog {
         }
     }
 
-    /** Areas are chosen among those the association manages now or later; any other area is reported as unavailable. */
-    private Set<FishingArea> areas(RoleAssignment context, List<UUID> ids) {
-        if (ids == null || ids.isEmpty()) throw new IllegalArgumentException("Izaberite barem jedno područje koje dozvola obuhvata.");
+    private List<AreaJurisdiction> jurisdictions(RoleAssignment context, Set<FishingArea> areas) {
+        return em.createQuery("select j from AreaJurisdiction j join fetch j.area where j.organization = :organization and j.area in :areas"
+                        + " order by j.validFrom", AreaJurisdiction.class)
+                .setParameter("organization", context.getOrganization()).setParameter("areas", areas).getResultList();
+    }
+
+    private static Instant start(LocalDate day) { return day.atStartOfDay(BUSINESS_ZONE).toInstant(); }
+
+    /** Null when the jurisdiction covers the whole offer; otherwise the moment its consecutive periods stop covering it. */
+    private static Instant coveredUntil(FishingArea area, List<AreaJurisdiction> jurisdictions, LocalDate first, LocalDate until) {
+        Instant end = until == null ? null : start(until);
+        Instant covered = start(first);
+        for (var jurisdiction : jurisdictions) {
+            if (!jurisdiction.getArea().getId().equals(area.getId()) || jurisdiction.getValidFrom().isAfter(covered)) continue;
+            if (jurisdiction.getValidUntil() == null) return null;
+            if (jurisdiction.getValidUntil().isAfter(covered)) covered = jurisdiction.getValidUntil();
+        }
+        return end != null && !covered.isBefore(end) ? null : covered;
+    }
+
+    /**
+     * Areas are chosen among those the association manages now or later; any other area is reported as unavailable. With
+     * none chosen, the coverage is every area the association manages for the whole offer, as an association with a
+     * single area does not pick it.
+     */
+    private Set<FishingArea> areas(RoleAssignment context, List<UUID> ids, LocalDate first, LocalDate until) {
+        if (ids == null || ids.isEmpty()) return allAreas(context, first, until);
         var wanted = new LinkedHashSet<>(ids);
         if (wanted.contains(null)) throw new IllegalArgumentException("Područje je obavezno.");
         if (wanted.size() > ProductVersion.MAX_AREAS)
@@ -219,6 +234,22 @@ public class PermitCatalog {
                 .getResultList();
         if (found.size() != wanted.size()) throw new EntityNotFoundException("Područje nije dostupno.");
         return new HashSet<>(found);
+    }
+
+    private Set<FishingArea> allAreas(RoleAssignment context, LocalDate first, LocalDate until) {
+        // The offer itself is checked when the version is built; without a valid offer there is nothing to cover yet.
+        if (first == null || (until != null && !until.isAfter(first))) return Set.of();
+        var managed = new HashSet<>(em.createQuery("select distinct a from AreaJurisdiction j join j.area a where j.organization = :organization"
+                        + " and (j.validUntil is null or j.validUntil > :now)", FishingArea.class)
+                .setParameter("organization", context.getOrganization()).setParameter("now", clock.instant()).getResultList());
+        if (managed.isEmpty()) throw new IllegalArgumentException("Udruženje nema područja u nadležnosti. Nadležnost dodjeljuje sistemski administrator.");
+        var jurisdictions = jurisdictions(context, managed);
+        managed.removeIf(area -> coveredUntil(area, jurisdictions, first, until) != null);
+        if (managed.isEmpty()) throw new IllegalArgumentException(
+                "Udruženje nema nijedno područje u nadležnosti za cijelu ponudu. Izaberite područja ili promijenite trajanje ponude.");
+        if (managed.size() > ProductVersion.MAX_AREAS)
+            throw new IllegalArgumentException("Udruženje ima više od " + ProductVersion.MAX_AREAS + " područja; izaberite ona koja dozvola obuhvata.");
+        return managed;
     }
 
     /** A product of another association is reported exactly like a missing one. */

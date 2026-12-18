@@ -91,7 +91,7 @@ class PermitCatalogTests {
                 new Draft(null, "Dnevna", STANDARD, false, "15", null, DAY, null, TODAY.minusDays(1), null, null, List.of(upper.getId())),
                 new Draft(null, "Dnevna", STANDARD, false, "15", null, DAY, null, TODAY, TODAY, null, List.of(upper.getId())),
                 new Draft(null, "Dnevna", STANDARD, false, "15", null, DAY, null, TODAY, null, "x".repeat(4001), List.of(upper.getId())),
-                new Draft(null, "Dnevna", STANDARD, false, "15", null, DAY, null, TODAY, null, null, List.of())))
+                new Draft(null, "Dnevna", STANDARD, false, "15", null, DAY, null, null, null, null, List.of())))
             assertThatThrownBy(() -> catalog.create(caller("admin-a"), admin.getId(), invalid)).as(String.valueOf(invalid))
                     .isInstanceOf(IllegalArgumentException.class);
 
@@ -204,6 +204,23 @@ class PermitCatalogTests {
         assertThat(upcoming.state()).isEqualTo(ProductState.UPCOMING);
         assertThat(upcoming.versions().get(0).purpose()).isEqualTo(TOURIST);
         assertThat(upcoming.versions().get(0).membershipRequired()).isFalse();
+
+        // With no area chosen, the permit covers every area the association manages for the whole offer.
+        var everywhere = catalog.create(caller("admin-a"), admin.getId(), new Draft(null, "Godišnja", STANDARD, true, "50", null,
+                CALENDAR_YEAR, null, TODAY, null, null, List.of()));
+        assertThat(everywhere.versions().get(0).areas()).extracting(PermitCatalog.AreaView::name).containsExactly("Vrbas");
+        var fromPliva = catalog.saveDraft(caller("admin-a"), admin.getId(), everywhere.id(), new Draft(everywhere.versions().get(0).version(),
+                "Godišnja", STANDARD, true, "50", null, CALENDAR_YEAR, null, TODAY.plusDays(10), null, null, null));
+        assertThat(fromPliva.versions().get(0).areas()).extracting(PermitCatalog.AreaView::name).containsExactly("Pliva", "Vrbas");
+        assertThat(catalog.publish(caller("admin-a"), admin.getId(), fromPliva.id(), new Confirm(fromPliva.versions().get(0).version())).state())
+                .isEqualTo(ProductState.UPCOMING);
+
+        // An association without an area has nothing to cover.
+        var b = organization("Udruženje B");
+        var adminB = context(Role.ASSOCIATION_ADMIN, b, "admin-b");
+        assertThatThrownBy(() -> catalog.create(caller("admin-b"), adminB.getId(), new Draft(null, "Godišnja", STANDARD, true, "50", null,
+                CALENDAR_YEAR, null, TODAY, null, null, List.of()))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("nema područja u nadležnosti");
     }
 
     @Test

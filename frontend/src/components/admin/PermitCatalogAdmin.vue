@@ -214,7 +214,8 @@ onBeforeUnmount(() => controller?.abort())
                   <span>{{ area.name }}<small>{{ area.note }}</small></span></label>
                 <p v-if="!areaChoices.length">Udruženje nema područja u nadležnosti. Nadležnost dodjeljuje sistemski administrator.</p>
               </template>
-              <small>Svako područje mora biti u nadležnosti udruženja za cijelu ponudu.</small>
+              <small>Opciono. Ako ne izaberete nijedno, dozvola obuhvata sva područja u nadležnosti udruženja za cijelu ponudu.</small>
+              <small>Izabrana područja moraju biti u nadležnosti udruženja za cijelu ponudu.</small>
             </fieldset>
             <label>Uslovi korištenja<textarea v-model="fields.terms" maxlength="4000" rows="3"></textarea><small>Opciono.</small></label>
           </template>

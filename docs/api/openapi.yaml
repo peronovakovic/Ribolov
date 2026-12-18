@@ -8140,9 +8140,9 @@ components:
           maxLength: 4000
         areaIds:
           type: array
-          minItems: 1
           maxItems: 50
-          description: Područja nad kojima udruženje ima nadležnost sada ili kasnije.
+          description: Područja nad kojima udruženje ima nadležnost sada ili kasnije. Prazna lista znači sva područja u nadležnosti
+            udruženja za cijelu ponudu; tako ih server i upisuje.
           items:
             type: string
             format: uuid

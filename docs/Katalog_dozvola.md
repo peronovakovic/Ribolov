@@ -119,7 +119,7 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
 Cijena se razmjenjuje kao tekst s decimalnom tačkom, a datumi ponude kao kalendarski datumi. Izmjena, objava i povlačenje nose verziju iz posljednjeg pregleda. Zastarjela verzija, postojeći nacrt, povučen proizvod, isti prvi dan i nedostatak nadležnosti daju 409. Radnja rezervisana za administratora daje 403. Tuđi proizvod, proizvod bez objavljene verzije kada ga traži operater i područje izvan nadležnosti daju 404, isto kao nepostojeći zapis. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
 
-Web ima karticu „Cjenovnik dozvola” za administratora i operatera udruženja. Lista prikazuje stanje proizvoda i verziju koja važi danas ili sljedeća. Detalji prikazuju sve vidljive verzije s periodom, cijenom, trajanjem, obuhvatom i autorom. Administrator u obrascu bira područja iz liste s periodima nadležnosti udruženja, priprema i objavljuje verzije i povlači proizvod iz prodaje.
+Web ima karticu „Cjenovnik dozvola” za administratora i operatera udruženja. Lista prikazuje stanje proizvoda i verziju koja važi danas ili sljedeća. Detalji prikazuju sve vidljive verzije s periodom, cijenom, trajanjem, obuhvatom i autorom. Administrator u obrascu bira područja iz liste s periodima nadležnosti udruženja, priprema i objavljuje verzije i povlači proizvod iz prodaje. Izbor područja je opcion: udruženje s jednim područjem ga ne bira. Bez izbora server u verziju upisuje sva područja nad kojima udruženje ima nadležnost za cijelu ponudu, pa provjere, zabrane i kontrola rade kao s izabranim područjima. Ako takvog područja nema, nacrt se ne čuva.
 
 <a id="sta-nije-obuhvaceno"></a>
 
