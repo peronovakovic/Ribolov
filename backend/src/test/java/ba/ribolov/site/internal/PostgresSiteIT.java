@@ -140,7 +140,7 @@ class PostgresSiteIT {
             // Without a role, the site shows only what is public: categories and products in use (a draft product too, but not
             // its unpublished version), the areas managed now or later and the bans that have not ended.
             identity(connection, null, true);
-            assertThat(visible(connection)).containsExactly(1, 1, 2, 2, 1, 1);
+            assertThat(visible(connection)).containsExactly(2, 1, 2, 2, 1, 1); // "Redovni član" too, which the site leaves out while it has no price.
             assertThat(count(connection, "SELECT count(*) FROM organizations.organization WHERE id = '" + archived + "'")).isZero();
             assertThat(count(connection, "SELECT count(*) FROM access.role_assignment")).isZero();
             assertThat(count(connection, "SELECT count(*) FROM people.person")).isZero();

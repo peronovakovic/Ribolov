@@ -108,7 +108,7 @@ class PostgresMembershipIT {
         var priced = catalog.setFee(caller(adminA), adminARole, category, new SetFee(SEASON.plusYears(1), "120.50"));
         assertThat(priced.fees()).extracting(FeeView::amount).containsExactly("100.00", "120.50");
         // An operator reads the price list and who among the staff entered it.
-        assertThat(catalog.list(caller(operatorA), operatorARole)).singleElement().satisfies(view ->
+        assertThat(catalog.list(caller(operatorA), operatorARole)).filteredOn(view -> !view.regular()).singleElement().satisfies(view ->
                 assertThat(view.fees()).extracting(FeeView::createdBy).containsOnly("Admin A"));
         var unused = priced.fees().get(1);
         var corrected = catalog.correctFee(caller(adminA), adminARole, category, unused.id(), new CorrectFee(unused.version(), "125", "Pogrešan unos"));
@@ -136,7 +136,7 @@ class PostgresMembershipIT {
         assertThat(registry.get(caller(operatorA), operatorARole, id).history()).hasSize(3);
 
         // Another association sees neither the price list nor the membership, and cannot touch them.
-        assertThat(catalog.list(caller(adminB), adminBRole)).isEmpty();
+        assertThat(catalog.list(caller(adminB), adminBRole)).filteredOn(view -> !view.regular()).isEmpty();
         assertThat(registry.list(caller(adminB), adminBRole, "", null, null, 0).items()).isEmpty();
         assertThatThrownBy(() -> registry.get(caller(adminB), adminBRole, id)).isInstanceOf(EntityNotFoundException.class);
         assertThatThrownBy(() -> registry.changeStatus(caller(adminB), adminBRole, id,
@@ -181,9 +181,46 @@ class PostgresMembershipIT {
     }
 
     @Test
+    void everyAssociationHasTheRegularCategoryForGood() throws Exception {
+        // Made with the association, first in the list, without a price until the administrator sets one.
+        var regular = catalog.list(caller(adminA), adminARole).get(0);
+        assertThat(regular.name()).isEqualTo("Redovni član");
+        assertThat(regular.regular()).isTrue();
+        assertThat(regular.fees()).isEmpty();
+        assertThat(catalog.setFee(caller(adminA), adminARole, regular.id(), new SetFee(SEASON, "50")).fees()).hasSize(1);
+        assertThatThrownBy(() -> catalog.create(caller(adminA), adminARole, new CreateCategory("redovni član"))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> catalog.retire(caller(adminA), adminARole, regular.id(), new Retire(regular.version())))
+                .isInstanceOf(IllegalStateException.class);
+        // Other categories stay the association's choice.
+        assertThat(catalog.create(caller(adminA), adminARole, new CreateCategory("Penzioner")).regular()).isFalse();
+        try (Connection c = runtime.getConnection()) {
+            c.setAutoCommit(false);
+            operational(c, adminA, adminARole);
+            // The application neither makes a category regular nor retires the regular one.
+            try (var q = c.prepareStatement("INSERT INTO membership.membership_category(id,organization_id,name,regular) VALUES (?,?,'Drugi redovni',true)")) {
+                q.setObject(1, UUID.randomUUID()); q.setObject(2, a); assertSqlState("42501", q::executeUpdate);
+            }
+            c.rollback();
+            operational(c, adminA, adminARole);
+            try (var q = c.prepareStatement("UPDATE membership.membership_category SET retired_at = now() WHERE id = ?")) {
+                q.setObject(1, regular.id()); assertSqlState("23514", q::executeUpdate);
+            }
+            c.rollback();
+            operational(c, adminA, adminARole);
+            try (var q = c.prepareStatement("UPDATE membership.membership_category SET regular = false WHERE id = ?")) {
+                q.setObject(1, regular.id()); assertSqlState("42501", q::executeUpdate);
+            }
+            c.rollback();
+        }
+        // A ministry or a federation has no categories.
+        UUID federation = organization("Savez", "FEDERATION");
+        assertThat(count(owner, "SELECT count(*) FROM membership.membership_category WHERE organization_id = '" + federation + "'")).isZero();
+    }
+
+    @Test
     void rowPoliciesIsolateMembershipsAndProtectHistory() throws Exception {
         UUID category = pricedCategory(adminA, adminARole, "Redovni");
-        UUID fee = catalog.list(caller(adminA), adminARole).get(0).fees().get(0).id();
+        UUID fee = catalog.list(caller(adminA), adminARole).stream().filter(view -> view.id().equals(category)).findFirst().orElseThrow().fees().get(0).id();
         UUID spare = catalog.create(caller(adminA), adminARole, new CreateCategory("Počasni")).id();
         UUID spareFee = catalog.setFee(caller(adminA), adminARole, spare, new SetFee(SEASON, "10")).fees().get(0).id();
         UUID mine = person(operatorA, operatorARole, "Marko", "Šarić");
@@ -209,7 +246,7 @@ class PostgresMembershipIT {
 
             // Staff see the records of their own association only; the history is part of the record for operators too.
             operational(connection, operatorA, operatorARole);
-            assertThat(count(connection, "SELECT count(*) FROM membership.membership_category")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership_category")).isEqualTo(3); // With "Redovni član" of each association.
             assertThat(count(connection, "SELECT count(*) FROM membership.membership_fee")).isEqualTo(2);
             assertThat(count(connection, "SELECT count(*) FROM membership.membership")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM membership.membership WHERE id = '" + foreign + "'")).isZero();
@@ -296,7 +333,7 @@ class PostgresMembershipIT {
         List<FeeView> fees = catalog.setFee(caller(adminA), adminARole, category, new SetFee(SEASON.plusYears(1), "120")).fees();
         UUID fee = fees.get(0).id(), nextFee = fees.get(1).id();
         UUID categoryB = pricedCategory(adminB, adminBRole, "Redovni");
-        UUID feeB = catalog.list(caller(adminB), adminBRole).get(0).fees().get(0).id();
+        UUID feeB = catalog.list(caller(adminB), adminBRole).stream().filter(view -> view.id().equals(categoryB)).findFirst().orElseThrow().fees().get(0).id();
         UUID person = person(operatorA, operatorARole, "Marko", "Šarić");
         UUID foreignPerson = person(operatorB, operatorBRole, "Petar", "Ilić");
         UUID federation = organization("Savez", "FEDERATION");

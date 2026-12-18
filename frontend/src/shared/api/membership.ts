@@ -10,7 +10,8 @@ export type Validity = 'UPCOMING' | 'CURRENT' | 'EXPIRED'
  */
 export interface Fee { id: string; version: number; validFrom: string; validUntil: string | null; amount: string; used: boolean; createdBy: string; createdAt: string }
 /** `exemptionAllowed` means that the administrator may exempt members of the category from paying the fee. */
-export interface Category { id: string; version: number; name: string; retiredAt: string | null; exemptionAllowed: boolean; fees: Fee[] }
+/** `regular`: "Redovni član", which every association has and never retires. */
+export interface Category { id: string; version: number; name: string; retiredAt: string | null; exemptionAllowed: boolean; regular: boolean; fees: Fee[] }
 /** The period is [startDate, endDate): `endDate` is the first day that is not covered. `fee` is the amount the request was made under. */
 export interface Membership { id: string; version: number; person: { id: string; firstName: string; lastName: string; birthDate: string }
   category: { id: string; name: string }; startDate: string; endDate: string; status: MembershipStatus; validity: Validity; fee: string }

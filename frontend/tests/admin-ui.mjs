@@ -77,7 +77,8 @@ const personDetails = person => ({ person: personView(person), registeredAt: dat
 const accountInvitationId = uuid(60), accountLink = accountInvitationId + '.' + 'B'.repeat(43)
 const personEvent = (action, extra = {}) => personEvents.unshift({ id: uuid(80 + personEvents.length), occurredAt: date, action, actor: 'Test operater', actorRole: 'OPERATOR',
   reason: null, previousFirstName: null, previousLastName: null, previousBirthDate: null, ...extra })
-let categories = [], memberships = [], obligations = [], dropPaymentResponse = false
+// Every association has "Redovni član" from its start, without a price.
+let categories = [{ id: uuid(99), version: 0, name: 'Redovni član', retiredAt: null, exemptionAllowed: false, regular: true, fees: [] }], memberships = [], obligations = [], dropPaymentResponse = false
 // The member's JMBG and identity card number come only with one membership, never in a list.
 const membershipView = ({ note, history, nationalId, identityCardNumber, ...item }) => item
 const membershipDetails = item => ({ membership: membershipView(item), note: item.note, requestedAt: date, requestedBy: 'Test administrator', history: item.history,
@@ -458,7 +459,7 @@ try {
       assert.ok(!Object.hasOwn(body, 'code'))
       calls.push({ method: req.method(), resource: 'membership-categories' + rest, context: staff, body })
       if (rest === '') {
-        const item = { id: uuid(100 + categories.length), version: 0, name: body.name, retiredAt: null, exemptionAllowed: body.exemptionAllowed === true, fees: [] }
+        const item = { id: uuid(100 + categories.length), version: 0, name: body.name, retiredAt: null, exemptionAllowed: body.exemptionAllowed === true, regular: false, fees: [] }
         categories.push(item)
         return respond(item, 201)
       }
@@ -1369,12 +1370,18 @@ try {
   await page.getByLabel('Godina članstva').selectOption('')
   await checkText(page, 'Udruženje još nema evidentiranih članstava.')
   await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
-  await checkText(page, 'Udruženje još nema kategorija članstva.')
+  // "Redovni član" is there from the start and is never retired; other categories are the association's choice.
+  const regularRow = page.getByRole('row', { name: /Redovni član/ })
+  await checkText(regularRow, 'Osnovna kategorija; postoji u svakom udruženju i ne povlači se')
+  assert.equal(await regularRow.getByRole('button', { name: 'Povuci kategoriju' }).count(), 0)
   await page.getByRole('button', { name: 'Nova kategorija', exact: true }).click()
-  await page.getByLabel('Naziv kategorije').fill('Redovni')
+  await page.getByLabel('Naziv kategorije').fill('Penzioner')
   await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
-  await checkText(page, 'Bez cijene; zahtjevi još nisu mogući.')
-  await page.getByRole('button', { name: 'Nova cijena', exact: true }).click()
+  await page.getByRole('row', { name: /Penzioner/ }).getByRole('button', { name: 'Povuci kategoriju' }).click()
+  await page.getByRole('button', { name: 'Potvrdi povlačenje', exact: true }).click()
+  await page.getByRole('row', { name: /Penzioner/ }).getByText(/^Povučena /).waitFor()
+  await checkText(regularRow, 'Bez cijene; zahtjevi još nisu mogući.')
+  await regularRow.getByRole('button', { name: 'Nova cijena', exact: true }).click()
   await page.getByLabel('Važi za periode koji počinju od').fill('2026-01-01')
   await page.getByLabel('Iznos (KM)').fill('120,5')
   await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
@@ -1395,7 +1402,7 @@ try {
     await page.getByLabel('Ime', { exact: true }).fill('Marko')
     await page.getByLabel('Prezime', { exact: true }).fill('Šarić')
     await page.getByLabel('Datum rođenja').fill('1990-05-17')
-    await page.locator('.editor').getByLabel('Kategorija').selectOption(categories[0].id)
+    assert.equal(await page.locator('.editor').getByLabel('Kategorija').inputValue(), categories[0].id, 'A new member is a regular member')
     await page.locator('.editor').getByLabel('Godina članstva').selectOption('2026')
   }
   await fillMember()

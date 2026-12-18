@@ -106,7 +106,11 @@ async function load() {
   finally { if (!current.signal.aborted) loading.value = false }
 }
 async function loadCategories() {
-  try { categories.value = await categoryRequest<Category[]>(props.context.id, '') }
+  try {
+    categories.value = await categoryRequest<Category[]>(props.context.id, '')
+    // A new member is a regular member unless another category is chosen.
+    if (!openCategories.value.some(item => item.id === fields.categoryId)) fields.categoryId = openCategories.value.find(item => item.regular)?.id ?? ''
+  }
   catch (cause) { failure(cause) }
   finally { catalogLoading.value = false }
 }
@@ -354,7 +358,7 @@ onBeforeUnmount(() => controller?.abort())
             <div class="form-columns">
               <label>Kategorija<select v-model="fields.categoryId" required><option value="">Odaberite kategoriju</option>
                 <option v-for="item in openCategories" :key="item.id" :value="item.id">{{ item.name }}</option></select>
-                <small v-if="!catalogLoading && !openCategories.length">Udruženje nema kategoriju članstva s cijenom. Kategorije i cjenovnik uređuje administrator udruženja.</small></label>
+                <small v-if="!catalogLoading && !openCategories.length">Kategorija „Redovni član” još nema cijenu. Cijenu unosi administrator udruženja u „Kategorije i cjenovnik”.</small></label>
               <label>Godina članstva<select v-model="fields.requestYear" required><option v-for="item in years" :key="item" :value="item">{{ item }}</option></select>
                 <small>Od 01.01.{{ fields.requestYear }}. do 31.12.{{ fields.requestYear }}.</small></label>
             </div>
@@ -425,6 +429,7 @@ onBeforeUnmount(() => controller?.abort())
       <div v-else class="table-scroll">
         <table><caption class="sr-only">Kategorije članstva i cjenovnik izabranog udruženja</caption><thead><tr><th>Kategorija</th><th>Cjenovnik</th><th v-if="isAdministrator">Radnje</th></tr></thead><tbody>
           <tr v-for="category in categories" :key="category.id"><td><strong>{{ category.name }}</strong><small v-if="category.retiredAt">Povučena {{ dateLabel(category.retiredAt) }}</small>
+            <small v-if="category.regular">Osnovna kategorija; postoji u svakom udruženju i ne povlači se</small>
             <small v-if="category.exemptionAllowed">Dopušta oslobađanje od plaćanja</small></td>
             <td><ul v-if="category.fees.length" class="price-list">
               <li v-for="fee in category.fees" :key="fee.id"><strong>{{ amountLabel(fee.amount) }}</strong><span>{{ feePeriod(fee) }}</span>
@@ -434,7 +439,7 @@ onBeforeUnmount(() => controller?.abort())
             <td v-if="isAdministrator" class="row-actions"><template v-if="!category.retiredAt">
               <button class="text-button" :disabled="busy" @click="feeForm(category)">Nova cijena</button>
               <button class="text-button" :disabled="busy" @click="exemptionForm(category)">{{ category.exemptionAllowed ? 'Ukini oslobađanje' : 'Dopusti oslobađanje' }}</button>
-              <button class="text-button" :disabled="busy" @click="retireForm(category)">Povuci kategoriju</button></template></td></tr>
+              <button v-if="!category.regular" class="text-button" :disabled="busy" @click="retireForm(category)">Povuci kategoriju</button></template></td></tr>
           <tr v-if="!categories.length"><td :colspan="isAdministrator ? 3 : 2">Udruženje još nema kategorija članstva.</td></tr>
         </tbody></table>
       </div>

@@ -14,12 +14,13 @@ Od 16.12.2026. razlikuju se osoba i član. Osoba je svako koga sistem poznaje, i
 
 ## Kategorije i cjenovnik
 
-1. Administrator udruženja unosi kategorije članstva svog udruženja. Naziv je jedinstven među kategorijama koje nisu povučene, bez obzira na velika i mala slova, i poslije unosa se ne mijenja.
-2. Cjenovnik kategorije čine cijene s početkom važenja. Cijena se primjenjuje na članstva čiji period počinje tog dana ili kasnije, sve do početka sljedeće cijene. Iznos je u konvertibilnim markama, veći od nule, s najviše dvije decimale.
-3. Promjena cijene je nova cijena s kasnijim početkom. Ranije uneseni zahtjevi zadržavaju cijenu pod kojom su uneseni (CLA-03, KP-12).
-4. Pogrešno unesen iznos može se ispraviti, uz razlog, samo dok se nijedno članstvo ne poziva na tu cijenu. Poslije prvog zahtjeva iznos je konačan.
-5. Povučena kategorija ne prima nove zahtjeve ni nove cijene. Postojeća članstva ostaju kakva jesu. Povlačenje je konačno, a isti naziv može se upotrijebiti za novu kategoriju.
-6. Operater čita kategorije i cjenovnik, ali ih ne mijenja.
+1. Svako udruženje ima kategoriju **„Redovni član”** od trenutka kada je udruženje napravljeno. Ona se ne povlači i prva je u spisku; pri upisu novog člana unaprijed je izabrana. Administrator joj samo određuje cijenu; dok cijene nema, članovi se ne mogu upisati. Administratori i ribočuvari nisu kategorije: redovni članovi se na te uloge pozivaju iz zapisa članstva (vidi Organizacije_i_pristup.md).
+2. Pored nje, administrator udruženja može unijeti i druge kategorije članstva svog udruženja (npr. Penzioner). Naziv je jedinstven među kategorijama koje nisu povučene, bez obzira na velika i mala slova, i poslije unosa se ne mijenja.
+3. Cjenovnik kategorije čine cijene s početkom važenja. Cijena se primjenjuje na članstva čiji period počinje tog dana ili kasnije, sve do početka sljedeće cijene. Iznos je u konvertibilnim markama, veći od nule, s najviše dvije decimale.
+4. Promjena cijene je nova cijena s kasnijim početkom. Ranije uneseni zahtjevi zadržavaju cijenu pod kojom su uneseni (CLA-03, KP-12).
+5. Pogrešno unesen iznos može se ispraviti, uz razlog, samo dok se nijedno članstvo ne poziva na tu cijenu. Poslije prvog zahtjeva iznos je konačan.
+6. Povučena kategorija ne prima nove zahtjeve ni nove cijene. Postojeća članstva ostaju kakva jesu. Povlačenje je konačno, a isti naziv može se upotrijebiti za novu kategoriju.
+7. Operater čita kategorije i cjenovnik, ali ih ne mijenja.
 
 ## Članstvo
 
@@ -95,6 +96,8 @@ Migracija V008 dodaje `membership.membership_category`, `membership.membership_f
 - Okidač dopušta samo prelaze iz tabele stanja, a odobreno ili suspendovano članstvo mijenja samo administrator udruženja.
 - Ograničenje isključenja nad osobom, udruženjem i periodom sprečava preklapanje odobrenih i suspendovanih članstava i kada bi aplikacijska provjera bila zaobiđena.
 - Runtime račun ne može brisati ove zapise niti mijenjati historiju.
+
+Migracija V030 dodaje kolonu `regular`: postojeća kategorija „Redovni član” svakog udruženja postaje osnovna, a udruženje bez nje je dobija. Okidač na `organizations.organization` pravi je za svako novo udruženje. Jedinstveni indeks dopušta jednu osnovnu kategoriju po udruženju, ograničenje provjere zabranjuje njeno povlačenje, a runtime račun ne može sam označiti kategoriju kao osnovnu niti mijenjati tu kolonu. Strani ključ kategorije prema udruženju briše se kaskadno kako bi testovi mogli ukloniti svoja udruženja; aplikacija organizacije ne briše, a kategorija s cijenama ili članstvima i dalje sprečava brisanje.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a. Poređenje naziva kategorija radi se u aplikaciji, jer `lower()` u bazi ne ujednačava slova s dijakriticima u svakoj kolaciji; jedinstveni indeks u bazi je dodatna zaštita.
 

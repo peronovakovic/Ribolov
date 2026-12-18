@@ -7284,6 +7284,7 @@ components:
       - name
       - retiredAt
       - exemptionAllowed
+      - regular
       - fees
       properties:
         id:
@@ -7295,6 +7296,9 @@ components:
         name:
           type: string
           maxLength: 100
+        regular:
+          type: boolean
+          description: Osnovna kategorija „Redovni član”, koju svako udruženje ima od početka i koja se ne povlači; prva je u spisku.
         retiredAt:
           type:
           - string
