@@ -902,13 +902,14 @@ try {
         // The association also invites another of its administrators.
         assert.ok(body.role === 'ASSOCIATION_ADMIN' ? [sys, association].includes(context) : context === association)
         assert.equal(body.organizationId,orgId)
-        const item={id:uuid(15),version:0,...body,organization:org.name,createdAt:date,expiresAt:date,status:'PENDING',sentAt:null,attempts:0,deliveryFailure:null}
+        const item={id:uuid(600+invitations.length),version:0,...body,organization:org.name,createdAt:date,expiresAt:date,status:'PENDING',sentAt:null,attempts:0,deliveryFailure:null}
         invitations.push(item)
         return respond(item,201)
       }
       if(resource.startsWith('invitations/') && resource.endsWith('/revoke')){
-        invitations[0]={...invitations[0],version:1,status:'REVOKED'}
-        return respond(invitations[0])
+        const index=Math.max(0,invitations.findIndex(item=>resource==='invitations/'+item.id+'/revoke'))
+        invitations[index]={...invitations[index],version:1,status:'REVOKED'}
+        return respond(invitations[index])
       }
       if (resource === 'areas') {
         assert.equal(context, sys, 'Only the system level records areas')
@@ -1488,6 +1489,18 @@ try {
   await memberRoles.getByText('Poziv za ulogu „Ribočuvar” poslan je na marko@example.test.').first().waitFor()
   roleInvitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
   assert.equal(roleInvitation.body.role, 'WARDEN')
+  // Both invitations wait to be accepted; one sent to a wrong address is revoked with a reason.
+  const waiting = memberRoles.getByRole('list', { name: 'Pozivi na čekanju' })
+  await waiting.getByText('Ribočuvar', { exact: false }).waitFor()
+  assert.equal(await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).count(), 2)
+  await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).last().click()
+  await memberRoles.getByLabel('Razlog opoziva').fill('Pogrešna adresa')
+  await memberRoles.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
+  await checkText(memberRoles, 'Poziv za marko@example.test je opozvan i više ne važi.')
+  const revokeCall = calls.filter(call => call.resource.endsWith('/revoke') && call.resource.startsWith('invitations/')).at(-1)
+  assert.equal(revokeCall.context, association)
+  assert.deepEqual({ ...revokeCall.body }, { version: 0, reason: 'Pogrešna adresa' })
+  assert.equal(await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).count(), 1, 'The revoked invitation leaves the list')
   await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
   await checkText(page, '120,00 KM')
   assert.equal(await page.getByRole('button', { name: 'Ispravi iznos', exact: true }).count(), 0, 'A price that a request refers to is final')

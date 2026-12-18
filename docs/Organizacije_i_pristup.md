@@ -60,7 +60,7 @@ Kada administrator sistema otvori „Uredi” na udruženju, ispod podataka udru
 
 ## Administrator udruženja postavlja administratore i ribočuvare iz „Članstva”
 
-Kada administrator udruženja otvori odobreno članstvo u kartici „Članstvo”, ispod podataka vidi dio **„Uloga u udruženju”** s dugmadima „Postavi za: administrator udruženja” i „Postavi za: ribočuvar”. Upiše adresu e-pošte (predložena je adresa iz podataka o osobi) i razlog, pa „Pošalji poziv”. Član dobija ulogu tek kada prihvati poziv svojim nalogom (važi 48 sati). Ribočuvaru se područja kontrole dodjeljuju u kartici „Područja” („Dodaj ribočuvara”).
+Kada administrator udruženja otvori odobreno članstvo u kartici „Članstvo”, ispod podataka vidi dio **„Uloga u udruženju”** s dugmadima „Postavi za: administrator udruženja” i „Postavi za: ribočuvar”. Upiše adresu e-pošte (predložena je adresa iz podataka o osobi) i razlog, pa „Pošalji poziv”. Član dobija ulogu tek kada prihvati poziv svojim nalogom (važi 48 sati). Ribočuvaru se područja kontrole dodjeljuju u kartici „Područja” („Dodaj ribočuvara”). Ispod je spisak **„Pozivi na čekanju”** udruženja (adresa, uloga, rok važenja); svaki poziv administrator može opozvati uz razlog, npr. kada je poslan na pogrešnu adresu. Opozvan poziv odmah prestaje važiti.
 
 Administrator udruženja tako smije pozvati i drugog administratora **svog** udruženja (migracija V029: `access.admin_can_invite_role`, politike `invitation_insert` i `invitation_update`, `access.invitation_author_valid`). Direktna dodjela ili opoziv uloge administratora udruženja i dalje ostaju sistemskom nivou.
 

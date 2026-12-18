@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { AccessContext, Role } from '../../shared/api/access'
-import { adminRequest, ApiError } from '../../shared/api/admin'
+import { roleNames } from '../../shared/api/access'
+import { adminRequest, ApiError, dateLabel } from '../../shared/api/admin'
+import type { Page } from '../../shared/api/admin'
 import { peopleRequest } from '../../shared/api/people'
 import type { PersonDetails } from '../../shared/api/people'
 
@@ -22,9 +24,36 @@ const error = ref('')
 const reauthenticate = ref(false)
 const success = ref('')
 
+// The invitations of the association that wait to be accepted, each of which the administrator may revoke, as one sent
+// to a wrong address.
+interface Invitation { id: string; version: number; email: string; role: Role; expiresAt: string; status: string }
+const invitations = ref<Invitation[]>([])
+const pending = computed(() => invitations.value.filter(item => item.status === 'PENDING'))
+const revoking = ref<Invitation>()
+const revokeReason = ref('')
+async function loadInvitations() {
+  try { invitations.value = (await adminRequest<Page<Invitation>>(props.context.id, '/invitations?page=0')).items }
+  catch { invitations.value = [] }
+}
+async function revoke() {
+  const item = revoking.value
+  if (busy.value || !item) return
+  busy.value = true; emit('busy', true); error.value = ''; success.value = ''; reauthenticate.value = false
+  try {
+    await adminRequest(props.context.id, '/invitations/' + item.id + '/revoke', 'POST', { version: item.version, reason: revokeReason.value.trim() })
+    revoking.value = undefined; revokeReason.value = ''
+    await loadInvitations()
+    success.value = 'Poziv za ' + item.email + ' je opozvan i više ne važi.'
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Poziv nije opozvan.'
+    reauthenticate.value = cause instanceof ApiError && cause.reauthenticate
+  } finally { busy.value = false; emit('busy', false) }
+}
+onMounted(loadInvitations)
 // The address kept with the person is offered; the administrator may send the invitation elsewhere.
 onMounted(async () => {
-  try { email.value = (await peopleRequest<PersonDetails>(props.context.id, '/' + props.personId)).person.email ?? '' }
+  // An address the administrator has already typed is never replaced.
+  try { const kept = (await peopleRequest<PersonDetails>(props.context.id, '/' + props.personId)).person.email; if (kept && !email.value) email.value = kept }
   catch { /* The address is then typed in. */ }
 })
 function start(chosen: Role) { role.value = chosen; open.value = true; error.value = ''; success.value = ''; reauthenticate.value = false }
@@ -34,6 +63,7 @@ async function invite() {
   try {
     await adminRequest(props.context.id, '/invitations', 'POST', { email: email.value.trim(), role: role.value,
       organizationId: props.context.organization?.id, validUntil: null, reason: reason.value.trim() })
+    await loadInvitations()
     success.value = 'Poziv za ulogu „' + roles.find(item => item.role === role.value)!.label + '” poslan je na ' + email.value.trim()
       + '. Uloga se aktivira kada ga ' + props.name + ' prihvati (važi 48 sati).'
     open.value = false; reason.value = ''
@@ -64,5 +94,20 @@ async function invite() {
           <button type="button" class="secondary compact" @click="open = false">Odustani</button></div>
       </fieldset>
     </form>
+    <div class="member-invitations">
+      <h4 id="pending-invitations-heading">Pozivi na čekanju</h4>
+      <ul v-if="pending.length" class="history-list" aria-labelledby="pending-invitations-heading">
+        <li v-for="item in pending" :key="item.id"><strong>{{ item.email }}</strong>
+          <span>{{ roleNames[item.role] }} · važi do {{ dateLabel(item.expiresAt) }}</span>
+          <form v-if="revoking?.id === item.id" class="revoke-form" @submit.prevent="revoke"><fieldset :disabled="busy">
+            <label>Razlog opoziva<input v-model="revokeReason" required maxlength="1000" autocomplete="off"></label>
+            <div class="editor-actions"><button class="primary compact">{{ busy ? 'Opozivanje…' : 'Potvrdi opoziv' }}</button>
+              <button type="button" class="secondary compact" @click="revoking = undefined">Odustani</button></div>
+          </fieldset></form>
+          <button v-else type="button" class="text-button" :disabled="busy" :aria-label="'Opozovi poziv za ' + item.email"
+            @click="revoking = item; revokeReason = ''">Opozovi</button></li>
+      </ul>
+      <p v-else class="scope-label">Nema poziva na čekanju.</p>
+    </div>
   </section>
 </template>
