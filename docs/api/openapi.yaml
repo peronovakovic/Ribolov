@@ -6380,7 +6380,6 @@ components:
       - email
       - role
       - organizationId
-      - reason
       properties:
         email:
           type: string
@@ -6397,9 +6396,11 @@ components:
           - 'null'
           format: date-time
         reason:
-          type: string
-          minLength: 1
+          type:
+          - string
+          - 'null'
           maxLength: 1000
+          description: Opciono. Bez razloga historija promjena bilježi „Razlog nije naveden.”
       description: Poziv važi 48 sati; validUntil mora biti kasniji od isteka poziva. SYS poziva analitičare/administratore;
         ADM operatera ili ribočuvara svog udruženja. Još ne dodjeljuje ulogu.
     ChangeInvitation:

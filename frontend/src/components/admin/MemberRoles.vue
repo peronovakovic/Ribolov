@@ -88,7 +88,7 @@ async function invite() {
       <fieldset :disabled="busy">
         <label>Uloga<select v-model="role"><option v-for="item in roles" :key="item.role" :value="item.role">{{ item.label }}</option></select></label>
         <label>Adresa e-pošte za poziv<input v-model="email" type="email" required maxlength="254" autocomplete="off"></label>
-        <label>Razlog<textarea v-model="reason" required maxlength="1000" rows="2"></textarea></label>
+        <label>Razlog<textarea v-model="reason" maxlength="1000" rows="2"></textarea><small>Opciono.</small></label>
         <small v-if="role === 'WARDEN'">Ribočuvar provjerava dozvole na područjima koja mu dodijelite u kartici „Područja” („Dodaj ribočuvara”), nakon što prihvati poziv.</small>
         <div class="editor-actions"><button class="primary compact">{{ busy ? 'Slanje…' : 'Pošalji poziv' }}</button>
           <button type="button" class="secondary compact" @click="open = false">Odustani</button></div>

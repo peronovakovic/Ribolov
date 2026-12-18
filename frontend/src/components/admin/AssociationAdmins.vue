@@ -37,7 +37,7 @@ async function load() {
   } finally { if (!current.signal.aborted) loading.value = false }
 }
 async function invite() {
-  if (busy.value || !email.value.trim() || !reason.value.trim()) return
+  if (busy.value || !email.value.trim()) return
   busy.value = true; emit('busy', true); error.value = ''; success.value = ''; reauthenticate.value = false
   try {
     await adminRequest(props.contextId, '/invitations', 'POST', { email: email.value.trim(), role: 'ASSOCIATION_ADMIN',
@@ -68,7 +68,7 @@ onBeforeUnmount(() => request?.abort())
     <form class="association-admin-form" @submit.prevent="invite">
       <fieldset :disabled="busy">
         <label>Adresa e-pošte novog administratora<input v-model="email" type="email" required maxlength="254" autocomplete="off"></label>
-        <label>Razlog<textarea v-model="reason" required maxlength="1000" rows="2"></textarea></label>
+        <label>Razlog<textarea v-model="reason" maxlength="1000" rows="2"></textarea><small>Opciono.</small></label>
         <small>Korisnik dobija poziv e-poštom. Administrator postaje kada prihvati poziv uz potvrđenu adresu.</small>
         <div class="editor-actions"><button class="primary compact">{{ busy ? 'Slanje…' : 'Pozovi administratora' }}</button></div>
       </fieldset>

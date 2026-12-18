@@ -39,13 +39,16 @@ public class InvitationService {
         if(context.getRole()!=Role.SYSTEM_ADMIN)q.setParameter("org",context.getOrganization().getId());
         var rows=q.getResultList();return new AdminViews.Page<>(rows.stream().limit(50).map(this::view).toList(),page,rows.size()>50);
     }
+    /** An invitation needs no reason; the change history then says that none was given. */
+    static final String NO_REASON="Razlog nije naveden.";
     public View create(AdminCaller caller,UUID contextId,Create request) {
         var context=authorization.require(caller,contextId,true); authorization.invitationRole(context,request.role(),request.organizationId());
         var org=request.organizationId()==null?null:em.find(Organization.class,request.organizationId());
         if(org==null)throw new EntityNotFoundException("Organizacija nije dostupna.");
         var id=UUID.randomUUID();var now=now();
         var invitation=new RoleInvitation(id,request.email(),request.role(),org,context,InvitationTokens.hash(tokens.token(id)),now,request.validUntil());
-        em.persist(invitation);em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_CREATED,request.reason());
+        em.persist(invitation);em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_CREATED,
+                request.reason()==null||request.reason().isBlank()?NO_REASON:request.reason());
         return view(invitation);
     }
     public View revoke(AdminCaller caller,UUID contextId,UUID id,Change request) {

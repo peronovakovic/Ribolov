@@ -81,6 +81,13 @@ class InvitationTests {
         var i=service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.ASSOCIATION_ADMIN,org.getId(),null,"Novi predsjednik"));
         assertThat(service.accept(recipient("member@example.test",true),tokens.token(i.id())).role()).isEqualTo(Role.ASSOCIATION_ADMIN);
     }
+    @Test void anInvitationNeedsNoReason(){
+        for(var reason:new String[]{null," "}){
+            var i=service.create(admin(),context.getId(),new InvitationService.Create("warden@example.test",Role.WARDEN,org.getId(),null,reason));
+            assertThat(em.createQuery("select e.reason from AdministrationEvent e where e.invitation.id=:id",String.class).setParameter("id",i.id()).getSingleResult())
+                    .isEqualTo("Razlog nije naveden.");
+        }
+    }
     @Test void deliveryRetriesSameLinkWithoutGrantingRoleOrExtendingExpiry(){
         var i=create();String token=tokens.token(i.id());
         doThrow(new IllegalStateException("SMTP failure")).doNothing().when(mail).send(anyString(),anyString(),anyString());

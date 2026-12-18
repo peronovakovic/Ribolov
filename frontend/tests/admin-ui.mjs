@@ -890,7 +890,7 @@ try {
     if (req.method() !== 'GET') {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       const body = req.postDataJSON()
-      assert.ok(body.reason)
+      assert.ok(resource === 'invitations' || body.reason, 'Every administrative change except an invitation states its reason')
       assert.ok(!Object.hasOwn(body, 'code'))
       calls.push({ method: req.method(), resource, context, body })
       if (responseMode === 'stale-login') return respond({ detail: 'Obnovite prijavu za ovu promjenu.', reauthenticate: true }, 403)
@@ -1493,11 +1493,12 @@ try {
   await memberRoles.getByRole('button', { name: 'Postavi za: ribočuvar' }).click()
   assert.equal(await memberRoles.getByLabel('Uloga').inputValue(), 'WARDEN')
   await memberRoles.getByText('Ribočuvar provjerava dozvole na područjima koja mu dodijelite u kartici „Područja”').first().waitFor()
-  await memberRoles.getByLabel('Razlog').fill('Novi ribočuvar')
+  // The reason is optional.
   await memberRoles.getByRole('button', { name: 'Pošalji poziv', exact: true }).click()
   await memberRoles.getByText('Poziv za ulogu „Ribočuvar” poslan je na marko@example.test.').first().waitFor()
   roleInvitation = calls.filter(call => call.resource === 'invitations' && call.method === 'POST').at(-1)
   assert.equal(roleInvitation.body.role, 'WARDEN')
+  assert.equal(roleInvitation.body.reason, '', 'An invitation may be sent without a reason')
   // Both invitations wait to be accepted; one sent to a wrong address is revoked with a reason.
   const waiting = memberRoles.getByRole('list', { name: 'Pozivi na čekanju' })
   await waiting.getByText('Ribočuvar', { exact: false }).waitFor()

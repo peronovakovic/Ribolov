@@ -98,7 +98,7 @@ class PostgresInvitationIT {
   assertThat(count("SELECT count(*) FROM access.administration_event WHERE action='INVITATION_ACCEPTED' AND organization_id='"+a+"'")).isEqualTo(1);
  }
  @Test void failedAuditRollsBackInvitationAndNoMailIsSent() throws Exception {
-  assertThatThrownBy(()->service.create(caller(admin),adminContext,new InvitationService.Create("member@example.test",Role.OPERATOR,a,null," "))).isInstanceOf(IllegalArgumentException.class);
+  assertThatThrownBy(()->service.create(caller(admin),adminContext,new InvitationService.Create("member@example.test",Role.OPERATOR,a,null,"x".repeat(1001)))).isInstanceOf(IllegalArgumentException.class);
   assertThat(count("SELECT count(*) FROM access.role_invitation WHERE organization_id='"+a+"'")).isZero();
   assertThat(delivery.deliverNext()).isFalse();verifyNoInteractions(mail);
  }
