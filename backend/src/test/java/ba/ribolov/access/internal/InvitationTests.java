@@ -60,7 +60,9 @@ class InvitationTests {
     @Test void expiredRevokedAndWithdrawnAuthorityAreRejected(){
         var expired=create();now=START.plus(Duration.ofHours(48));
         assertThatThrownBy(()->service.accept(recipient("member@example.test",true),tokens.token(expired.id()))).isInstanceOf(IllegalStateException.class);
-        now=START;var revoked=create();service.revoke(admin(),context.getId(),revoked.id(),new InvitationService.Change(revoked.version(),"Povlačenje"));
+        now=START;var revoked=create();service.revoke(admin(),context.getId(),revoked.id(),new InvitationService.Change(revoked.version(),null));
+        assertThat(em.createQuery("select e.reason from AdministrationEvent e where e.invitation.id=:id and e.action=:action",String.class).setParameter("id",revoked.id())
+                .setParameter("action",AdministrationEvent.Action.INVITATION_REVOKED).getSingleResult()).isEqualTo("Razlog nije naveden.");
         assertThatThrownBy(()->service.accept(recipient("member@example.test",true),tokens.token(revoked.id()))).isInstanceOf(IllegalStateException.class);
         var withdrawn=create();context.revoke(now);
         assertThatThrownBy(()->service.accept(recipient("member@example.test",true),tokens.token(withdrawn.id()))).isInstanceOf(IllegalStateException.class);

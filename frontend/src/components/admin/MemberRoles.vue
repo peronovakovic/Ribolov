@@ -100,7 +100,7 @@ async function invite() {
         <li v-for="item in pending" :key="item.id"><strong>{{ item.email }}</strong>
           <span>{{ roleNames[item.role] }} · važi do {{ dateLabel(item.expiresAt) }}</span>
           <form v-if="revoking?.id === item.id" class="revoke-form" @submit.prevent="revoke"><fieldset :disabled="busy">
-            <label>Razlog opoziva<input v-model="revokeReason" required maxlength="1000" autocomplete="off"></label>
+            <label>Razlog opoziva<input v-model="revokeReason" maxlength="1000" autocomplete="off"><small>Opciono.</small></label>
             <div class="editor-actions"><button class="primary compact">{{ busy ? 'Opozivanje…' : 'Potvrdi opoziv' }}</button>
               <button type="button" class="secondary compact" @click="revoking = undefined">Odustani</button></div>
           </fieldset></form>

@@ -890,7 +890,7 @@ try {
     if (req.method() !== 'GET') {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       const body = req.postDataJSON()
-      assert.ok(resource === 'invitations' || body.reason, 'Every administrative change except an invitation states its reason')
+      assert.ok(resource.startsWith('invitations') || body.reason, 'Every administrative change except an invitation and its revocation states its reason')
       assert.ok(!Object.hasOwn(body, 'code'))
       calls.push({ method: req.method(), resource, context, body })
       if (responseMode === 'stale-login') return respond({ detail: 'Obnovite prijavu za ovu promjenu.', reauthenticate: true }, 403)
@@ -1504,12 +1504,12 @@ try {
   await waiting.getByText('Ribočuvar', { exact: false }).waitFor()
   assert.equal(await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).count(), 2)
   await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).last().click()
-  await memberRoles.getByLabel('Razlog opoziva').fill('Pogrešna adresa')
+  // The reason of a revocation is optional too.
   await memberRoles.getByRole('button', { name: 'Potvrdi opoziv', exact: true }).click()
   await checkText(memberRoles, 'Poziv za marko@example.test je opozvan i više ne važi.')
   const revokeCall = calls.filter(call => call.resource.endsWith('/revoke') && call.resource.startsWith('invitations/')).at(-1)
   assert.equal(revokeCall.context, association)
-  assert.deepEqual({ ...revokeCall.body }, { version: 0, reason: 'Pogrešna adresa' })
+  assert.deepEqual({ ...revokeCall.body }, { version: 0, reason: '' })
   assert.equal(await waiting.getByRole('button', { name: 'Opozovi poziv za marko@example.test' }).count(), 1, 'The revoked invitation leaves the list')
   await page.getByRole('button', { name: 'Kategorije i cjenovnik', exact: true }).click()
   await checkText(page, '120,00 KM')

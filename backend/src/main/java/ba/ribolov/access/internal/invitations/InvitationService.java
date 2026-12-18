@@ -39,21 +39,21 @@ public class InvitationService {
         if(context.getRole()!=Role.SYSTEM_ADMIN)q.setParameter("org",context.getOrganization().getId());
         var rows=q.getResultList();return new AdminViews.Page<>(rows.stream().limit(50).map(this::view).toList(),page,rows.size()>50);
     }
-    /** An invitation needs no reason; the change history then says that none was given. */
+    /** An invitation, its revocation and a new sending need no reason; the change history then says that none was given. */
     static final String NO_REASON="Razlog nije naveden.";
+    private static String reason(String given){return given==null||given.isBlank()?NO_REASON:given;}
     public View create(AdminCaller caller,UUID contextId,Create request) {
         var context=authorization.require(caller,contextId,true); authorization.invitationRole(context,request.role(),request.organizationId());
         var org=request.organizationId()==null?null:em.find(Organization.class,request.organizationId());
         if(org==null)throw new EntityNotFoundException("Organizacija nije dostupna.");
         var id=UUID.randomUUID();var now=now();
         var invitation=new RoleInvitation(id,request.email(),request.role(),org,context,InvitationTokens.hash(tokens.token(id)),now,request.validUntil());
-        em.persist(invitation);em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_CREATED,
-                request.reason()==null||request.reason().isBlank()?NO_REASON:request.reason());
+        em.persist(invitation);em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_CREATED,reason(request.reason()));
         return view(invitation);
     }
     public View revoke(AdminCaller caller,UUID contextId,UUID id,Change request) {
         var context=authorization.require(caller,contextId,true);var invitation=editable(context,id,request.version());
-        invitation.revoke(now());em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_REVOKED,request.reason());
+        invitation.revoke(now());em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_REVOKED,reason(request.reason()));
         return view(invitation);
     }
     public View retry(AdminCaller caller,UUID contextId,UUID id,Change request) {
@@ -61,7 +61,7 @@ public class InvitationService {
         // Resend the same link, preserving the original expiry and single-use guarantee.
         if(invitation.getSentAt()!=null && invitation.getSentAt().isAfter(now().minusSeconds(60)))
             throw new IllegalStateException("Pričekajte jednu minutu prije ponovnog slanja.");
-        invitation.retry(now());em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_RESENT,request.reason());
+        invitation.retry(now());em.flush();audit(context.getUser(),invitation,null,AdministrationEvent.Action.INVITATION_RESENT,reason(request.reason()));
         return view(invitation);
     }
     private RoleInvitation editable(RoleAssignment context,UUID id,Long version) {
