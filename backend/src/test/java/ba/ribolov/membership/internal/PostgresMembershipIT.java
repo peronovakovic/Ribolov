@@ -360,10 +360,13 @@ class PostgresMembershipIT {
         assertSqlState("23514", () -> execute("UPDATE membership.membership SET identity_card_number = ' AB1' WHERE id = ?", approved));
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2029-01-01", "2029-01-01", "REQUESTED", operatorARole));
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2029-01-01", "2030-01-01", "ACTIVE", operatorARole));
-        // The price list version must be the one in force on the first day of the period.
+        // The price list version must be the one in force on the first day of the period, when there is one.
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2026-06-01", "2026-07-01", "REQUESTED", operatorARole));
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2029-01-01", "2030-01-01", "REQUESTED", operatorARole));
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2025-01-01", "2026-01-01", "REQUESTED", operatorARole));
+        // Without a price on its first day, a period takes the first price introduced during it, and no other.
+        execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, fee, "2025-06-01", "2026-06-01", "REQUESTED", operatorARole);
+        assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, nextFee, "2025-06-01", "2027-06-01", "REQUESTED", operatorARole));
         // Everything in a membership belongs to one association, which keeps the person.
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, categoryB, feeB, "2029-01-01", "2030-01-01", "REQUESTED", operatorARole));
         assertSqlState("23514", () -> execute(INSERT_MEMBERSHIP, UUID.randomUUID(), person, a, category, feeB, "2029-01-01", "2030-01-01", "REQUESTED", operatorARole));

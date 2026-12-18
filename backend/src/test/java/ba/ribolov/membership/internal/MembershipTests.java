@@ -347,8 +347,11 @@ class MembershipTests {
         assertThat(thisSeason.membership().fee()).isEqualTo("100.00");
         assertThat(registry.request(caller("operator-a"), operator.getId(), new Request(person.getId(), category, SEASON.plusYears(1), SEASON.plusYears(2), null))
                 .membership().fee()).isEqualTo("120.00");
+        // Without a price on its first day, a period takes the first price introduced during it; with none, it is refused.
+        assertThat(registry.request(caller("operator-a"), operator.getId(), new Request(person.getId(), category, SEASON.minusMonths(2), SEASON.plusMonths(10), null))
+                .membership().fee()).isEqualTo("100.00");
         assertThatThrownBy(() -> registry.request(caller("operator-a"), operator.getId(),
-                new Request(person.getId(), category, SEASON.minusDays(1), SEASON.plusYears(1), null))).isInstanceOf(IllegalStateException.class);
+                new Request(person.getId(), category, SEASON.minusYears(1), SEASON, null))).isInstanceOf(IllegalStateException.class);
 
         // A later price change applies to new requests only; the earlier request keeps its amount.
         catalog.setFee(caller("admin-a"), admin.getId(), category, new SetFee(SEASON.plusMonths(2), "110"));
@@ -378,6 +381,8 @@ class MembershipTests {
         var fee = new MembershipFee(category, admin, SEASON, "100", now);
         assertThat(category.feeOn(SEASON)).contains(fee);
         assertThat(category.feeOn(SEASON.minusDays(1))).isEmpty();
+        assertThat(category.feeFor(SEASON.minusDays(1), SEASON.plusDays(1))).contains(fee);
+        assertThat(category.feeFor(SEASON.minusYears(1), SEASON)).isEmpty();
 
         var person = new Person("Ana", "Marić", LocalDate.of(1990, 5, 17), "BA", null, null, TODAY);
         assertThatThrownBy(() -> new Membership(person, warden, category, SEASON, SEASON.plusYears(1), null, now)).isInstanceOf(IllegalArgumentException.class);
@@ -386,7 +391,7 @@ class MembershipTests {
         assertThatThrownBy(() -> new Membership(person, operator, category, SEASON.plusDays(1), SEASON, null, now)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Membership(person, operator, category, null, SEASON, null, now)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Membership(person, operator, category, SEASON, SEASON.plusYears(1), "x".repeat(1001), now)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Membership(person, operator, category, SEASON.minusDays(1), SEASON.plusYears(1), null, now)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new Membership(person, operator, category, SEASON.minusYears(1), SEASON, null, now)).isInstanceOf(IllegalStateException.class);
 
         var membership = new Membership(person, operator, category, SEASON, SEASON.plusYears(1), null, now);
         assertThat(membership.getFee()).isSameAs(fee);

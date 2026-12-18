@@ -55,7 +55,7 @@ const fields = reactive({ personSearch: '', personId: '', categoryId: '', reques
 // A request needs a category that still takes requests and has a price.
 const openCategories = computed(() => categories.value.filter(item => !item.retiredAt && item.fees.length))
 const requestCategory = computed(() => categories.value.find(item => item.id === fields.categoryId))
-const requestFee = computed(() => requestCategory.value && fields.requestYear ? feeOn(requestCategory.value, fields.requestYear + '-01-01') : undefined)
+const requestFee = computed(() => requestCategory.value && fields.requestYear ? feeOn(requestCategory.value, fields.requestYear + '-01-01', (Number(fields.requestYear) + 1) + '-01-01') : undefined)
 // Staff decide on a request; only the administrator changes an approved membership. Closed records offer nothing.
 const actions = computed<{ target: MembershipStatus; label: string }[]>(() => {
   const status = details.value?.membership.status
@@ -363,7 +363,7 @@ onBeforeUnmount(() => controller?.abort())
                 <small>Od 01.01.{{ fields.requestYear }}. do 31.12.{{ fields.requestYear }}.</small></label>
             </div>
             <p v-if="requestCategory && fields.requestYear" role="status">
-              <template v-if="requestFee"><strong>Godišnja članarina: {{ amountLabel(requestFee.amount) }}</strong><small>Cijena koja važi 1. januara ostaje uz članstvo i kada se cjenovnik kasnije promijeni.</small></template>
+              <template v-if="requestFee"><strong>Godišnja članarina: {{ amountLabel(requestFee.amount) }}</strong><small>Primjenjuje se cijena koja važi 1. januara, a ako je tada nije bilo, prva uvedena tokom godine. Ostaje uz članstvo i kada se cjenovnik kasnije promijeni.</small></template>
               <span v-else class="error-text">Kategorija nema cijenu za {{ fields.requestYear }}. godinu.</span>
             </p>
             <label>Napomena<textarea v-model="fields.note" maxlength="1000" rows="2"></textarea><small>Opciono.</small></label>

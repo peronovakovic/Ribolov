@@ -71,6 +71,15 @@ public class MembershipCategory {
         return fees.stream().filter(fee -> !fee.getValidFrom().isAfter(start)).max(Comparator.comparing(MembershipFee::getValidFrom));
     }
 
+    /**
+     * The price list version for a membership of the period [start, end): the one in force on the first day, or, when
+     * the category had no price yet, the first one introduced during the period.
+     */
+    public Optional<MembershipFee> feeFor(LocalDate start, LocalDate end) {
+        return feeOn(start).or(() -> fees.stream().filter(fee -> fee.getValidFrom().isBefore(end))
+                .min(Comparator.comparing(MembershipFee::getValidFrom)));
+    }
+
     void addFee(MembershipFee fee) { fees.add(fee); }
 
     public UUID getId() { return id; }

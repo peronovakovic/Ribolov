@@ -26,7 +26,7 @@ Od 16.12.2026. razlikuju se osoba i član. Osoba je svako koga sistem poznaje, i
 
 1. Administrator ili operater unosi zahtjev za osobu iz evidencije svog udruženja: kategoriju, period i po želji napomenu (CLA-01).
 2. Period je `[početak, kraj)`: kraj je prvi dan koji period više ne obuhvata. Web prikazuje i traži prvi i posljednji dan, a API prima kraj kao naredni dan.
-3. Zahtjev trajno nosi vezu na cijenu koja važi na prvi dan perioda. Ako kategorija tog dana nema cijenu, zahtjev se odbija.
+3. Zahtjev trajno nosi vezu na cijenu koja važi na prvi dan perioda. Ako kategorija tog dana još nema cijenu, važi prva cijena uvedena tokom perioda; tako udruženje koje prvu cijenu unese u decembru i dalje upisuje članove za tekuću godinu. Ako cijene nema ni tokom perioda, zahtjev se odbija.
 4. Nova sezona je novo članstvo. Ranije članstvo se ne prepisuje (CLA-03).
 
 Stanja i dozvoljene promjene:
@@ -92,7 +92,7 @@ Migracija V008 dodaje `membership.membership_category`, `membership.membership_f
 - Službenik čita kategorije, cijene, članstva i historiju samo svog udruženja. Bez provjerenog identiteta i operativnog konteksta nije vidljiv nijedan red. Administrator sistema, ribočuvar i administrativni kontekst ne vide ništa.
 - Kategorije i cijene upisuje i mijenja samo administrator udruženja. Runtime račun može promijeniti samo povlačenje kategorije, iznos cijene i stanje članstva.
 - Okidač odbija promjenu iznosa cijene na koju se poziva neko članstvo, čak i administratoru. Upis članstva zaključava red cijene, pa se ispravka i novi zahtjev ne mogu mimoići.
-- Okidač pri upisu članstva provjerava da kategorija, cijena, autor i evidencija osobe pripadaju istom udruženju i da je cijena upravo ona koja važi na prvi dan perioda. Runtime račun upisuje samo zahtjev, u svoje ime.
+- Okidač pri upisu članstva provjerava da kategorija, cijena, autor i evidencija osobe pripadaju istom udruženju i da je cijena upravo ona koja važi na prvi dan perioda, odnosno, bez nje, prva uvedena tokom perioda (V031). Runtime račun upisuje samo zahtjev, u svoje ime.
 - Okidač dopušta samo prelaze iz tabele stanja, a odobreno ili suspendovano članstvo mijenja samo administrator udruženja.
 - Ograničenje isključenja nad osobom, udruženjem i periodom sprečava preklapanje odobrenih i suspendovanih članstava i kada bi aplikacijska provjera bila zaobiđena.
 - Runtime račun ne može brisati ove zapise niti mijenjati historiju.

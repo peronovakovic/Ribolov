@@ -78,8 +78,8 @@ public class Membership {
         if (!endDate.isAfter(startDate)) throw new IllegalArgumentException("Kraj perioda mora biti poslije početka.");
         this.startDate = startDate;
         this.endDate = endDate;
-        this.fee = category.feeOn(startDate)
-                .orElseThrow(() -> new IllegalStateException("Kategorija nema cijenu koja važi na početak perioda."));
+        this.fee = category.feeFor(startDate, endDate)
+                .orElseThrow(() -> new IllegalStateException("Kategorija nema cijenu koja važi u tom periodu."));
         this.note = note == null || note.isBlank() ? null : note.strip();
         if (this.note != null && this.note.length() > 1000) throw new IllegalArgumentException("Napomena može imati najviše 1000 znakova.");
         this.requestedAt = Objects.requireNonNull(now);
