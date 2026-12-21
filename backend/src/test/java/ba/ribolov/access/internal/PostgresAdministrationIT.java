@@ -70,7 +70,11 @@ class PostgresAdministrationIT {
         assertThat(changed.parent().id()).isEqualTo(second.id());
         assertThat(changed.version()).isGreaterThan(child.version());
         assertThat(service.history(caller(sys), sysContext, child.id())).hasSize(2);
-        assertThat(service.events(caller(sys), sysContext, 0).items()).hasSize(5);
+        var direct = service.createOrganization(caller(sys), sysContext,
+                new OrganizationManagement.Create("Udruženje bez saveza", OrganizationType.ASSOCIATION, null, null, ministry.id()), "Osnivanje");
+        organizations.add(direct.id());
+        assertThat(direct.parent().id()).isEqualTo(ministry.id());
+        assertThat(service.events(caller(sys), sysContext, 0).items()).hasSize(6);
     }
 
     @Test

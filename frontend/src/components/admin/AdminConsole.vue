@@ -100,7 +100,8 @@ function pickEmblem(event: Event) {
 }
 function removeEmblem() { Object.assign(emblem, { preview: '', data: '', remove: !!emblem.current, error: '' }) }
 const roleOptions = computed<Role[]>(() => isSystem.value ? ['MINISTRY_ANALYST', 'FEDERATION_ANALYST', 'ASSOCIATION_ADMIN'] : ['OPERATOR', 'WARDEN'])
-const parentType = computed<OrganizationType>(() => fields.type === 'FEDERATION' ? 'MINISTRY' : 'FEDERATION')
+// A federation belongs to a ministry; an association to a federation or, where there is none, directly to a ministry.
+const parentType = computed<OrganizationType[]>(() => fields.type === 'FEDERATION' ? ['MINISTRY'] : ['FEDERATION', 'MINISTRY'])
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 let requestNumber = 0
 let controller: AbortController | undefined

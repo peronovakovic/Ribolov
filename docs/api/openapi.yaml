@@ -6178,7 +6178,7 @@ components:
           minLength: 1
           maxLength: 1000
           description: Obavezan stvarni razlog promjene; praznine nisu dovoljne.
-      description: Ministarstvo nema roditelja; Savez zahtijeva Ministarstvo, udruženje Savez.
+      description: Ministarstvo nema roditelja; Savez zahtijeva Ministarstvo, udruženje Savez ili, kad ne pripada savezu, Ministarstvo.
     UpdateOrganization:
       type: object
       required:

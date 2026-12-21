@@ -129,8 +129,11 @@ class JpaRelationshipsTests {
     void rejectsInvalidHierarchyRoleScopeAndEmptyPeriods() {
         var association = new Organization("Udruženje", OrganizationType.ASSOCIATION, null, null);
         var ministry = new Organization("Ministarstvo", OrganizationType.MINISTRY, null, null);
+        var federation = new Organization("Savez", OrganizationType.FEDERATION, null, null);
         var user = new ApplicationUser("issuer", "subject");
-        assertThatThrownBy(() -> new OrganizationAffiliation(association, ministry, NOW, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(new OrganizationAffiliation(association, ministry, NOW, null).getParent()).isSameAs(ministry);
+        assertThatThrownBy(() -> new OrganizationAffiliation(ministry, federation, NOW, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new OrganizationAffiliation(federation, association, NOW, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new OrganizationAffiliation(association, association, NOW, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new RoleAssignment(user, Role.SYSTEM_ADMIN, association, NOW, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new RoleAssignment(user, Role.OPERATOR, null, NOW, null)).isInstanceOf(IllegalArgumentException.class);

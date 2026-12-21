@@ -47,7 +47,7 @@ class AdministrationTests {
         assertThat(service.events(caller, context.getId(), 0).items()).hasSize(3);
         assertThat(service.history(caller, context.getId(), association.id())).hasSize(1);
         assertThatThrownBy(() -> service.createOrganization(caller, context.getId(),
-                new OrganizationManagement.Create("Pogrešno", OrganizationType.ASSOCIATION, null, null, ministry.id()), "Test"))
+                new OrganizationManagement.Create("Pogrešno", OrganizationType.FEDERATION, null, null, federation.id()), "Test"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

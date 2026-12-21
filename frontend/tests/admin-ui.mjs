@@ -896,7 +896,8 @@ try {
       if (responseMode === 'stale-login') return respond({ detail: 'Obnovite prijavu za ovu promjenu.', reauthenticate: true }, 403)
       if (responseMode === 'conflict') return respond({ detail: 'Podaci su promijenjeni. Osvježite pregled.' }, 409)
       if (resource === 'organizations') {
-        const item = { ...org, ...body, id: uuid(5), version: 0, parent: null }
+        const parent = created.find(item => item.id === body.parentId)
+        const item = { ...org, ...body, id: uuid(550 + created.length), version: 0, parent: parent ? { id: parent.id, name: parent.name } : null }
         created.push(item)
         return respond(item, 201)
       }
@@ -1278,6 +1279,16 @@ try {
   await checkText(page, 'Testno ministarstvo')
   assert.equal(calls.at(-1).body.parentId, null)
   assert.equal(calls.at(-1).body.type, 'MINISTRY')
+  // An association that belongs to no federation belongs directly to the ministry.
+  const ministryId = created.at(-1).id
+  await page.getByRole('button', { name: 'Nova organizacija', exact: true }).click()
+  await page.getByLabel('Naziv', { exact: true }).fill('Udruženje bez saveza')
+  await page.locator('.editor').getByLabel('Nadređena organizacija').selectOption({ label: 'Testno ministarstvo (Ministarstvo)' })
+  await page.getByLabel('Razlog promjene').fill('Početna registracija')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, 'Promjena je sačuvana.')
+  assert.equal(calls.at(-1).body.type, 'ASSOCIATION')
+  assert.equal(calls.at(-1).body.parentId, ministryId)
 
   // The edit form of an association at the system level shows its administrators and invites a new one.
   const rolesRead = page.waitForRequest(request => request.url().includes('/api/v1/admin/roles') && request.url().includes('organization=' + orgId))
