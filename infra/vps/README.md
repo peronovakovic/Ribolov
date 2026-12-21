@@ -71,6 +71,7 @@ Skripta `demo/seed-demo.sh` iz izdanja pravi izmišljeno „Demo udruženje Vrba
 
 Šta pravi:
 - **Naloge:**
+  - `demo.sisadmin@ribolov.local` (sistemski administrator „Sis Admin”, bez udruženja; pored administratora iz `bootstrap-admin.sql`, ako ga instalacija ima);
   - `demo.admin@ribolov.local` (administrator udruženja, povezan s osobom „Demo Administrator”, članom udruženja, pa mu [lični profil](../../docs/Licni_profil.md) pokazuje članstvo);
   - `demo.operater@ribolov.local` (operater);
   - `demo.ribocuvar@ribolov.local` (ribočuvar za Vrbas i Bočac, ne i za Ukrinu);
@@ -107,7 +108,9 @@ Na drugoj instalaciji imena kontejnera, baze i realma zadaju se varijablama `DB_
 DB_CONTAINER=ribolov-postgres-1 KEYCLOAK_URL=http://localhost:8080 RIBOLOV_ROOT=.cache bash infra/demo/seed-demo.sh
 ```
 
-Lokalno pokretanje kroz Compose nije isprobano. Sama `demo-data.sql` provjerena je na PostgreSQL-u 15 sa svim migracijama, s dva uzastopna pokretanja. Ribolovac je 15.12.2026. dodat i provjeren isto tako, uz čitanje runtime računom: vidi samo Jeleninu dozvolu, njenu osobu i zabranu na jezeru.
+U Git Bash-u na Windowsu dodati `MSYS_NO_PATHCONV=1` na početak, da Git Bash ne pretvori putanje unutar kontejnera u Windows putanje. Lozinke tada stoje u `.cache/demo-accounts.txt`, koji git ne prati.
+
+Lokalno pokretanje kroz Compose isprobano je 21.12.2026, s nalogom Sis Admin: drugo pokretanje ne pravi drugu ulogu, a postojeće lozinke ostaju. Sama `demo-data.sql` provjerena je na PostgreSQL-u 15 sa svim migracijama, s dva uzastopna pokretanja. Ribolovac je 15.12.2026. dodat i provjeren isto tako, uz čitanje runtime računom: vidi samo Jeleninu dozvolu, njenu osobu i zabranu na jezeru.
 
 ## Prvi administrator
 

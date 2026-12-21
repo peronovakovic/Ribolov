@@ -1,7 +1,7 @@
 -- Synthetic demo data for a probe installation: an association with its staff and warden, three areas, permit products,
 -- people, members of the current year with the yearly fee paid or not, and permits of today in every state a warden meets. Run with the migration owner, never the application
 -- account, through infra/demo/seed-demo.sh, which creates the Keycloak accounts and passes their subjects.
--- psql variables: issuer, admin_subject, operator_subject, warden_subject, angler_subject.
+-- psql variables: issuer, system_admin_subject, admin_subject, operator_subject, warden_subject, angler_subject.
 --
 -- The first run creates the association and its data. Every run issues the permits of today again, because permits
 -- are only ever issued now and the earlier ones expire; a permit that is still valid is kept and not issued twice.
@@ -11,6 +11,7 @@
 BEGIN;
 SELECT pg_advisory_xact_lock(720231101) AS locked \gset demo_
 SELECT set_config('demo.issuer', :'issuer', true) AS issuer,
+       set_config('demo.system_admin_subject', :'system_admin_subject', true) AS system_admin,
        set_config('demo.admin_subject', :'admin_subject', true) AS admin,
        set_config('demo.operator_subject', :'operator_subject', true) AS operator,
        set_config('demo.warden_subject', :'warden_subject', true) AS warden,
@@ -42,7 +43,7 @@ BEGIN
     ON CONFLICT ON CONSTRAINT uq_user_identity DO UPDATE SET display_name = EXCLUDED.display_name
     RETURNING u.id INTO account;
     SELECT r.id INTO assignment FROM access.role_assignment r
-    WHERE r.user_id = account AND r.organization_id = organization AND r.role = account_role
+    WHERE r.user_id = account AND r.organization_id IS NOT DISTINCT FROM organization AND r.role = account_role
       AND r.revoked_at IS NULL AND (r.valid_until IS NULL OR r.valid_until > now());
     IF assignment IS NULL THEN
         INSERT INTO access.role_assignment(id, user_id, organization_id, role, valid_from)
@@ -337,6 +338,8 @@ BEGIN
         END LOOP;
     END;
 
+    -- A system administrator belongs to no organization.
+    PERFORM pg_temp.user_assignment('system_admin', current_setting('demo.system_admin_subject'), 'Sis Admin', 'SYSTEM_ADMIN', NULL);
     PERFORM pg_temp.user_assignment('admin', current_setting('demo.admin_subject'), 'Demo administrator', 'ASSOCIATION_ADMIN', organization);
     PERFORM pg_temp.user_assignment('operator', current_setting('demo.operator_subject'), 'Demo operater', 'OPERATOR', organization);
     warden := pg_temp.user_assignment('warden', current_setting('demo.warden_subject'), 'Demo ribočuvar', 'WARDEN', organization);
