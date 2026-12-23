@@ -58,15 +58,15 @@ function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice
     <button type="button" class="post-icon post-like" :class="{ liked }" :aria-pressed="liked"
       :aria-label="liked ? 'Ne sviđa mi se više' : 'Sviđa mi se'" :title="liked ? 'Ne sviđa mi se više' : 'Sviđa mi se'" @click="toggle">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path
-        d="M12 21s-7.5-4.6-9.6-9.1C1 8.8 2.9 5 6.6 5c2.1 0 3.6 1.2 4.4 2.5h2C13.8 6.2 15.3 5 17.4 5 21.1 5 23 8.8 21.6 11.9 19.5 16.4 12 21 12 21z"/></svg>
+        d="M12 21s-7.5-4.6-9.6-9.1C1 8.8 2.9 5 6.6 5c2.1 0 3.6 1.2 4.4 2.5h2C13.8 6.2 15.3 5 17.4 5 21.1 5 23 8.8 21.6 11.9 19.5 16.4 12 21 12 21z"/></svg><span class="post-icon-label">Sviđa mi se</span>
     </button>
     <button v-if="likes" type="button" class="post-count post-like-count" :aria-label="likesLabel(likes) + ', pogledaj ko'" :title="'Kome se sviđa'"
       @click="showLikers">{{ likes }}</button>
     <button type="button" class="post-icon post-comment-icon" aria-label="Komentiraj" title="Komentiraj" @click="emit('comment')">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path
-        d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l1.9-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg>
+        d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l1.9-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg><span class="post-icon-label">Komentar</span>
     </button>
-    <button v-if="post.comments" type="button" class="post-count post-comment-count"
+    <button v-if="post.comments" type="button" class="post-count post-comment-count" :data-unit="post.comments % 10 === 1 && post.comments % 100 !== 11 ? 'komentar' : 'komentara'"
       :aria-label="post.comments + (post.comments % 10 === 1 && post.comments % 100 !== 11 ? ' komentar' : ' komentara') + ', pogledaj'"
       title="Komentari" @click="emit('comment')">{{ post.comments }}</button>
   </div>

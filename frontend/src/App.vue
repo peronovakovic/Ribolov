@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import AccountLinkAcceptance from './components/AccountLinkAcceptance.vue'
 import InvitationAcceptance from './components/InvitationAcceptance.vue'
 import { captureInvitation } from './shared/api/invitations'
@@ -16,8 +16,8 @@ function accountLinkFinished() { accountLinkToken.value = ''; void refresh() }
 const session = ref<SessionView | null>(null)
 const loading = ref(true)
 const error = ref('')
-// The association's own heading takes the place of the page header while an organization is chosen.
-const workspaceHeader = ref(false)
+// The signed-in application brings its own bar, with the search and its parts, in place of the page header.
+const workspaceShown = computed(() => !!session.value && !loading.value && !error.value && !invitationToken.value && !accountLinkToken.value)
 
 async function refresh() {
   loading.value = true
@@ -37,8 +37,9 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
 </script>
 
 <template>
+  <div id="app-bar"></div>
   <div class="page">
-    <header v-if="!workspaceHeader" class="header">
+    <header v-if="!workspaceShown" class="header">
       <a class="brand" href="/" aria-label="Ribolov početna">Ribolov</a>
       <div v-if="session" class="account">
         <AccountMenu :user-name="session.displayName" :account-url="session.accountUrl" @sign-out="signOut" />
@@ -57,9 +58,9 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', invitationLinkCha
       <a v-else-if="!session" class="primary" href="/oauth2/authorization/keycloak">Prijavite se</a>
       <InvitationAcceptance v-if="invitationToken && !loading" :token="invitationToken" :signed-in="!!session" @finished="invitationFinished" />
       <AccountLinkAcceptance v-if="accountLinkToken && !invitationToken && !loading" :token="accountLinkToken" :signed-in="!!session" @finished="accountLinkFinished" />
-      <AdminWorkspace v-if="session && !loading && !error && !invitationToken && !accountLinkToken" :user-name="session.displayName"
+      <AdminWorkspace v-if="session && workspaceShown" :user-name="session.displayName"
         :account-url="session.accountUrl"
-        @sign-out="signOut" @identity="workspaceHeader = $event" @vue:unmounted="workspaceHeader = false" />
+        @sign-out="signOut" />
     </main>
     <footer>Ribolov · Portal u pripremi</footer>
   </div>

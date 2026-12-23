@@ -41,7 +41,15 @@ Poslije prijave svaki korisnik dolazi na karticu **„Početna”**, prvu u apli
 - nova objava se pojavi prva na početnoj stranici, s porukom „Post je objavljen.”;
 - autor uklanja svoju objavu i ovdje, a administrator udruženja objave svog udruženja.
 
-Ostale kartice (Administracija, Provjera dozvola, Moje dozvole, Web site) su iza nje.
+Od 23.12.2026. Početna je raspoređena kao na društvenim mrežama, u tri kolone:
+
+- **lijevo** su prečice: vlastiti profil, „Moje dozvole” (samo ribolovac), „Moje objave”, „Pronađi udruženje” (otvara pretragu) i udruženja čiji je korisnik član;
+- **u sredini** je polje „Šta ima novo na vodi?” s dugmadima „Fotografija”, „Video” i „Udruženje”, a ispod njega objave. Polje i sva tri dugmeta otvaraju isti prozor „Novi post”. Na Početnoj su autor, udruženje i opis iznad slike, a ispod nje sviđanja i komentari;
+- **desno** ribolovac vidi svaku svoju važeću dozvolu, s dugmetom „Prikaži QR”, i zabrane ribolova na njenim vodama. Svi korisnici vide do četiri udruženja kojih nisu članovi. Klik na udruženje u lijevoj ili desnoj koloni otvara njegovu stranicu, i korisniku bez kartice „Web site”.
+
+Kartica bez podataka se ne prikazuje. Na telefonu su važeća dozvola i zabrane iznad polja za objavu, a plutajući panel je traka preko cijele širine na dnu ekrana.
+
+Kartice (Početna, Administracija, Provjera dozvola, Moje dozvole, Web site) su u traci na vrhu ekrana, uz pretragu i meni naloga. Na telefonu se kartice ne prikazuju ako korisnik ima samo Početnu. Obavještenja i dijeljenje objava ne postoje.
 
 ## Moje objave na profilu
 
@@ -51,7 +59,7 @@ Na ličnom profilu (meni na imenu → „Moj profil”), ispod slike, imena i č
 
 Post se prikazuje na **web stranici označenog udruženja**: kartica „Web site”, odjeljak „Postovi”, prvi na stranici, odmah ispod naziva udruženja. Prikazuje se do 50 najnovijih postova, najnoviji prvi.
 
-Svaki post redom prikazuje:
+Svaki post na toj stranici i na profilima redom prikazuje:
 
 1. slike i video, a video se pušta na stranici. Preko gornjeg dijela slike, kao na Instagramu, stoje mala okrugla profilna slika autora, njegovo ime i, desno, vrijeme objave. Bez profilne slike prikazuju se inicijali;
 2. ispod slike srce („Sviđa mi se”), odmah pored njega broj sviđanja, i oblačić za komentare s brojem komentara pored, kao na Instagramu. Klik na oblačić ili na taj broj otvara komentare i polje za novi; broj se mijenja čim se komentar doda ili ukloni. Klik na broj otvara prozor „Sviđanja” s profilnim slikama i imenima svih kojima se post sviđa, najnoviji prvi; klik na ime otvara profil te osobe;
@@ -63,7 +71,7 @@ Svaki post redom prikazuje:
 
 Na dnu ekrana, u svim dijelovima aplikacije, pluta panel s četiri dugmeta, kao na Instagramu: **Početna** (kućica), **Pretraga** (lupa), **Dodaj post** i **Moj profil**. Profili nemaju dugme „Nazad”; panel vodi svuda.
 
-Lupa otvara polje „Pretražite udruženja i korisnike”. Rezultati se pojavljuju dok se kuca, u dvije grupe:
+Lupa, kao i polje za pretragu u traci na vrhu, otvara polje „Pretražite udruženja i korisnike”. Rezultati se pojavljuju dok se kuca, u dvije grupe:
 
 - **Udruženja** – aktivna udruženja čiji naziv sadrži upisani tekst; klik otvara web stranicu udruženja, i korisniku koji nema karticu „Web site”;
 - **Korisnici** – svi aktivni korisnici čije ime sadrži upisani tekst, najviše 20, sa slikom i brojem objava; klik otvara profil. Deaktivirani nalozi se ne nalaze.

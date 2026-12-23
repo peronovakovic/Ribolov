@@ -4,7 +4,7 @@ import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/acces
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
 import SiteView from '../SiteView.vue'
-import PostFeed from '../PostFeed.vue'
+import HomeView from '../HomeView.vue'
 import AccountMenu from '../AccountMenu.vue'
 import ProfileView from '../ProfileView.vue'
 import AuthorView from '../AuthorView.vue'
@@ -17,9 +17,9 @@ import type { Post } from '../../shared/api/posts'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
 import { activeIdentity, identities, storedIdentity } from '../../shared/api/identity'
-// With an organization chosen this heading replaces the page header, so it carries the user's name and sign-out.
+// The bar at the top carries the brand, or the organization of the chosen role, the search, the parts of the application and the account.
 const props = defineProps<{ userName?: string | null; accountUrl?: string | null }>()
-const emit = defineEmits<{ 'sign-out': []; identity: [shown: boolean] }>()
+const emit = defineEmits<{ 'sign-out': [] }>()
 const contexts = ref<AccessContext[]>([])
 const loading = ref(true)
 const busy = ref(false)
@@ -61,6 +61,16 @@ const siteTarget = ref<string | null>(null)
 const siteAssociation = computed(() => siteTarget.value ?? roleAssociation.value)
 // The floating house returns to the home page from anywhere: a profile, an author's profile or any tab.
 const atHome = computed(() => !profileOpen.value && !authorOpen.value && !searchOpen.value && shownView.value === 'home')
+// A profile or the search stands over the open part, so no part is marked then; choosing one leaves them.
+const atView = (id: View) => !profileOpen.value && !authorOpen.value && !searchOpen.value && shownView.value === id
+function openView(id: View) {
+  profileOpen.value = false
+  authorOpen.value = null
+  searchOpen.value = false
+  if (id !== 'site') siteTarget.value = null
+  view.value = id
+  window.scrollTo({ top: 0 })
+}
 function goHome() {
   profileOpen.value = false
   authorOpen.value = null
@@ -118,7 +128,6 @@ const moderation = computed(() => personal.value ? {} : Object.fromEntries(conte
 // An emblem that fails to load falls back to the initials until another emblem or role is shown.
 const brokenEmblem = ref(false)
 watch(() => selected.value && emblemUrl(selected.value), () => { brokenEmblem.value = false })
-watch(() => !!selected.value, shown => emit('identity', shown), { immediate: true })
 async function refresh() {
   if (busy.value) return
   loading.value = true
@@ -155,8 +164,8 @@ async function reloadOrganization() {
 onMounted(refresh)
 </script>
 <template>
-  <section class="workspace" aria-labelledby="workspace-heading">
-    <div class="section-heading">
+  <Teleport to="#app-bar">
+    <header class="app-bar">
       <div v-if="selected" class="organization-identity">
         <img v-if="emblemUrl(selected) && !brokenEmblem" class="emblem" :src="emblemUrl(selected)!" alt="" @error="brokenEmblem = true">
         <span v-else class="emblem" aria-hidden="true">{{ initials(selected) }}</span>
@@ -165,10 +174,25 @@ onMounted(refresh)
           <span class="role-name">{{ roleNames[selected.role] }}</span>
         </div>
       </div>
-      <h2 v-else id="workspace-heading" :class="{ 'sr-only': heading === 'Vaša ovlaštenja' || personal }">{{ personal ? 'Privatni profil' : heading }}</h2>
-      <div v-if="selected" class="account">
+      <a v-else class="brand" href="/">Ribolov</a>
+      <template v-if="!loading && !error">
+        <button type="button" class="bar-search" :disabled="busy" aria-label="Pretražite udruženja i korisnike" @click="goSearch">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
+          <span>Pretražite udruženja i korisnike</span>
+        </button>
+        <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
+          <button v-for="item in views" :key="item.id" :class="{ active: atView(item.id) }" :aria-current="atView(item.id) ? 'page' : undefined"
+            :disabled="busy" @click="openView(item.id)">{{ item.name }}</button>
+        </nav>
+      </template>
+      <div class="account">
         <AccountMenu :user-name="userName" :account-url="accountUrl" :disabled="busy" @sign-out="emit('sign-out')" />
       </div>
+    </header>
+  </Teleport>
+  <section class="workspace" :class="{ 'at-home': atHome }" aria-labelledby="workspace-heading">
+    <div v-if="!selected" class="section-heading" :class="{ 'sr-only': atHome || heading === 'Vaša ovlaštenja' || personal }">
+      <h2 id="workspace-heading">{{ personal ? 'Privatni profil' : heading }}</h2>
     </div>
     <PostComposer v-if="composerOpen" @published="published" @cancel="composerOpen = false" />
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
@@ -178,11 +202,8 @@ onMounted(refresh)
     <SearchView v-else-if="searchOpen && !loading && !error" @open-association="openAssociation" />
     <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
     <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen && !searchOpen" class="workspace-body">
-      <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
-        <button v-for="item in views" :key="item.id" :class="{ active: shownView === item.id }" :aria-current="shownView === item.id ? 'page' : undefined"
-          :disabled="busy" @click="view = item.id; authorOpen = null; searchOpen = false; siteTarget = item.id === 'site' ? siteTarget : null">{{ item.name }}</button>
-      </nav>
-      <PostFeed v-if="shownView === 'home'" :moderation="moderation" :link-associations="siteAllowed" @open-association="openAssociation" />
+      <HomeView v-if="shownView === 'home'" :key="angler?.id ?? 'none'" :user-name="userName" :angler="angler" :moderation="moderation" :link-associations="siteAllowed"
+        @open-association="openAssociation" @permits="openView('own')" @profile="goProfile" @search="goSearch" />
       <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
       <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" />
       <template v-else-if="administrative.length">

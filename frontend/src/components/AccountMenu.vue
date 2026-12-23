@@ -46,9 +46,9 @@ onBeforeUnmount(() => document.removeEventListener('click', outside))
   <div ref="root" class="account-menu" @keydown="key">
     <button ref="toggle" type="button" class="account-toggle" aria-haspopup="menu" :aria-expanded="open" :disabled="props.disabled"
       @click="show"><template v-if="current"><img v-if="current.emblem && !brokenEmblems[current.id]" class="account-avatar emblem-avatar"
-      :src="current.emblem" alt="" @error="brokenEmblems[current.id] = true"><span v-else class="account-avatar" aria-hidden="true">{{ current.initials }}</span>{{ current.name }}</template>
+      :src="current.emblem" alt="" @error="brokenEmblems[current.id] = true"><span v-else class="account-avatar" aria-hidden="true">{{ current.initials }}</span><span class="account-label">{{ current.name }}</span></template>
       <template v-else><img v-if="photo" class="account-avatar" :src="photo" alt="" @error="brokenPhoto = true"><span v-else
-      class="account-avatar" aria-hidden="true">{{ initials }}</span>{{ props.userName || 'Moj nalog' }}</template><span aria-hidden="true">▾</span></button>
+      class="account-avatar" aria-hidden="true">{{ initials }}</span><span class="account-label">{{ props.userName || 'Moj nalog' }}</span></template><span aria-hidden="true">▾</span></button>
     <div v-if="open" class="account-dropdown" role="menu" aria-label="Moj nalog">
       <template v-if="identities.length">
         <p class="identity-caption" aria-hidden="true">Djelujete kao</p>

@@ -205,7 +205,8 @@ const identityChoices = async page => {
   return names.map(name => name.replace(/\s+/g, ' ').trim())
 }
 const toWork = async page => {
-  await page.locator('.workspace-tabs button').first().waitFor()
+  // A phone hides the tabs while there is only one, before a role is chosen.
+  await page.locator('.workspace-tabs button').first().waitFor({ state: 'attached' })
   if (!await page.locator('.organization-identity').count()) {
     await page.locator('.account-toggle').click()
     const roles = page.getByRole('menuitemradio')
@@ -1013,6 +1014,31 @@ try {
   await house.click()
   await home.getByText('Klen sa Vrbasa').waitFor()
   assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna')
+  // The home page is laid out as on a social network: shortcuts, posts with a field above them that opens the composer.
+  assert.equal(await page.locator('.app-bar').evaluate(bar => getComputedStyle(bar.parentElement).position), 'sticky', 'The bar stays at the top')
+  assert.equal(await page.locator('header.header').count(), 0, 'The bar replaces the page header')
+  await page.locator('.home-composer .home-prompt').click()
+  await page.locator('.post-dialog').waitFor()
+  await page.locator('.post-dialog').getByRole('button', { name: 'Odustani', exact: true }).click()
+  await page.locator('.post-dialog').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.home-permit').count(), 0, 'Without the role of an angler no permit is shown')
+  const klen = home.locator('.post').filter({ hasText: 'Klen sa Vrbasa' })
+  assert.ok(await klen.evaluate(post => post.querySelector('.post-description').getBoundingClientRect().bottom
+    <= post.querySelector('.post-media').getBoundingClientRect().top), 'The text stands above the photo')
+  await page.screenshot({ path: '../.cache/home-desktop.png' })
+  await page.locator('.home-others').getByRole('button', { name: 'Udruženje Una' }).click()
+  await page.locator('.posts.home').waitFor({ state: 'detached' })
+  await page.locator('.workspace-tabs button').first().click()
+  await page.locator('.app-bar .bar-search').click()
+  await page.locator('.search-view').waitFor()
+  assert.equal(await page.locator('.workspace-tabs button.active').count(), 0, 'The search is over the parts')
+  await page.locator('.workspace-tabs button').first().click()
+  await home.getByText('Klen sa Vrbasa').waitFor()
+  assert.equal(await page.locator('.search-view').count(), 0, 'A part closes the search')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/home-mobile.png' })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The home page fits a phone')
+  await page.setViewportSize({ width: 1440, height: 1100 })
   // The panel's last button, the user's photo or initials, opens their own profile; the house leaves it.
   const panel = page.getByRole('navigation', { name: 'Brza navigacija' })
   assert.deepEqual(await panel.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
@@ -1753,6 +1779,8 @@ try {
   await page.getByRole('button', { name: 'Potvrdi objavu', exact: true }).click()
   await checkText(page, 'Zabrana je objavljena i odmah važi.')
   assert.deepEqual(calls.at(-1).body, { areaId: uuid(31), firstDay: null, lastDay: shiftDay(businessToday, 12), reason: 'Zagađenje nakon izlivanja' })
+  // The message appears before the list is read again.
+  await page.locator('tr.ban-active').first().waitFor()
   assert.equal(await page.locator('tr.ban-active').count(), 1, 'The ban in effect is marked')
   assert.match(await page.locator('tbody tr').first().innerText(), /Vrbas – donji tok[\s\S]*Na snazi/, 'Bans in effect come first')
   await page.screenshot({ path: '../.cache/bans-admin.png', fullPage: true })
@@ -2316,6 +2344,22 @@ try {
   await checkText(page, 'Zamijenjena dozvolom ' + wardenPermit.number)
   await page.getByText('Razlog: Ispravka prezimena', { exact: false }).waitFor()
   assert.equal(await page.locator('.angler-qr').count(), 1, 'An earlier permit has no QR to show')
+  // On the home page the valid permit and the ban in its waters come before the posts, and the QR opens for the warden.
+  await page.locator('.workspace-tabs button').first().click()
+  await page.locator('.home-ban').getByText('Mrijest mladice').waitFor()
+  assert.equal(await page.locator('.home-permit').count(), 1, 'Only the valid permit is shown')
+  await page.screenshot({ path: '../.cache/home-angler-mobile.png' })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The home page of an angler fits a phone')
+  await page.getByRole('button', { name: 'Prikaži QR', exact: true }).click()
+  assert.equal(await readQr(page, '.home-qr-code svg'), 'RIBOLOV:DOZ:1:' + wardenPermit.number)
+  await page.screenshot({ path: '../.cache/home-angler-qr.png' })
+  await page.locator('.home-qr').getByRole('button', { name: 'Zatvori', exact: true }).click()
+  assert.equal(await page.locator('.home-qr').count(), 0)
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  await page.screenshot({ path: '../.cache/home-angler-desktop.png' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.workspace-tabs button').nth(1).click()
+  await own.waitFor()
   // Printing shows the permit document alone.
   await page.evaluate(() => { window.print = () => {} })
   await own.getByRole('button', { name: 'Štampaj dokument', exact: true }).click()

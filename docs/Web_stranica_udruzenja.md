@@ -1,6 +1,6 @@
 # Administracija i web stranica udruženja
 
-Od 16.12.2026. aplikacija poslije prijave ima dva glavna dijela, kao dva taba ispod zaglavlja.
+Od 16.12.2026. aplikacija poslije prijave ima više dijelova, kao tabove u traci na vrhu ekrana.
 
 | Tab | Ko ga vidi | Šta sadrži |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ Od 16.12.2026. aplikacija poslije prijave ima dva glavna dijela, kao dva taba is
 | „Moje dozvole” | Ribolovac | Vlastite dozvole s QR kodom; vidi [Portal ribolovca](Portal_ribolovca.md). |
 | „Web site” | Administrator udruženja | Stranica udruženja, samo za čitanje, uz [postove](Postovi.md) koje svako može objaviti. |
 
-Od 17.12.2026. karticu „Web site” vidi samo korisnik koji je administrator bar jednog udruženja. Korisnik bez ijedne uloge vidi samo „Početna”. Korisnik s više uloga bira ulogu u zaglavlju; „Web site” se tada otvara na udruženju te uloge.
+Od 17.12.2026. karticu „Web site” vidi samo korisnik koji je administrator bar jednog udruženja. Korisnik bez ijedne uloge vidi samo „Početna”. Korisnik s više uloga bira ulogu u meniju naloga, u gornjem desnom uglu; „Web site” se tada otvara na udruženju te uloge.
 
 ## Web stranica
 
