@@ -79,7 +79,9 @@ try{
  web=createServer(async(req,res)=>{
   if(/^\/(api|oauth2|login|logout)(\/|$)/.test(req.url)){
    const upstream=request({hostname:'127.0.0.1',port:8080,path:req.url,method:req.method,headers:req.headers},reply=>{res.writeHead(reply.statusCode,reply.headers);reply.pipe(res)})
-   upstream.on('error',()=>{res.writeHead(502);res.end()});req.pipe(upstream);return
+   // The browser may leave, or the backend stop, while a response is still on its way.
+   upstream.on('error',()=>{if(res.headersSent){res.destroy();return}res.writeHead(502);res.end()})
+   res.on('close',()=>upstream.destroy());req.pipe(upstream);return
   }
   try{
    const path=resolve(dist,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname))
@@ -105,7 +107,9 @@ try{
  const page=await browser.newPage()
  await authenticate(page);await assertSession(page)
  for(let renewal=0;renewal<2;renewal++){await authenticate(page,true);await assertSession(page)}
- await page.getByRole('button',{name:'Odjava',exact:true}).click()
+ // Signing out is an item of the account menu in the header.
+ await page.locator('.account-toggle').click()
+ await page.getByRole('menu',{name:'Moj nalog'}).getByRole('menuitem',{name:'Odjava',exact:true}).click()
  await page.getByRole('link',{name:'Prijavite se',exact:true}).waitFor()
  assert.equal(await page.evaluate(async()=> (await fetch('/api/v1/session')).status),401)
  console.log('PASS: real Keycloak password login without OTP, signed email claims, renewal, CSRF, no automatic grants, federated logout')
