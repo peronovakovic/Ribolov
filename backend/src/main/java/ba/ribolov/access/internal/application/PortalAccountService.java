@@ -58,6 +58,23 @@ class PortalAccountService implements PortalAccounts {
         return email;
     }
 
+    public void requireSiteReader(Caller caller) {
+        if (caller == null || caller.issuer() == null || caller.issuer().isBlank() || caller.subject() == null || caller.subject().isBlank())
+            throw new AccessDeniedException("Identitet nije potvrđen.");
+        if (databaseContext) {
+            // No role, address or link counts: only the identity and the site mode of this transaction.
+            em.createNativeQuery("""
+                    select set_config('ribolov.issuer', :issuer, true), set_config('ribolov.subject', :subject, true),
+                           set_config('ribolov.site_reader', 'on', true), set_config('ribolov.own_account', '', true),
+                           set_config('ribolov.verified_email', '', true),
+                           set_config('ribolov.auth_time', '', true), set_config('ribolov.assignment_id', '', true),
+                           set_config('ribolov.operation_assignment_id', '', true), set_config('ribolov.invitation_hash', '', true),
+                           set_config('ribolov.account_invitation_hash', '', true)
+                    """).setParameter("issuer", caller.issuer()).setParameter("subject", caller.subject()).getSingleResult();
+        }
+        // A deactivated local account is refused by the row policies of the site, which then show it nothing.
+    }
+
     public RoleAssignment ensureAngler(Caller caller, Instant now) {
         // Serialize creation of the same issuer/subject across simultaneous requests.
         if (databaseContext) em.createNativeQuery("select pg_advisory_xact_lock(hashtextextended(:identity, 0))")

@@ -4,7 +4,8 @@ export type Role = 'SYSTEM_ADMIN' | 'MINISTRY_ANALYST' | 'FEDERATION_ANALYST'
 export interface AccessContext {
   id: string
   role: Role
-  organization: { id: string; name: string } | null
+  /** `emblemUpdatedAt` is when the organization's emblem was last set; absent or null when it has none. */
+  organization: { id: string; name: string; emblemUpdatedAt?: string | null } | null
   validFrom: string
   validUntil: string | null
   /** Areas where a warden may work right now; empty for every other role. */
@@ -33,7 +34,14 @@ function isContext(value: unknown): value is AccessContext {
   if (!Array.isArray(value.areas) || !value.areas.every(area => isRecord(area) && typeof area.id === 'string'
       && typeof area.name === 'string' && (area.validUntil === null || typeof area.validUntil === 'string'))) return false
   return value.organization === null || (isRecord(value.organization)
-    && typeof value.organization.id === 'string' && typeof value.organization.name === 'string')
+    && typeof value.organization.id === 'string' && typeof value.organization.name === 'string'
+    && (value.organization.emblemUpdatedAt == null || typeof value.organization.emblemUpdatedAt === 'string'))
+}
+
+/** The address of the emblem of the context's organization; it changes with every new emblem, so the browser may keep it. */
+export function emblemUrl(context: AccessContext): string | null {
+  const updated = context.organization?.emblemUpdatedAt
+  return updated ? '/api/v1/access-contexts/' + context.id + '/emblem?v=' + encodeURIComponent(updated) : null
 }
 
 export async function loadAccessContexts(): Promise<AccessContext[]> {

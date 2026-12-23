@@ -47,7 +47,7 @@ class AdministrationTests {
         assertThat(service.events(caller, context.getId(), 0).items()).hasSize(3);
         assertThat(service.history(caller, context.getId(), association.id())).hasSize(1);
         assertThatThrownBy(() -> service.createOrganization(caller, context.getId(),
-                new OrganizationManagement.Create("Pogrešno", OrganizationType.ASSOCIATION, null, null, ministry.id()), "Test"))
+                new OrganizationManagement.Create("Pogrešno", OrganizationType.FEDERATION, null, null, federation.id()), "Test"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -83,6 +83,12 @@ class AdministrationTests {
         var grant = service.grant(caller("admin"), context.getId(),
                 new AdminViews.Grant(target.getId(), mine.getId(), Role.OPERATOR, null, null, "Dodjela operatera"));
         assertThat(grant.organization().id()).isEqualTo(mine.getId());
+        // The roles of one organization are listed on their own, and never those of another one's.
+        var system = context(Role.SYSTEM_ADMIN, null, "system");
+        assertThat(service.assignments(caller("system"), system.getId(), 0, mine.getId()).items())
+                .extracting(AdminViews.Assignment::role).containsExactlyInAnyOrder(Role.ASSOCIATION_ADMIN, Role.OPERATOR);
+        assertThat(service.assignments(caller("system"), system.getId(), 0, foreign.getId()).items()).isEmpty();
+        assertThat(service.assignments(caller("admin"), context.getId(), 0, foreign.getId()).items()).isEmpty();
         var revoked = service.revoke(caller("admin"), context.getId(), grant.id(), new AdminViews.Revoke(grant.version(), "Prestanak ovlaštenja"));
         assertThat(revoked.revokedAt()).isNotNull();
     }

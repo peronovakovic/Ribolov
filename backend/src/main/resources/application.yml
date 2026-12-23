@@ -21,6 +21,11 @@ spring:
     password: ${MIGRATION_PASSWORD}
     default-schema: platform
     create-schemas: true
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 101MB
+      file-size-threshold: 1MB
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
@@ -42,6 +47,9 @@ management:
         enabled: true
       show-details: never
 ribolov:
+  media:
+    # The photos and videos of posts; one directory, kept with the backups of the database.
+    directory: ${MEDIA_DIRECTORY:.cache/media}
   web-url: ${WEB_URL}
   security:
     issuer: ${OIDC_ISSUER}

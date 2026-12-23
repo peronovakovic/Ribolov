@@ -1,6 +1,8 @@
 export interface SessionView {
   subject: string
   displayName: string | null
+  /** The identity provider's page where the user changes their password; null when unknown. */
+  accountUrl: string | null
 }
 
 export async function loadSession(): Promise<SessionView | null> {
@@ -11,7 +13,8 @@ export async function loadSession(): Promise<SessionView | null> {
   if (typeof data !== 'object' || data === null || !('subject' in data) || typeof data.subject !== 'string') {
     throw new Error('Primljen je neočekivan odgovor. Pokušajte ponovo.')
   }
-  return { subject: data.subject, displayName: 'displayName' in data && typeof data.displayName === 'string' ? data.displayName : null }
+  return { subject: data.subject, displayName: 'displayName' in data && typeof data.displayName === 'string' ? data.displayName : null,
+    accountUrl: 'accountUrl' in data && typeof data.accountUrl === 'string' && /^https?:\/\//.test(data.accountUrl) ? data.accountUrl : null }
 }
 
 export async function logout(): Promise<void> {

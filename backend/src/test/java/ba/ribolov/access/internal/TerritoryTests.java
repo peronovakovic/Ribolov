@@ -169,6 +169,39 @@ class TerritoryTests {
     }
 
     @Test
+    void areasListTheirResponsibleWardensSeveralPerArea() throws Exception {
+        var sys = context(Role.SYSTEM_ADMIN, null, "system");
+        var a = organization("Udruženje A", OrganizationType.ASSOCIATION);
+        var b = organization("Udruženje B", OrganizationType.ASSOCIATION);
+        var adminA = context(Role.ASSOCIATION_ADMIN, a, "admin-a");
+        var adminB = context(Role.ASSOCIATION_ADMIN, b, "admin-b");
+        var first = context(Role.WARDEN, a, "warden-first");
+        var second = context(Role.WARDEN, a, "warden-second");
+        var vrbas = area("Vrbas", a);
+        var pliva = area("Pliva", a);
+        service.grant(caller("admin-a"), adminA.getId(), new TerritoryService.Grant(first.getId(), vrbas.getId(), null, null, "Raspored"));
+        var replaced = service.grant(caller("admin-a"), adminA.getId(), new TerritoryService.Grant(second.getId(), vrbas.getId(), null, null, "Raspored"));
+        service.grant(caller("admin-a"), adminA.getId(), new TerritoryService.Grant(second.getId(), pliva.getId(), Instant.now().plusSeconds(3600), null, "Smjena"));
+
+        var rows = service.areasWithWardens(caller("admin-a"), adminA.getId(), "", 0).items();
+        assertThat(rows).extracting(TerritoryService.AreaRow::name).containsExactly("Pliva", "Vrbas");
+        assertThat(rows.get(1).wardens()).extracting(w -> w.warden().displayName()).containsExactly("warden-first", "warden-second");
+        assertThat(rows.get(0).wardens()).singleElement().satisfies(w -> assertThat(w.status()).isEqualTo("SCHEDULED"));
+
+        // A revoked authorization leaves the column; the area's jurisdiction is unchanged.
+        service.revoke(caller("admin-a"), adminA.getId(), replaced.id(), new AdminViews.Revoke(replaced.version(), "Premještaj"));
+        assertThat(service.areasWithWardens(caller("admin-a"), adminA.getId(), "Vrbas", 0).items()).singleElement()
+                .satisfies(row -> assertThat(row.wardens()).extracting(w -> w.warden().displayName()).containsExactly("warden-first"));
+        assertThat(service.areasWithWardens(caller("system"), sys.getId(), "", 0).items()).hasSize(2);
+        assertThat(service.areasWithWardens(caller("admin-b"), adminB.getId(), "", 0).items()).isEmpty();
+
+        mvc.perform(get("/api/v1/admin/areas").param("search", "Vrbas").header("X-Access-Context", adminA.getId())
+                        .with(oidcLogin().idToken(t -> t.subject("admin-a").claim("iss", ISSUER).claim("auth_time", Instant.now().getEpochSecond()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].wardens[0].warden.displayName").value("warden-first"))
+                .andExpect(jsonPath("$.items[0].wardens[0].status").value("ACTIVE"));
+    }
+
+    @Test
     void wardenWorksOnlyWhileAuthorizationRoleAndJurisdictionAreInEffect() {
         var sys = context(Role.SYSTEM_ADMIN, null, "system");
         var a = organization("Udruženje A", OrganizationType.ASSOCIATION);

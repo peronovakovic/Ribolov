@@ -9,7 +9,8 @@ server {
     listen 80;
     server_name _;
     server_tokens off;
-    client_max_body_size 10m;
+    # Posts carry photos and videos: up to 100 MB in one post.
+    client_max_body_size 101m;
 
     # Docker's resolver lets nginx start before the other containers and follow their restarts.
     resolver 127.0.0.11 valid=10s ipv6=off;

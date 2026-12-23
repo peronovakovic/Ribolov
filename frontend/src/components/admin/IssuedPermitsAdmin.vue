@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { AccessContext } from '../../shared/api/access'
-import { roleNames } from '../../shared/api/access'
 import { ApiError, dateLabel, instantOrNull } from '../../shared/api/admin'
 import type { Page } from '../../shared/api/admin'
 import { amountLabel } from '../../shared/api/membership'
@@ -10,10 +9,11 @@ import { durations } from '../../shared/api/permits'
 import { coverages, issuedPermitsRequest, permitStates, verdicts } from '../../shared/api/issuedPermits'
 import type { PermitArea, PermitBan, PermitCheck, PermitDetails, PermitState, PermitView } from '../../shared/api/issuedPermits'
 import PermitDocument from '../PermitDocument.vue'
+import PeopleAdmin from './PeopleAdmin.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'check' | 'details' | 'document' | 'revoke' | 'replace'
+type Form = '' | 'check' | 'details' | 'person' | 'document' | 'revoke' | 'replace'
 const rows = ref<PermitView[]>([])
 const search = ref('')
 const stateFilter = ref<PermitState | ''>('')
@@ -120,7 +120,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section aria-label="Izdate dozvole">
-    <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name }}</p>
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>
@@ -137,7 +136,10 @@ onBeforeUnmount(() => controller?.abort())
       <button class="primary compact" :disabled="busy" @click="checkForm()">Provjeri dozvolu</button>
     </div>
 
-    <section v-if="form" class="editor" aria-label="Dozvola">
+    <!-- People have no tab of their own; a corrected name and the new identity check are made from the permit. -->
+    <PeopleAdmin v-if="form === 'person' && current" :context="context" :person-id="current.person.id" back-label="Nazad na dozvolu"
+      @close="details && open(details.permit.id)" @busy="busy = $event; emit('busy', $event)" />
+    <section v-else-if="form" class="editor" aria-label="Dozvola">
       <form v-if="form === 'check'" @submit.prevent="check">
         <fieldset :disabled="busy">
           <h3>Provjera dozvole</h3>
@@ -176,7 +178,8 @@ onBeforeUnmount(() => controller?.abort())
           <h3>Dozvola broj {{ current.number }} · {{ permitStates[current.state] }}</h3>
           <ul class="history-list">
             <li><strong>Nosilac {{ current.holder }}</strong><span>Rođen/a {{ calendarDate(current.person.birthDate) }}</span>
-              <span v-if="current.holder !== current.person.firstName + ' ' + current.person.lastName">U evidenciji sada: {{ current.person.firstName }} {{ current.person.lastName }}</span></li>
+              <span v-if="current.holder !== current.person.firstName + ' ' + current.person.lastName">U evidenciji sada: {{ current.person.firstName }} {{ current.person.lastName }}</span>
+              <button type="button" class="text-button" :disabled="busy" @click="form = 'person'">Podaci o osobi</button></li>
             <li><strong>{{ current.product.name }}</strong><span>{{ durations[current.product.duration] }} · {{ current.product.areas.map(area => area.name).join(', ') }}</span></li>
             <li><strong>Važi od {{ dateLabel(current.startsAt) }} do {{ dateLabel(current.endsAt) }}</strong><span>Iznos: {{ amountLabel(current.amount) }}</span></li>
             <li><strong>Izdata</strong><span>{{ dateLabel(current.issuedAt) }} · {{ details.issuedBy }}</span></li>
@@ -196,8 +199,8 @@ onBeforeUnmount(() => controller?.abort())
             <button class="secondary compact" @click="form = ''; details = undefined">Zatvori</button>
           </div>
           <small v-if="!isAdministrator && revocable">Dozvolu opoziva i zamjenjuje administrator udruženja.</small>
-          <small v-else-if="revocable && renamed && current.person.identityStatus !== 'VERIFIED'">Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u kartici „Osobe”.</small>
-          <small v-else-if="revocable && !renamed">Zamjena dozvole prenosi ispravljeno ime na novu dozvolu; ime se prvo ispravlja u kartici „Osobe”.</small>
+          <small v-else-if="revocable && renamed && current.person.identityStatus !== 'VERIFIED'">Ime je ispravljeno u evidenciji. Prije zamjene dozvole identitet osobe se ponovo provjerava u podacima o osobi.</small>
+          <small v-else-if="revocable && !renamed">Zamjena dozvole prenosi ispravljeno ime na novu dozvolu; ime se prvo ispravlja u podacima o osobi.</small>
         </template>
         <p v-else-if="!error" role="status">Učitavanje dozvole…</p>
       </template>

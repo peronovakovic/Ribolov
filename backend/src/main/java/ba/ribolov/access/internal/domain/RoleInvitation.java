@@ -55,7 +55,7 @@ public class RoleInvitation {
             (invitedBy.getRole()==Role.SYSTEM_ADMIN
                 ? role==Role.MINISTRY_ANALYST || role==Role.FEDERATION_ANALYST || role==Role.ASSOCIATION_ADMIN
                 : invitedBy.getRole()==Role.ASSOCIATION_ADMIN && invitedBy.getOrganization().getId().equals(organization.getId())
-                  && (role==Role.OPERATOR || role==Role.WARDEN));
+                  && (role==Role.OPERATOR || role==Role.WARDEN || role==Role.ASSOCIATION_ADMIN));
     }
     public void accept(RoleAssignment assignment, Instant now) {
         if(!pendingAt(now)) throw new IllegalStateException("Poziv više nije važeći.");

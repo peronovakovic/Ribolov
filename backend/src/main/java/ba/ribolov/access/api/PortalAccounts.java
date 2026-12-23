@@ -46,4 +46,14 @@ public interface PortalAccounts {
      * @return the angler assignment, whose user is the caller's local account
      */
     RoleAssignment requireAngler(Caller caller, UUID contextId);
+
+    /**
+     * Binds the current read-only transaction to the caller's identity, with no role selected, for the public web site of
+     * associations: row policies then show what any signed-in user may see of an active association and nothing else.
+     *
+     * A deactivated local account is bound as well, but the row policies show it nothing.
+     *
+     * @throws AccessDeniedException without a verified identity
+     */
+    void requireSiteReader(Caller caller);
 }

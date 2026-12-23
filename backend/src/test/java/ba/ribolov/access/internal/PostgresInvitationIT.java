@@ -55,6 +55,22 @@ class PostgresInvitationIT {
   assertThat(count("SELECT count(*) FROM access.role_assignment r JOIN access.application_user u ON u.id=r.user_id WHERE u.subject='"+subject+"'")).isEqualTo(1);
   assertThatThrownBy(()->service.accept(recipient(),tokens.token(i.id()))).isInstanceOf(IllegalStateException.class);
  }
+ @Test void associationAdministratorInvitesAnotherAdministratorOnlyOfTheirAssociation() throws Exception {
+  var i=create(admin,adminContext,a,Role.ASSOCIATION_ADMIN);
+  assertThat(service.accept(recipient(),tokens.token(i.id())).role()).isEqualTo(Role.ASSOCIATION_ADMIN);
+  assertThatThrownBy(()->create(admin,adminContext,b,Role.ASSOCIATION_ADMIN)).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+  // The database refuses it as well, without the application's check.
+  try(var c=runtime.getConnection()){
+   c.setAutoCommit(false);
+   try(var s=c.createStatement()){
+    s.execute("SELECT set_config('ribolov.issuer','"+ISSUER+"',true),set_config('ribolov.subject','"+admin+"',true),set_config('ribolov.assignment_id','"+adminContext+"',true),set_config('ribolov.auth_time','"+Instant.now().getEpochSecond()+"',true)");
+    String insert="INSERT INTO access.role_invitation(id,email,role,organization_id,invited_by_id,token_hash,created_at,expires_at,next_attempt_at)"
+     +" VALUES (gen_random_uuid(),'x@example.test','ASSOCIATION_ADMIN','%s','"+adminContext+"',md5(random()::text),now(),now()+interval '48 hours',now())";
+    assertThat(s.executeUpdate(insert.formatted(a))).isEqualTo(1);
+    assertThatThrownBy(()->s.executeUpdate(insert.formatted(b))).isInstanceOf(SQLException.class).hasMessageContaining("row-level security");
+   } finally {c.rollback();}
+  }
+ }
  @Test void systemInvitationAndBackgroundDeliveryUseRestrictedRelations() {
   var i=create(sys,sysContext,a,Role.ASSOCIATION_ADMIN);
   assertThat(delivery.deliverNext()).isTrue();verify(mail).send(eq("member@example.test"),anyString(),contains("#invite="+tokens.token(i.id())));
@@ -82,7 +98,7 @@ class PostgresInvitationIT {
   assertThat(count("SELECT count(*) FROM access.administration_event WHERE action='INVITATION_ACCEPTED' AND organization_id='"+a+"'")).isEqualTo(1);
  }
  @Test void failedAuditRollsBackInvitationAndNoMailIsSent() throws Exception {
-  assertThatThrownBy(()->service.create(caller(admin),adminContext,new InvitationService.Create("member@example.test",Role.OPERATOR,a,null," "))).isInstanceOf(IllegalArgumentException.class);
+  assertThatThrownBy(()->service.create(caller(admin),adminContext,new InvitationService.Create("member@example.test",Role.OPERATOR,a,null,"x".repeat(1001)))).isInstanceOf(IllegalArgumentException.class);
   assertThat(count("SELECT count(*) FROM access.role_invitation WHERE organization_id='"+a+"'")).isZero();
   assertThat(delivery.deliverNext()).isFalse();verifyNoInteractions(mail);
  }

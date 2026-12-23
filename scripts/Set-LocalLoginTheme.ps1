@@ -57,17 +57,36 @@ try {
     $totp.enabled = $false
     $totp.defaultAction = $false
     Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov/authentication/required-actions/CONFIGURE_TOTP" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($totp | ConvertTo-Json -Depth 10))) | Out-Null
+    # With e-mail verification on, Keycloak 26.7 registers a user without a password and asks for it right after the
+    # verification link; without this action the user is signed in once and never gets a password.
+    # Windows PowerShell returns a JSON array as one object; assigned first, the pipe below goes through its items.
+    $unregistered = Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/authentication/unregistered-required-actions" -Headers $headers
+    foreach ($alias in 'VERIFY_EMAIL', 'UPDATE_PASSWORD') {
+        $missing = $unregistered | Where-Object { $_.providerId -eq $alias } | Select-Object -First 1
+        if ($missing) {
+            $register = @{ providerId = $missing.providerId; name = $missing.name } | ConvertTo-Json
+            Invoke-RestMethod -Method Post -Uri "$idpUrl/admin/realms/ribolov/authentication/register-required-action" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($register)) | Out-Null
+        }
+        $action = Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/authentication/required-actions/$alias" -Headers $headers
+        if (-not $action.enabled) {
+            $action.enabled = $true
+            Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov/authentication/required-actions/$alias" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($action | ConvertTo-Json -Depth 10))) | Out-Null
+        }
+    }
     # The built-in flow still asks for an OTP from anyone who has one configured, so existing OTP setups are removed.
     $removed = 0
     for ($first = 0; ; $first += 100) {
-        $users = @(Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/users?briefRepresentation=false&first=$first&max=100" -Headers $headers)
+        # Assigned before use, so that a JSON array becomes its items in Windows PowerShell too.
+        $page = Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/users?briefRepresentation=false&first=$first&max=100" -Headers $headers
+        $users = @($page | ForEach-Object { $_ })
         foreach ($user in $users) {
             $actions = @($user.requiredActions | Where-Object { $_ -ne 'CONFIGURE_TOTP' })
             if (@($user.requiredActions).Count -ne $actions.Count) {
                 $update = @{ requiredActions = $actions } | ConvertTo-Json -Depth 5
                 Invoke-RestMethod -Method Put -Uri "$idpUrl/admin/realms/ribolov/users/$($user.id)" -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($update)) | Out-Null
             }
-            foreach ($credential in @(Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/users/$($user.id)/credentials" -Headers $headers | Where-Object { $_.type -eq 'otp' })) {
+            $credentials = Invoke-RestMethod -Uri "$idpUrl/admin/realms/ribolov/users/$($user.id)/credentials" -Headers $headers
+            foreach ($credential in @($credentials | Where-Object { $_.type -eq 'otp' })) {
                 Invoke-RestMethod -Method Delete -Uri "$idpUrl/admin/realms/ribolov/users/$($user.id)/credentials/$($credential.id)" -Headers $headers | Out-Null
                 $removed++
             }

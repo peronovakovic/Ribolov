@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { AccessContext } from '../../shared/api/access'
-import { roleNames } from '../../shared/api/access'
 import { ApiError, dateLabel } from '../../shared/api/admin'
 import type { Page } from '../../shared/api/admin'
 import { newOperationKey } from '../../shared/api/billing'
@@ -65,7 +64,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section class="inspections" :aria-label="isWarden ? 'Moje kontrole' : 'Kontrole na terenu'">
-    <p v-if="!isWarden" class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name }}</p>
     <div class="admin-toolbar">
       <p>{{ isWarden ? 'Kontrole koje ste sačuvali. Ispravku ili naknadni podatak dodajte kao dopunu.'
         : 'Kontrole ribočuvara udruženja. Nalaz je zapažanje ribočuvara, a ne utvrđen prekršaj. Sačuvana kontrola se ne mijenja.' }}</p>

@@ -32,6 +32,7 @@ Sve mutacije i njihov audit izvršavaju se u istoj transakciji. Audit ima autora
 | Pregled organizacija | Sve organizacije | Samo aktivno izabrano udruženje |
 | Kreiranje organizacije | Ministarstvo, Savez, udruženje | Nije dostupno |
 | Naziv i kontakti | Sve aktivne organizacije | Vlastito udruženje |
+| Grb | Sve aktivne organizacije | Vlastito udruženje |
 | Pripadnost i njena historija | Da | Nije dostupno |
 | Pozivanje korisnika | Analitičar/administrator | Operater/ribočuvar svog udruženja |
 | Ime i aktivnost lokalnog korisnika | Da, uz zaštitu sistemskih administratora | Nije dostupno |
@@ -45,9 +46,23 @@ Sistemska uloga i uloga ribolovca nisu dostupne za dodjelu kroz ovaj API. Uloga 
 
 Svaki zahtjev bira tačno jednu vlastitu važeću dodjelu kroz `X-Access-Context`. Privilegije različitih uloga se ne sabiraju. Web pri promjeni konteksta uklanja prethodne podatke i obrazac. Aktivnost naloga, organizacije i dodjele provjerava se pri svakom zahtjevu.
 
-Promjena pripadnosti zatvara prethodni period i kreira novu JPA vezu. Dopušteni su Savez → Ministarstvo i udruženje → Savez, s najviše jednim roditeljem u trenutku. Može početi odmah ili u budućnosti; retroaktivni upis i druga paralelna zakazana promjena se odbijaju. Tip organizacije se ne mijenja.
+Promjena pripadnosti zatvara prethodni period i kreira novu JPA vezu. Dopušteni su Savez → Ministarstvo, udruženje → Savez i udruženje → Ministarstvo (kad udruženje ne pripada savezu, V032), s najviše jednim roditeljem u trenutku. Može početi odmah ili u budućnosti; retroaktivni upis i druga paralelna zakazana promjena se odbijaju. Tip organizacije se ne mijenja.
 
 Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-administrator). Ostali nalozi i nove uloge nastaju kroz [jednokratne pozive](Pozivi_i_prijava.md), nakon potvrđene adrese i prihvatanja. Ručni unos OIDC subject-a i dodjela preko korisničkog UUID-a više nisu dostupni kroz HTTP/web.
+
+## Kao ko korisnik djeluje
+
+Meni u gornjem desnom uglu pokazuje kao ko korisnik trenutno djeluje: kao organizacija svoje uloge (naziv i grb, npr. „Demo udruženje Drina”) ili privatno (ime i slika). U padajućoj listi, pod „Djelujete kao”, bira privatni profil ili neku od svojih uloga; izabrana je označena kvačicom. Privatno nema zaglavlja organizacije, kartica „Administracija” i „Web site” ni uklanjanja tuđih objava kao administrator; vide se početna strana i vlastite dozvole. Nakon prijave korisnik uvijek djeluje privatno; izabrana uloga ostaje pri ponovnom učitavanju stranice dok traje i do odjave. Plutajući panel prati izbor: dok korisnik djeluje kao udruženje, posljednje dugme pokazuje grb i otvara stranicu udruženja („Profil udruženja”), a privatno ili na sistemskom nivou pokazuje korisnikovu sliku i otvara „Moj profil”. Ova lista zamjenjuje raniji izbor „Aktivna uloga” ispod naziva organizacije.
+
+## Administrator udruženja iz formulara „Uredi”
+
+Kada administrator sistema otvori „Uredi” na udruženju, ispod podataka udruženja vidi dio **„Administrator udruženja”**: trenutne administratore udruženja (ime i od kada) i polje za adresu e-pošte novog administratora i opcioni razlog. Dugme „Pozovi administratora” šalje poziv za ulogu administratora tog udruženja, isto kao kartica „Pozivi”. Uloga se nikad ne dodjeljuje direktno: korisnik postaje administrator tek kada prihvati poziv (važi 48 sati) uz potvrđenu adresu i svježu prijavu. Poziv se prati i opoziva u kartici „Pozivi”.
+
+## Administrator udruženja postavlja administratore i ribočuvare iz „Članstva”
+
+Kada administrator udruženja otvori odobreno članstvo u kartici „Članstvo”, ispod podataka vidi dio **„Uloga u udruženju”** s dugmadima „Postavi za: administrator udruženja” i „Postavi za: ribočuvar”. Upiše adresu e-pošte (predložena je adresa iz podataka o osobi) i, po želji, razlog, pa „Pošalji poziv”. Član dobija ulogu tek kada prihvati poziv svojim nalogom (važi 48 sati). Ribočuvaru se područja kontrole dodjeljuju u kartici „Područja” („Dodaj ribočuvara”). Ispod je spisak **„Pozivi na čekanju”** udruženja (adresa, uloga, rok važenja); svaki poziv administrator može opozvati, uz opcioni razlog, npr. kada je poslan na pogrešnu adresu. Opozvan poziv odmah prestaje važiti.
+
+Administrator udruženja tako smije pozvati i drugog administratora **svog** udruženja (migracija V029: `access.admin_can_invite_role`, politike `invitation_insert` i `invitation_update`, `access.invitation_author_valid`). Direktna dodjela ili opoziv uloge administratora udruženja i dalje ostaju sistemskom nivou.
 
 ## Sigurnost i migracije
 
@@ -75,7 +90,9 @@ Prvi SYS nalog postavlja se kontrolisanim [bootstrap postupkom](Razvoj.md#prvi-a
 
 Primalac koristi `POST /api/v1/invitations/preview` i `POST /api/v1/invitations/accept`.
 
-Sve liste imaju stranice od 50 zapisa, indeks od nule i `hasNext`; historija pripadnosti ima limit od 1000 zapisa. Organizacije i korisnici podržavaju pretragu naziva/imena. Svaki upis traži razlog. Vrijeme se prenosi kao UTC instant; obrazac jasno prikazuje lokalnu vremensku zonu uređaja.
+Sve liste imaju stranice od 50 zapisa, indeks od nule i `hasNext`; historija pripadnosti ima limit od 1000 zapisa. Organizacije i korisnici podržavaju pretragu naziva/imena. Svaki upis traži razlog, osim poziva za ulogu, njegovog opoziva i ponovnog slanja: bez razloga historija promjena bilježi „Razlog nije naveden.” Vrijeme se prenosi kao UTC instant; obrazac jasno prikazuje lokalnu vremensku zonu uređaja.
+
+Grb organizacije je jedna PNG, JPEG ili WebP slika do 256 KB. Tip se određuje iz sadržaja slike, a ne iz naziva datoteke ili zaglavlja zahtjeva, pa SVG i druge datoteke nisu dozvoljene. Postavlja se, mijenja i uklanja u obrascu „Uredi organizaciju” (`PUT /api/v1/admin/organizations/{id}/emblem`), uz isti razlog i svježu prijavu kao ostale izmjene. Svaka promjena povećava verziju organizacije i bilježi se kao „Promjena grba”. Slika se čuva u tabeli `organizations.organization_emblem` (migracija V019), odvojeno od organizacije, s RLS pravilima istim kao za izmjenu organizacije. Svako ovlaštenje u organizaciji vidi njen grb uz naziv (`GET /api/v1/access-contexts/{id}/emblem`). Organizacija bez grba prikazuje inicijale naziva.
 
 Web prikazuje aktivnu ulogu, organizacije, korisnike, dodjele i historiju promjena. Obrasci podržavaju kreiranje, izmjenu, promjenu pripadnosti i opoziv; istovremeni upis zaključava izbor konteksta. Konflikt traži osvježavanje i ponovno otvaranje obrasca, a zastarjela prijava vodi na ponovnu prijavu.
 

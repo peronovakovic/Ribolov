@@ -41,7 +41,8 @@ public class MembershipCatalog {
     public record FeeView(UUID id, Long version, LocalDate validFrom, LocalDate validUntil, String amount, boolean used,
                           String createdBy, Instant createdAt) {}
     /** {@code exemptionAllowed} means that the administrator may exempt members of the category from paying the fee. */
-    public record CategoryView(UUID id, Long version, String name, Instant retiredAt, boolean exemptionAllowed, List<FeeView> fees) {}
+    /** {@code regular}: the category every association has, which is never retired. */
+    public record CategoryView(UUID id, Long version, String name, Instant retiredAt, boolean exemptionAllowed, boolean regular, List<FeeView> fees) {}
     /** A missing {@code exemptionAllowed} means no. */
     public record CreateCategory(String name, Boolean exemptionAllowed) {
         public CreateCategory(String name) { this(name, null); }
@@ -62,7 +63,7 @@ public class MembershipCatalog {
     @Transactional(readOnly = true)
     public List<CategoryView> list(OperationalAccess.Caller caller, UUID contextId) {
         var context = access.require(caller, contextId, STAFF);
-        return views(em.createQuery("select c from MembershipCategory c where c.organization = :organization order by c.name, c.id",
+        return views(em.createQuery("select c from MembershipCategory c where c.organization = :organization order by c.regular desc, c.name, c.id",
                 MembershipCategory.class).setParameter("organization", context.getOrganization()).setMaxResults(200).getResultList());
     }
 
@@ -164,7 +165,7 @@ public class MembershipCatalog {
                         money(fee.getAmount()), used.contains(fee.getId()), fee.getCreatedBy().getUser().getDisplayName(), fee.getCreatedAt()));
             }
             result.add(new CategoryView(category.getId(), category.getVersion(), category.getName(), category.getRetiredAt(),
-                    category.isExemptionAllowed(), views));
+                    category.isExemptionAllowed(), category.isRegular(), views));
         }
         return result;
     }

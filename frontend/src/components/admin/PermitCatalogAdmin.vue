@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { AccessContext } from '../../shared/api/access'
-import { roleNames } from '../../shared/api/access'
 import { ApiError, dateLabel } from '../../shared/api/admin'
 import { amountInput, amountLabel, shiftDate } from '../../shared/api/membership'
 import { calendarDate } from '../../shared/api/people'
@@ -140,8 +139,7 @@ onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
-  <section aria-label="Katalog dozvola">
-    <p class="scope-label">{{ roleNames[context.role] }} · {{ context.organization?.name }}</p>
+  <section aria-label="Cjenovnik dozvola">
     <div v-if="error" class="admin-notice error" role="alert">
       <p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>
@@ -216,7 +214,8 @@ onBeforeUnmount(() => controller?.abort())
                   <span>{{ area.name }}<small>{{ area.note }}</small></span></label>
                 <p v-if="!areaChoices.length">Udruženje nema područja u nadležnosti. Nadležnost dodjeljuje sistemski administrator.</p>
               </template>
-              <small>Svako područje mora biti u nadležnosti udruženja za cijelu ponudu.</small>
+              <small>Opciono. Ako ne izaberete nijedno, dozvola obuhvata sva područja u nadležnosti udruženja za cijelu ponudu.</small>
+              <small>Izabrana područja moraju biti u nadležnosti udruženja za cijelu ponudu.</small>
             </fieldset>
             <label>Uslovi korištenja<textarea v-model="fields.terms" maxlength="4000" rows="3"></textarea><small>Opciono.</small></label>
           </template>

@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -149,6 +150,46 @@ class MembershipTests {
                 .setParameter("action", MembershipEvent.Action.FEE_CORRECTED).getSingleResult();
         assertThat(correction.getPreviousAmount()).isEqualByComparingTo("120.50");
         assertThat(correction.getReason()).isEqualTo("Pogrešan unos");
+    }
+
+    @Test
+    void membershipKeepsTheMembersIdentificationNumbersAndIsFoundByCalendarYear() throws Exception {
+        var a = organization("Udruženje A");
+        var admin = context(Role.ASSOCIATION_ADMIN, a, "admin-a");
+        var operator = context(Role.OPERATOR, a, "operator-a");
+        UUID category = category(admin, "admin-a", "Redovni", LocalDate.of(2020, 1, 1), "100");
+        var person = person(operator, "Marko", "Šarić"); // born 17.05.1990.
+        int year = TODAY.getYear();
+        var first = LocalDate.of(year, 1, 1);
+        var next = LocalDate.of(year + 1, 1, 1);
+
+        var saved = registry.request(caller("operator-a"), operator.getId(),
+                new Request(person.getId(), category, first, next, null, " 1705990100028 ", "  ab 123456 "));
+        assertThat(saved.nationalId()).isEqualTo("1705990100028");
+        assertThat(saved.identityCardNumber()).isEqualTo("AB 123456");
+        assertThat(registry.get(caller("admin-a"), admin.getId(), saved.membership().id()).nationalId()).isEqualTo("1705990100028");
+        var withoutNumbers = registry.request(caller("operator-a"), operator.getId(),
+                new Request(person.getId(), category, next, LocalDate.of(year + 2, 1, 1), null, "", null));
+        assertThat(withoutNumbers.nationalId()).isNull();
+        assertThat(withoutNumbers.identityCardNumber()).isNull();
+
+        for (var wrong : List.of("170599010002", "1705990100027", "0101990100005", "17059901000A8"))
+            assertThatThrownBy(() -> registry.request(caller("operator-a"), operator.getId(),
+                    new Request(person.getId(), category, first, next, null, wrong, null))).as(wrong).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> registry.request(caller("operator-a"), operator.getId(),
+                new Request(person.getId(), category, first, next, null, null, "AB#1"))).isInstanceOf(IllegalArgumentException.class);
+
+        // A year keeps the memberships whose period covers at least one of its days.
+        assertThat(registry.list(caller("admin-a"), admin.getId(), "", null, null, year, 0).items()).extracting(View::id).containsExactly(saved.membership().id());
+        assertThat(registry.list(caller("admin-a"), admin.getId(), "", null, null, year + 1, 0).items()).extracting(View::id).containsExactly(withoutNumbers.membership().id());
+        assertThat(registry.list(caller("admin-a"), admin.getId(), "", null, null, year + 3, 0).items()).isEmpty();
+        assertThat(registry.list(caller("admin-a"), admin.getId(), "", null, null, null, 0).items()).hasSize(2);
+        assertThatThrownBy(() -> registry.list(caller("admin-a"), admin.getId(), "", null, null, 1500, 0)).isInstanceOf(IllegalArgumentException.class);
+
+        // The numbers are never part of a list.
+        mvc.perform(get("/api/v1/memberships").param("year", String.valueOf(year)).header("X-Access-Context", admin.getId()).with(login("admin-a")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("1705990100028"))));
     }
 
     @Test
@@ -306,8 +347,11 @@ class MembershipTests {
         assertThat(thisSeason.membership().fee()).isEqualTo("100.00");
         assertThat(registry.request(caller("operator-a"), operator.getId(), new Request(person.getId(), category, SEASON.plusYears(1), SEASON.plusYears(2), null))
                 .membership().fee()).isEqualTo("120.00");
+        // Without a price on its first day, a period takes the first price introduced during it; with none, it is refused.
+        assertThat(registry.request(caller("operator-a"), operator.getId(), new Request(person.getId(), category, SEASON.minusMonths(2), SEASON.plusMonths(10), null))
+                .membership().fee()).isEqualTo("100.00");
         assertThatThrownBy(() -> registry.request(caller("operator-a"), operator.getId(),
-                new Request(person.getId(), category, SEASON.minusDays(1), SEASON.plusYears(1), null))).isInstanceOf(IllegalStateException.class);
+                new Request(person.getId(), category, SEASON.minusYears(1), SEASON, null))).isInstanceOf(IllegalStateException.class);
 
         // A later price change applies to new requests only; the earlier request keeps its amount.
         catalog.setFee(caller("admin-a"), admin.getId(), category, new SetFee(SEASON.plusMonths(2), "110"));
@@ -337,6 +381,8 @@ class MembershipTests {
         var fee = new MembershipFee(category, admin, SEASON, "100", now);
         assertThat(category.feeOn(SEASON)).contains(fee);
         assertThat(category.feeOn(SEASON.minusDays(1))).isEmpty();
+        assertThat(category.feeFor(SEASON.minusDays(1), SEASON.plusDays(1))).contains(fee);
+        assertThat(category.feeFor(SEASON.minusYears(1), SEASON)).isEmpty();
 
         var person = new Person("Ana", "Marić", LocalDate.of(1990, 5, 17), "BA", null, null, TODAY);
         assertThatThrownBy(() -> new Membership(person, warden, category, SEASON, SEASON.plusYears(1), null, now)).isInstanceOf(IllegalArgumentException.class);
@@ -345,7 +391,7 @@ class MembershipTests {
         assertThatThrownBy(() -> new Membership(person, operator, category, SEASON.plusDays(1), SEASON, null, now)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Membership(person, operator, category, null, SEASON, null, now)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Membership(person, operator, category, SEASON, SEASON.plusYears(1), "x".repeat(1001), now)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Membership(person, operator, category, SEASON.minusDays(1), SEASON.plusYears(1), null, now)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new Membership(person, operator, category, SEASON.minusYears(1), SEASON, null, now)).isInstanceOf(IllegalStateException.class);
 
         var membership = new Membership(person, operator, category, SEASON, SEASON.plusYears(1), null, now);
         assertThat(membership.getFee()).isSameAs(fee);

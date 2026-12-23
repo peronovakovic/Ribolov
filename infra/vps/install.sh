@@ -30,6 +30,8 @@ if [ ! -f "$env_file" ]; then
 fi
 
 compose() { docker compose --project-directory "$release" -f "$release/compose.yaml" --env-file "$env_file" "$@"; }
+# The photos and videos of posts stay between releases.
+install -d -m 755 "$root/media"
 compose config --quiet
 compose pull --quiet
 ln -sfn "$release" "$root/current.new"

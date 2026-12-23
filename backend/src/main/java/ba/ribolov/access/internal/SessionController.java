@@ -16,13 +16,13 @@ class SessionController {
     @GetMapping("/api/v1/session")
     ResponseEntity<SessionView> webSession(@AuthenticationPrincipal OidcUser user) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new SessionView(user.getSubject(), user.getFullName()));
+                .body(SessionView.of(user.getSubject(), user.getFullName(), user.getIssuer()));
     }
 
     @GetMapping("/api/mobile/v1/session")
     ResponseEntity<SessionView> mobileSession(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new SessionView(jwt.getSubject(), jwt.getClaimAsString("name")));
+                .body(SessionView.of(jwt.getSubject(), jwt.getClaimAsString("name"), jwt.getIssuer()));
     }
 
     @GetMapping("/api/v1/csrf")

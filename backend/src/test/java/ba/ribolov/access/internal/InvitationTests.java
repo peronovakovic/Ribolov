@@ -60,7 +60,9 @@ class InvitationTests {
     @Test void expiredRevokedAndWithdrawnAuthorityAreRejected(){
         var expired=create();now=START.plus(Duration.ofHours(48));
         assertThatThrownBy(()->service.accept(recipient("member@example.test",true),tokens.token(expired.id()))).isInstanceOf(IllegalStateException.class);
-        now=START;var revoked=create();service.revoke(admin(),context.getId(),revoked.id(),new InvitationService.Change(revoked.version(),"Povlačenje"));
+        now=START;var revoked=create();service.revoke(admin(),context.getId(),revoked.id(),new InvitationService.Change(revoked.version(),null));
+        assertThat(em.createQuery("select e.reason from AdministrationEvent e where e.invitation.id=:id and e.action=:action",String.class).setParameter("id",revoked.id())
+                .setParameter("action",AdministrationEvent.Action.INVITATION_REVOKED).getSingleResult()).isEqualTo("Razlog nije naveden.");
         assertThatThrownBy(()->service.accept(recipient("member@example.test",true),tokens.token(revoked.id()))).isInstanceOf(IllegalStateException.class);
         var withdrawn=create();context.revoke(now);
         assertThatThrownBy(()->service.accept(recipient("member@example.test",true),tokens.token(withdrawn.id()))).isInstanceOf(IllegalStateException.class);
@@ -74,7 +76,19 @@ class InvitationTests {
     @Test void invitationsCannotEscalateOrCrossOrganizations(){
         var foreign=new Organization("B",OrganizationType.ASSOCIATION,null,null);em.persist(foreign);em.flush();
         assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.OPERATOR,foreign.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.ASSOCIATION_ADMIN,org.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.ASSOCIATION_ADMIN,foreign.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(()->service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.FEDERATION_ANALYST,org.getId(),null,"Test"))).isInstanceOf(AccessDeniedException.class);
+    }
+    @Test void associationAdministratorInvitesAnotherAdministratorOfTheSameAssociation(){
+        var i=service.create(admin(),context.getId(),new InvitationService.Create("member@example.test",Role.ASSOCIATION_ADMIN,org.getId(),null,"Novi predsjednik"));
+        assertThat(service.accept(recipient("member@example.test",true),tokens.token(i.id())).role()).isEqualTo(Role.ASSOCIATION_ADMIN);
+    }
+    @Test void anInvitationNeedsNoReason(){
+        for(var reason:new String[]{null," "}){
+            var i=service.create(admin(),context.getId(),new InvitationService.Create("warden@example.test",Role.WARDEN,org.getId(),null,reason));
+            assertThat(em.createQuery("select e.reason from AdministrationEvent e where e.invitation.id=:id",String.class).setParameter("id",i.id()).getSingleResult())
+                    .isEqualTo("Razlog nije naveden.");
+        }
     }
     @Test void deliveryRetriesSameLinkWithoutGrantingRoleOrExtendingExpiry(){
         var i=create();String token=tokens.token(i.id());

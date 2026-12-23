@@ -1,12 +1,26 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { loadAccessContexts, roleNames } from '../../shared/api/access'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
+import SiteView from '../SiteView.vue'
+import HomeView from '../HomeView.vue'
+import AccountMenu from '../AccountMenu.vue'
+import ProfileView from '../ProfileView.vue'
+import AuthorView from '../AuthorView.vue'
+import SearchView from '../SearchView.vue'
+import { authorOpen, searchOpen } from '../../shared/api/posts'
+import { ensureOwnProfile, ownPhotoUrl, ownProfile, profileOpen } from '../../shared/api/profile'
+import PostComposer from '../PostComposer.vue'
+import { composerOpen, publishedPost } from '../../shared/api/posts'
+import type { Post } from '../../shared/api/posts'
 import AdminConsole from './AdminConsole.vue'
 import WardenCheck from './WardenCheck.vue'
+import { activeIdentity, identities, storedIdentity } from '../../shared/api/identity'
+// The bar at the top carries the brand, or the organization of the chosen role, the search, the parts of the application and the account.
+const props = defineProps<{ userName?: string | null; accountUrl?: string | null }>()
+const emit = defineEmits<{ 'sign-out': [] }>()
 const contexts = ref<AccessContext[]>([])
-const selectedId = ref('')
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
@@ -16,47 +30,217 @@ const workspaceRoles: Role[] = ['SYSTEM_ADMIN', 'ASSOCIATION_ADMIN', 'OPERATOR',
 const administrative = computed(() => contexts.value.filter(c => workspaceRoles.includes(c.role)))
 const angler = computed(() => contexts.value.find(c => c.role === 'ANGLER'))
 const others = computed(() => contexts.value.filter(c => !workspaceRoles.includes(c.role) && c.role !== 'ANGLER'))
-const workspace = computed(() => loading.value || !!error.value || administrative.value.length > 0 || others.value.length > 0 || !angler.value)
-const heading = computed(() => !administrative.value.length ? 'Vaša ovlaštenja'
+const heading = computed(() => !administrative.value.length ? (angler.value ? 'Moj ribolov' : 'Vaša ovlaštenja')
   : administrative.value.every(c => c.role === 'WARDEN') ? 'Provjera dozvola'
   : administrative.value.some(c => c.role !== 'OPERATOR' && c.role !== 'WARDEN') ? 'Administracija' : 'Evidencije udruženja')
-const selected = computed(() => administrative.value.find(c => c.id === selectedId.value))
+// The role the user acts in, chosen in the account menu; none while they act privately.
+const selected = computed(() => administrative.value.find(c => c.id === activeIdentity.value))
+const personal = computed(() => !!administrative.value.length && !selected.value)
+// Two parts of the application: the work of the chosen role, and the web site of associations that every signed-in user
+// sees and nobody changes there. Records are kept in the administration, which only the association's staff and the
+// system level have; a warden checks permits, an angler sees their own permits.
+// The home page comes first: after signing in every user sees the posts of all users.
+type View = 'home' | 'work' | 'own' | 'site'
+const view = ref<View>('home')
+const siteAllowed = computed(() => contexts.value.some(c => c.role === 'ASSOCIATION_ADMIN'))
+const views = computed(() => {
+  const shown: { id: View; name: string }[] = [{ id: 'home', name: 'Početna' }]
+  if (selected.value) shown.push({ id: 'work', name: selected.value.role === 'WARDEN' ? 'Provjera dozvola' : 'Administracija' })
+  else if (!administrative.value.length && others.value.length) shown.push({ id: 'work', name: 'Ovlaštenja' })
+  if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' })
+  // The web site of associations is for association administrators.
+  if (siteAllowed.value && !personal.value) shown.push({ id: 'site', name: 'Web site' })
+  return shown
+})
+const shownView = computed<View>(() => view.value === 'site' && siteTarget.value ? 'site'
+  : views.value.some(item => item.id === view.value) ? view.value : views.value[0].id)
+// The site opens on the association of the chosen role, when it has one.
+const roleAssociation = computed(() => selected.value?.organization?.id ?? null)
+// A post on the home page opens the site of its association; otherwise the site opens on the association of the role.
+const siteTarget = ref<string | null>(null)
+const siteAssociation = computed(() => siteTarget.value ?? roleAssociation.value)
+// The floating house returns to the home page from anywhere: a profile, an author's profile or any tab.
+const atHome = computed(() => !profileOpen.value && !authorOpen.value && !searchOpen.value && shownView.value === 'home')
+// A profile or the search stands over the open part, so no part is marked then; choosing one leaves them.
+const atView = (id: View) => !profileOpen.value && !authorOpen.value && !searchOpen.value && shownView.value === id
+function openView(id: View) {
+  profileOpen.value = false
+  authorOpen.value = null
+  searchOpen.value = false
+  if (id !== 'site') siteTarget.value = null
+  view.value = id
+  window.scrollTo({ top: 0 })
+}
+function goHome() {
+  profileOpen.value = false
+  authorOpen.value = null
+  searchOpen.value = false
+  view.value = 'home'
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+// The panel's last button opens the user's own profile, shown with their photo, as on a social network.
+const brokenOwnPhoto = ref(false)
+const ownPhoto = computed(() => ownProfile.value && !brokenOwnPhoto.value ? ownPhotoUrl(ownProfile.value) : null)
+watch(() => ownProfile.value?.photoUpdatedAt, () => { brokenOwnPhoto.value = false })
+const ownInitials = computed(() => (ownProfile.value?.name ?? props.userName ?? '').split(/\s+/).filter(Boolean).slice(0, 2)
+  .map(word => word[0]).join('').toUpperCase())
+// Acting as an association the panel's last button follows the account menu: its emblem opens the association's page.
+const actingAssociation = computed(() => selected.value?.organization ? selected.value : undefined)
+const actingEmblem = computed(() => actingAssociation.value && !brokenEmblem.value ? emblemUrl(actingAssociation.value) : null)
+const atActingAssociation = computed(() => !!actingAssociation.value && !profileOpen.value && !authorOpen.value && !searchOpen.value
+  && shownView.value === 'site' && siteAssociation.value === actingAssociation.value.organization!.id)
+function goIdentity() {
+  if (actingAssociation.value) openAssociation(actingAssociation.value.organization!.id)
+  else goProfile()
+}
+function goSearch() {
+  profileOpen.value = false
+  authorOpen.value = null
+  searchOpen.value = true
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+function goProfile() {
+  authorOpen.value = null
+  searchOpen.value = false
+  profileOpen.value = true
+  void ensureOwnProfile()
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+function openAssociation(id: string) {
+  siteTarget.value = id; view.value = 'site'; authorOpen.value = null; searchOpen.value = false; profileOpen.value = false
+  window.scrollTo({ top: 0 })
+}
+// The account menu's profile and a new post leave an author's profile.
+watch(profileOpen, open => { if (open) { authorOpen.value = null; searchOpen.value = false } })
+watch(roleAssociation, () => { siteTarget.value = null })
+// A published post comes first on the home page, from wherever it was written.
+function published(post: Post) {
+  composerOpen.value = false
+  profileOpen.value = false
+  authorOpen.value = null
+  searchOpen.value = false
+  publishedPost.value = post
+  view.value = 'home'
+}
+// The association administrator removes posts from the site of their association, in that role.
+const moderation = computed(() => personal.value ? {} : Object.fromEntries(contexts.value
+  .filter(c => c.role === 'ASSOCIATION_ADMIN' && c.organization).map(c => [c.organization!.id, c.id])))
+// An emblem that fails to load falls back to the initials until another emblem or role is shown.
+const brokenEmblem = ref(false)
+watch(() => selected.value && emblemUrl(selected.value), () => { brokenEmblem.value = false })
 async function refresh() {
   if (busy.value) return
   loading.value = true
   error.value = ''
   try {
     contexts.value = await loadAccessContexts()
-    if (!administrative.value.some(c => c.id === selectedId.value)) selectedId.value = administrative.value.length === 1 ? administrative.value[0]!.id : ''
+    // After signing in the user acts privately; a role chosen since then stays on reloading, while it lasts.
+    const stored = storedIdentity()
+    if (!administrative.value.some(c => c.id === activeIdentity.value))
+      activeIdentity.value = administrative.value.find(c => c.id === stored)?.id ?? ''
   } catch (cause) {
     contexts.value = []
-    selectedId.value = ''
+    activeIdentity.value = ''
     error.value = cause instanceof Error ? cause.message : 'Ovlaštenja nisu dostupna.'
   } finally { loading.value = false }
+}
+// Stands in for the association's emblem until organizations keep one: the initials of the capitalized words of its name.
+function initials(context: AccessContext) {
+  if (!context.organization) return 'RS'
+  const words = context.organization.name.split(/\s+/).filter(word => /^\p{Lu}/u.test(word))
+  return (words.length ? words : [context.organization.name]).slice(0, 2).map(word => word[0]).join('').toUpperCase()
+}
+// The account menu offers every role to act in, with the organization's name and emblem.
+watch(administrative, roles => {
+  identities.value = roles.map(c => ({ id: c.id, name: c.organization?.name ?? 'Sistemski nivo',
+    detail: roleNames[c.role], emblem: emblemUrl(c), initials: initials(c) }))
+}, { immediate: true })
+onBeforeUnmount(() => { identities.value = []; activeIdentity.value = '' })
+// After an organization is edited its name and emblem are read again without closing the open records.
+async function reloadOrganization() {
+  try { contexts.value = await loadAccessContexts() }
+  catch { /* The previous name and emblem stay until the next refresh. */ }
 }
 onMounted(refresh)
 </script>
 <template>
-  <AnglerPermits v-if="angler && !loading" :key="angler.id" :context="angler" />
-  <section v-if="workspace" class="workspace" aria-labelledby="workspace-heading">
-    <div class="section-heading"><h2 id="workspace-heading">{{ heading }}</h2>
-      <button class="text-button" :disabled="loading || busy" @click="refresh">Osvježi ovlaštenja</button>
+  <Teleport to="#app-bar">
+    <header class="app-bar">
+      <div v-if="selected" class="organization-identity">
+        <img v-if="emblemUrl(selected) && !brokenEmblem" class="emblem" :src="emblemUrl(selected)!" alt="" @error="brokenEmblem = true">
+        <span v-else class="emblem" aria-hidden="true">{{ initials(selected) }}</span>
+        <div>
+          <h2 id="workspace-heading">{{ selected.organization?.name ?? 'Sistemski nivo' }}</h2>
+          <span class="role-name">{{ roleNames[selected.role] }}</span>
+        </div>
+      </div>
+      <a v-else class="brand" href="/">Ribolov</a>
+      <template v-if="!loading && !error">
+        <button type="button" class="bar-search" :disabled="busy" aria-label="Pretražite udruženja i korisnike" @click="goSearch">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
+          <span>Pretražite udruženja i korisnike</span>
+        </button>
+        <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
+          <button v-for="item in views" :key="item.id" :class="{ active: atView(item.id) }" :aria-current="atView(item.id) ? 'page' : undefined"
+            :disabled="busy" @click="openView(item.id)">{{ item.name }}</button>
+        </nav>
+      </template>
+      <div class="account">
+        <AccountMenu :user-name="userName" :account-url="accountUrl" :disabled="busy" @sign-out="emit('sign-out')" />
+      </div>
+    </header>
+  </Teleport>
+  <section class="workspace" :class="{ 'at-home': atHome }" aria-labelledby="workspace-heading">
+    <div v-if="!selected" class="section-heading" :class="{ 'sr-only': atHome || heading === 'Vaša ovlaštenja' || personal }">
+      <h2 id="workspace-heading">{{ personal ? 'Privatni profil' : heading }}</h2>
     </div>
+    <PostComposer v-if="composerOpen" @published="published" @cancel="composerOpen = false" />
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
-    <template v-else-if="administrative.length">
-      <label class="context-picker">Aktivna uloga
-        <select v-model="selectedId" :disabled="busy"><option value="">Odaberite ulogu</option>
-          <option v-for="context in administrative" :key="context.id" :value="context.id">{{ roleNames[context.role] }}{{ context.organization ? ' · ' + context.organization.name : '' }}</option>
-        </select>
-      </label>
-      <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />
-      <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" />
-      <p v-else>Odaberite ulogu za rad s evidencijama.</p>
-    </template>
-    <ul v-else-if="others.length" class="context-list">
-      <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
-    </ul>
-    <p v-else>Vaš nalog još nema aktivna poslovna ovlaštenja. Obratite se administratoru.</p>
+    <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
+    <ProfileView v-if="profileOpen && !loading && !error" />
+    <SearchView v-else-if="searchOpen && !loading && !error" @open-association="openAssociation" />
+    <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
+    <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen && !searchOpen" class="workspace-body">
+      <HomeView v-if="shownView === 'home'" :key="angler?.id ?? 'none'" :user-name="userName" :angler="angler" :moderation="moderation" :link-associations="siteAllowed"
+        @open-association="openAssociation" @permits="openView('own')" @profile="goProfile" @search="goSearch" />
+      <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
+      <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" />
+      <template v-else-if="administrative.length">
+        <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />
+        <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" @organization-changed="reloadOrganization" />
+        <p v-else>Odaberite ulogu za rad s evidencijama.</p>
+      </template>
+      <ul v-else-if="others.length" class="context-list">
+        <li v-for="context in others" :key="context.id"><strong>{{ roleNames[context.role] }}</strong><span>{{ context.organization?.name ?? 'Sistemski nivo' }}</span></li>
+      </ul>
+    </div>
+    <nav v-if="!loading && !error" class="floating-nav" aria-label="Brza navigacija">
+      <button type="button" class="floating-home" :class="{ active: atHome }" aria-label="Početna" data-tooltip="Početna"
+        :aria-current="atHome ? 'page' : undefined" :disabled="busy" @click="goHome">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <button type="button" class="floating-home floating-search" :class="{ active: searchOpen }" aria-label="Pretraga" data-tooltip="Pretraga"
+        :aria-current="searchOpen ? 'page' : undefined" :disabled="busy" @click="goSearch">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      </button>
+      <!-- A new post is added from wherever the user is. -->
+      <button type="button" class="floating-home floating-add" aria-label="Dodaj post" data-tooltip="Dodaj post" :disabled="busy"
+        @click="composerOpen = true">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></svg>
+      </button>
+      <button v-if="actingAssociation" type="button" class="floating-home floating-profile" :class="{ active: atActingAssociation }"
+        aria-label="Profil udruženja" :data-tooltip="actingAssociation.organization!.name" :aria-current="atActingAssociation ? 'page' : undefined"
+        :disabled="busy" @click="goIdentity">
+        <img v-if="actingEmblem" class="floating-avatar emblem-avatar" :src="actingEmblem" alt="" @error="brokenEmblem = true">
+        <span v-else class="floating-avatar" aria-hidden="true">{{ initials(actingAssociation) }}</span>
+      </button>
+      <button v-else type="button" class="floating-home floating-profile" :class="{ active: profileOpen }" aria-label="Moj profil" data-tooltip="Moj profil"
+        :aria-current="profileOpen ? 'page' : undefined" :disabled="busy" @click="goProfile">
+        <img v-if="ownPhoto" class="floating-avatar" :src="ownPhoto" alt="" @error="brokenOwnPhoto = true">
+        <span v-else class="floating-avatar" aria-hidden="true">{{ ownInitials }}</span>
+      </button>
+    </nav>
+    <p v-if="!loading && !error && !profileOpen && !authorOpen && !searchOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
   </section>
 </template>

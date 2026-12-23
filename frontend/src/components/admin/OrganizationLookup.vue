@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { adminRequest } from '../../shared/api/admin'
+import { organizationTypes } from '../../shared/api/admin'
 import type { Organization, OrganizationType, Page } from '../../shared/api/admin'
-const props = defineProps<{ context: string; type: OrganizationType; modelValue: string; label: string; excluded?: string }>()
+const props = defineProps<{ context: string; type: OrganizationType | OrganizationType[]; modelValue: string; label: string; excluded?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const search = ref('')
 const options = ref<Organization[]>([])
@@ -12,7 +13,8 @@ const hasNext = ref(false)
 const page = ref(0)
 let controller: AbortController | undefined
 let requestNumber = 0
-const visible = computed(() => options.value.filter(o => o.type === props.type && o.status === 'ACTIVE' && o.id !== props.excluded))
+const types = computed(() => Array.isArray(props.type) ? props.type : [props.type])
+const visible = computed(() => options.value.filter(o => types.value.includes(o.type) && o.status === 'ACTIVE' && o.id !== props.excluded))
 async function load(reset = true) {
   const request = ++requestNumber
   controller?.abort()
@@ -31,7 +33,7 @@ async function load(reset = true) {
   } finally { if (request === requestNumber) loading.value = false }
 }
 function more() { page.value++; void load(false) }
-watch(() => [props.context, props.type], () => { search.value = ''; emit('update:modelValue', ''); void load() }, { immediate: true })
+watch(() => [props.context, types.value.join()], () => { search.value = ''; emit('update:modelValue', ''); void load() }, { immediate: true })
 onBeforeUnmount(() => { requestNumber++; controller?.abort() })
 </script>
 <template>
@@ -39,7 +41,7 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort() })
     <label>{{ label }}
       <select :value="modelValue" required @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)">
         <option value="">Odaberite organizaciju</option>
-        <option v-for="item in visible" :key="item.id" :value="item.id">{{ item.name }}</option>
+        <option v-for="item in visible" :key="item.id" :value="item.id">{{ item.name }}<template v-if="types.length > 1"> ({{ organizationTypes[item.type] }})</template></option>
       </select>
     </label>
     <div class="search-row">

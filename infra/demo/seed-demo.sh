@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates the demo of a probe installation, or issues its permits of today again (see infra/vps/README.md): the Keycloak
-# accounts of the demo administrator, operator, warden and angler, and the synthetic data of demo-data.sql. Run it as root on
+# accounts of the demo system administrator, association administrator, operator, warden and angler, and the synthetic data of demo-data.sql. Run it as root on
 # the server. A password is generated when an account is first set up and kept only in $root/demo-accounts.txt (600).
 set -euo pipefail
 root=${RIBOLOV_ROOT:-/opt/ribolov}
@@ -46,13 +46,14 @@ account() {
     echo "$id"
 }
 
+system_admin=$(account demo.sisadmin@ribolov.local Sis Admin)
 admin=$(account demo.admin@ribolov.local Demo Administrator)
 operator=$(account demo.operater@ribolov.local Demo Operater)
 warden=$(account demo.ribocuvar@ribolov.local Demo Ribočuvar)
 angler=$(account demo.ribolovac@ribolov.local Demo Ribolovac)
 issuer="$(docker exec "$keycloak_container" printenv KC_HOSTNAME < /dev/null)/realms/$realm"
 
-docker exec -i "$db_container" psql -U "$db_user" -d "$db_name" -v issuer="$issuer" -v admin_subject="$admin" \
-    -v operator_subject="$operator" -v warden_subject="$warden" -v angler_subject="$angler" -f - < "$here/demo-data.sql"
+docker exec -i "$db_container" psql -U "$db_user" -d "$db_name" -v issuer="$issuer" \
+    -v system_admin_subject="$system_admin" -v admin_subject="$admin" -v operator_subject="$operator" -v warden_subject="$warden" -v angler_subject="$angler" -f - < "$here/demo-data.sql"
 echo
 echo "Demo nalozi i lozinke: $accounts"
