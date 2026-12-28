@@ -341,6 +341,26 @@ try {
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
     if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts
       : contextMode === 'newcomer' ? ownProfile ? anglerContexts : [] : contexts)
+    if (path === '/api/v1/site/catch-ranking') {
+      assert.equal(req.method(), 'GET')
+      assert.ok(!req.headers()['x-access-context'])
+      const metric = url.searchParams.get('metric') === 'LENGTH' ? 'lengthCm' : 'weightKg'
+      const species = url.searchParams.get('species'), month = url.searchParams.get('month')
+      const entries = [
+        { angler: 'Lejla Hadžić', species: 'Šaran', month: '2024-08', weightKg: 5.8, lengthCm: 68, own: false },
+        { angler: 'Ivan Petrović', species: 'Smuđ', month: '2024-07', weightKg: 5.8, lengthCm: 84, own: false },
+        { angler: 'Ana Jović', species: 'Pastrmka', month: '2024-07', weightKg: 0.8, lengthCm: null, own: false },
+        ...journalRows.filter(item => item.ranked).map(item => ({
+          angler: 'Marko Marić', species: item.species, month: item.caughtOn.slice(0, 7),
+          weightKg: item.weightKg, lengthCm: item.lengthCm, own: true,
+        })),
+      ]
+      const rows = entries.filter(i => i[metric] != null && (!species || i.species === species) && (!month || i.month === month))
+        .sort((a, b) => b[metric] - a[metric])
+      const items = rows.map(i => ({ ...i, place: 1 + rows.findIndex(row => row[metric] === i[metric]) }))
+      return respond({ items, total: items.length, species: ['Pastrmka', 'Smuđ', 'Šaran'],
+        months: ['2024-08', '2024-07'], page: 0, hasNext: false })
+    }
     if (path.startsWith('/api/v1/portal/catches')) {
       assert.equal(req.headers()['x-access-context'], anglerRole)
       const rest = path.slice('/api/v1/portal/catches'.length)
@@ -354,7 +374,7 @@ try {
         const items = journalRows.filter(i => !year || i.caughtOn.startsWith(year))
         const weights = items.filter(i => i.weightKg != null).map(i => i.weightKg)
         const lengths = items.filter(i => i.lengthCm != null).map(i => i.lengthCm)
-        return respond({ today: businessToday, items, page: 0, hasNext: false,
+        return respond({ today: businessToday, participantName: 'Marko Marić', items, page: 0, hasNext: false,
           years: [...new Set(journalRows.map(i => Number(i.caughtOn.slice(0, 4))))],
           stats: { count: items.length, released: items.filter(i => i.released).length,
             speciesCount: new Set(items.map(i => i.species)).size,
@@ -362,6 +382,15 @@ try {
             heaviestKg: weights.length ? Math.max(...weights) : null, longestCm: lengths.length ? Math.max(...lengths) : null } })
       }
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      if (rest.endsWith('/ranking')) {
+        assert.equal(req.method(), 'PUT')
+        const row = journalRows.find(i => '/' + i.id + '/ranking' === rest)
+        const { ranked } = req.postDataJSON()
+        assert.deepEqual(req.postDataJSON(), { version: row.version, ranked: !!ranked })
+        row.version++
+        row.ranked = ranked
+        return respond({ version: row.version, ranked })
+      }
       const existing = journalRows.find(i => '/' + i.id === rest)
       if (req.method() === 'DELETE') {
         assert.equal(String(existing.version), url.searchParams.get('version'))
@@ -379,7 +408,7 @@ try {
         catchPhotos.set(id, data)
         photos.push(id)
       }
-      const item = { ...fields, photos, id: existing?.id ?? uuid(8100 + journalRows.length), version: existing ? existing.version + 1 : 0 }
+      const item = { ...fields, photos, ranked: false, id: existing?.id ?? uuid(8100 + journalRows.length), version: existing ? existing.version + 1 : 0 }
       if (existing) journalRows.splice(journalRows.indexOf(existing), 1, item)
       else journalRows.unshift(item)
       return respond(item, existing ? 200 : 201)
@@ -1358,8 +1387,61 @@ try {
   assert.equal(await page.locator('.posts.home .post-description').first().innerText(), preciseText)
   assert.equal(catchUploads.length, 2)
   await removeShared()
+  // Sharing a post and entering the leaderboard are independent choices.
+  const rankingDialog = page.getByRole('dialog', { name: 'Rang-lista ulova' })
+  const openRanking = () => page.getByRole('button', { name: 'Rang-lista ulova', exact: true }).click()
+  const closeRanking = () => rankingDialog.getByRole('button', { name: 'Zatvori rang-listu' }).click()
+  await openRanking()
+  await checkText(rankingDialog, 'Najteži ulovi · 3')
+  assert.equal(await rankingDialog.locator('li.own').count(), 0)
+  await closeRanking()
   await toJournal()
+  const rankChoice = page.locator('dialog.rank-choice')
+  const enterRanking = () => journal.getByText('Prijavi na rang-listu', { exact: true }).click()
+  const confirmEntry = async () => {
+    await rankChoice.getByText('Potvrdi prijavu').click()
+    await checkText(journal, 'Na rang-listi')
+  }
+  await enterRanking()
+  const privateFields = /Vrbas|44\.71|17\.24|rano ujutro|03\.07|2024-07-03/
+  assert.doesNotMatch(await rankChoice.innerText(), privateFields)
+  assert.match(await rankChoice.innerText(), /Marko Marić/)
+  await rankChoice.getByText('Odustani').click()
+  assert.equal(journalRows[0].ranked, false)
+  await enterRanking()
+  await confirmEntry()
+  await openRanking()
+  await checkText(rankingDialog, 'Najteži ulovi · 4')
+  await checkText(rankingDialog.locator('li.own'), 'Vaš ulov')
+  assert.deepEqual(await rankingDialog.locator('.place').allTextContents(), ['1.', '1.', '3.', '4.'])
+  assert.doesNotMatch(await rankingDialog.innerText(), privateFields)
+  assert.equal(await rankingDialog.locator('img').count(), 0)
+  await page.setViewportSize({ width: 360, height: 940 })
+  assert.ok(await rankingDialog.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.screenshot({ path: '../.cache/rank-mobile.png' })
+  await page.setViewportSize({ width: 1320, height: 950 })
+  await page.screenshot({ path: '../.cache/rank-desktop.png' })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await rankingDialog.getByRole('button', { name: 'Dužina' }).click()
+  await checkText(rankingDialog, 'Najduži ulovi · 3')
+  await checkText(rankingDialog.locator('li').first(), 'Ivan Petrović')
+  await rankingDialog.getByLabel('Vrsta ribe').selectOption('Pastrmka')
+  await checkText(rankingDialog, 'Najduži ulovi · 1')
+  await checkText(rankingDialog.locator('li.own'), '1.')
+  await rankingDialog.getByLabel('Mjesec ulova').selectOption('2024-08')
+  await checkText(rankingDialog, 'Nema ulova za odabrane filtere.')
+  await rankingDialog.getByText('Očisti filtere').click()
+  await checkText(rankingDialog, 'Najduži ulovi · 3')
+  await closeRanking()
+  await journal.getByText('Povuci s rang-liste').click()
+  await rankChoice.getByText('Potvrdi povlačenje').click()
+  await checkText(journal, 'Ulov je povučen s rang-liste i ostaje u dnevniku.')
+  assert.equal(journalRows[0].ranked, false)
+  assert.equal(journalRows[0].photos.length, 2)
+  await enterRanking()
+  await confirmEntry()
   await journal.getByText('Uredi', { exact: true }).click()
+  await catchForm.getByText(/Čuvanjem izmjena povlačite/).waitFor()
   await catchForm.getByText('Ukloni', { exact: true }).first().click()
   await catchForm.getByText('Ukloni', { exact: true }).click()
   await catchForm.getByLabel('Težina (kg)').fill('1,42')
@@ -1368,6 +1450,7 @@ try {
   await catchForm.getByRole('button', { name: 'Sačuvaj ulov' }).click()
   await checkText(journal.locator('article'), '1,42 kg')
   assert.equal(journalRows[0].photos.length, 0)
+  assert.equal(journalRows[0].ranked, false)
   await journal.getByLabel('Godina ulova').selectOption('2024')
   await checkText(journal.locator('article'), 'Pastrmka')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

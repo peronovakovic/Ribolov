@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { loadJournal, deleteCatch } from '../shared/api/journal'
-import type { Journal, CatchItem } from '../shared/api/journal'
+import type { Journal, CatchItem, Participation } from '../shared/api/journal'
 import { calendarDate } from '../shared/api/people'
 import CatchForm from './CatchForm.vue'
 import CatchPhoto from './CatchPhoto.vue'
+import CatchRanking from './CatchRanking.vue'
+import RankingChoice from './RankingChoice.vue'
 import CatchShareDialog from './CatchShareDialog.vue'
 import type { Post } from '../shared/api/posts'
 
 const props = defineProps<{ context: string }>()
 const emit = defineEmits<{ published: [post: Post] }>()
 const sharing = ref<CatchItem>()
+const participating = ref<CatchItem>()
 const data = ref<Journal>()
 const year = ref('')
 const pending = ref(true)
@@ -65,10 +68,19 @@ function start() {
   window.scrollTo({ top: 0 })
   heading.value?.focus({ preventScroll: true })
 }
+function confirmed(change: Participation) {
+  const entry = participating.value
+  if (!entry) return
+  entry.ranked = change.ranked
+  entry.version = change.version
+  participating.value = undefined
+  message.value = change.ranked ? 'Ulov je prijavljen na rang-listu.' : 'Ulov je povučen s rang-liste i ostaje u dnevniku.'
+}
 function saved(item: CatchItem) {
   if (year.value) year.value = String(Number(item.caughtOn.slice(0, 4)))
+  const wasRanked = current.value?.ranked
   start()
-  void refresh(0, 'Ulov je sačuvan.')
+  void refresh(0, wasRanked ? 'Ulov je sačuvan i povučen s rang-liste.' : 'Ulov je sačuvan.')
 }
 async function remove(item: CatchItem) {
   if (deleting.value) return
@@ -102,7 +114,7 @@ onBeforeUnmount(() => request?.abort())
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
           </svg>
-          Vidljivo samo vama
+          Privatni dnevnik
         </p>
         <h2 ref="heading" id="journal-title" tabindex="-1">Dnevnik ulova</h2>
       </div>
@@ -110,6 +122,7 @@ onBeforeUnmount(() => request?.abort())
         <span aria-hidden="true">＋</span> Novi ulov
       </button>
     </header>
+    <CatchRanking v-if="!editing" />
     <p v-if="message" role="status" class="admin-notice">{{ message }}</p>
     <p v-if="error" role="alert" class="admin-notice error">{{ error }}
       <button class="text-button" @click="refresh(requestedPage)">Osvježi dnevnik</button>
@@ -173,6 +186,13 @@ onBeforeUnmount(() => request?.abort())
                 <span v-if="entry.lengthCm">{{ unit(entry.lengthCm, 'cm') }}</span>
               </p>
               <p v-if="entry.note" class="note">{{ entry.note }}</p>
+              <div v-if="entry.weightKg || entry.lengthCm" class="participation">
+                <span v-if="entry.ranked">Na rang-listi</span>
+                <button class="text-button" :disabled="deleting" @click="participating = entry">
+                  {{ entry.ranked ? 'Povuci s rang-liste' : 'Prijavi na rang-listu' }}
+                </button>
+              </div>
+              <small v-else>Za rang-listu dodajte težinu ili dužinu.</small>
               <div v-if="removing?.id === entry.id" class="confirm" role="group" aria-label="Potvrda brisanja">
                 <p>Trajno obrisati ovaj ulov i sve njegove fotografije?</p>
                 <button class="primary compact danger" :disabled="deleting" @click="remove(entry)">Potvrdi brisanje</button>
@@ -198,6 +218,8 @@ onBeforeUnmount(() => request?.abort())
         </nav>
       </template>
     </template>
+    <RankingChoice v-if="participating && data" :entry="participating" :context="context" :name="data.participantName"
+      @cancel="participating = undefined" @changed="confirmed" @refresh="participating = undefined; refresh(data.page)" />
     <CatchShareDialog v-if="sharing && data" :entry="sharing" :context="context" :year="year" :page="data.page"
       @cancel="sharing = undefined" @refresh="sharing = undefined; refresh(data.page)" @published="emit('published', $event)" />
     <dialog ref="dialog" aria-label="Fotografije ulova" @close="detail = undefined">
@@ -250,6 +272,10 @@ h4{font:700 26px Georgia,serif;margin:10px 0 5px}
 .spot svg{flex:none}
 .measures{font-weight:650;flex-wrap:wrap;gap:18px;margin:14px 0 0}
 .note{white-space:pre-wrap;font-size:14px;line-height:1.5;margin:12px 0 0}
+.participation{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:10px 0 -10px}
+.participation span{color:#85521e;background:#fff0d3;border-radius:20px;padding:4px 9px;font-size:13px;font-weight:650}
+.participation button{min-height:38px;padding-inline:0;font-weight:600}
+.journal :deep(.ranking-launch){margin-bottom:16px}
 .actions,.confirm{border-top:1px solid #e3e9e5;margin-top:16px;font-size:14px}
 .actions{justify-content:space-between;flex-wrap:wrap}
 .share-link{display:flex;align-items:center;gap:6px;border:0;background:none;color:#15573f;font-size:14px;padding:6px 0;margin-right:auto}

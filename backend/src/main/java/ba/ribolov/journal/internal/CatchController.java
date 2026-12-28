@@ -45,6 +45,14 @@ class CatchController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(journal.save(Caller.from(user), context, id, input));
     }
 
+    @PutMapping("/{id}/ranking")
+    ResponseEntity<CatchJournal.Participation> participate(@AuthenticationPrincipal OidcUser user,
+            @RequestHeader("X-Access-Context") UUID context, @PathVariable UUID id,
+            @RequestBody CatchJournal.Participation input) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(journal.participate(Caller.from(user), context, id, input));
+    }
+
     @DeleteMapping("/{id}")
     ResponseEntity<Map<String, UUID>> delete(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
             @PathVariable UUID id, @RequestParam long version) {

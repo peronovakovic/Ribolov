@@ -24,6 +24,7 @@ class CatchEntry {
     @Column(name = "weight_kg", precision = 7, scale = 3) BigDecimal weightKg;
     @Column(name = "length_cm", precision = 5, scale = 1) BigDecimal lengthCm;
     @Column(nullable = false) boolean released;
+    @Column(nullable = false) boolean ranked;
     @Column(length = 1000) String note;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
@@ -51,6 +52,8 @@ class CatchEntry {
         if (input.note() != null && input.note().strip().length() > 1000)
             throw new IllegalArgumentException("Bilješka može imati do 1000 znakova.");
         if (input.released() == null) throw new IllegalArgumentException("Označite je li riba vraćena u vodu.");
+        // Approval applies to the saved entry only. Edits require a new, explicit choice.
+        ranked = false;
         caughtOn = input.caughtOn();
         species = input.species().strip().replaceAll("\\s+", " ");
         spot = input.spot().strip();
@@ -62,6 +65,12 @@ class CatchEntry {
         note = input.note() == null || input.note().isBlank() ? null : input.note().strip();
         // Photo-only edits must also advance the optimistic lock.
         updatedAt = updatedAt == null || now.isAfter(updatedAt) ? now : updatedAt.plusNanos(1000);
+    }
+
+    void participate(boolean include) {
+        if (include && weightKg == null && lengthCm == null)
+            throw new IllegalArgumentException("Za rang-listu unesite težinu ili dužinu ulova.");
+        ranked = include;
     }
 
     private static BigDecimal measure(BigDecimal value, int decimals, String label) {

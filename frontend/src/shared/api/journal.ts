@@ -15,6 +15,7 @@ export interface CatchItem extends Measurements {
   id: string
   version: number
   photos: string[]
+  ranked: boolean
 }
 export interface CatchInput extends Measurements {
   version: number | null
@@ -23,6 +24,7 @@ export interface CatchInput extends Measurements {
 }
 export interface Journal {
   today: string
+  participantName: string
   years: number[]
   stats: { count: number; released: number; speciesCount: number; totalKg: number | null; heaviestKg: number | null; longestCm: number | null }
   items: CatchItem[]
@@ -40,6 +42,31 @@ export function saveCatch(context: string, id: string | undefined, data: CatchIn
 export function deleteCatch(context: string, item: CatchItem) {
   return apiRequest<{ id: string }>(base, context, '/' + encodeURIComponent(item.id) + '?version=' + item.version, 'DELETE')
 }
+export interface Participation { version: number; ranked: boolean }
+export function setParticipation(context: string, item: CatchItem, ranked: boolean) {
+  return apiRequest<Participation>(base, context, '/' + encodeURIComponent(item.id) + '/ranking', 'PUT', { version: item.version, ranked })
+}
+
+export type Metric = 'WEIGHT' | 'LENGTH'
+export interface RankingRow {
+  place: number; angler: string; species: string; month: string
+  weightKg: number | null; lengthCm: number | null; own: boolean
+}
+export interface Ranking {
+  items: RankingRow[]; total: number; species: string[]; months: string[]; page: number; hasNext: boolean
+}
+export function loadRanking(metric: Metric, species: string, month: string, page: number, signal: AbortSignal) {
+  const query = new URLSearchParams({ metric, page: String(page) })
+  if (species) query.set('species', species)
+  if (month) query.set('month', month)
+  return apiRequest<Ranking>('/api/v1/site/catch-ranking', null, '?' + query, 'GET', undefined, signal)
+}
+
+const months = ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'August', 'Septembar', 'Oktobar', 'Novembar', 'Decembar']
+export function rankingMonth(month: string) {
+  return months[Number(month.slice(5, 7)) - 1] + ' ' + month.slice(0, 4) + '.'
+}
+
 export async function fetchPhoto(context: string, entry: string, id: string, signal: AbortSignal) {
   const response = await fetch(base + '/' + encodeURIComponent(entry) + '/photos/' + encodeURIComponent(id), {
     credentials: 'same-origin', cache: 'no-store', headers: { 'X-Access-Context': context }, signal,

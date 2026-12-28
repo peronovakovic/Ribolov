@@ -81,6 +81,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [Dokument dozvole i provjera na terenu](docs/Dokument_dozvole_i_provjera_na_terenu.md)
 - [Vode, reviri i dozvole bez prijave](docs/Portal_ribolovca.md#javne-vode)
 - [Privatni dnevnik ulova, fotografije i lična statistika](docs/Portal_ribolovca.md#dnevnik-ulova)
+- [Dobrovoljna rang-lista ulova po vrsti, mjesecu, težini i dužini](docs/Portal_ribolovca.md#rang-lista)
 - [Portal ribolovca](docs/Portal_ribolovca.md)
 - [Obavještenja e-poštom za članstvo, uplate i dozvole](docs/Portal_ribolovca.md#e-posta)
 - [Zapis kontrole](docs/Zapis_kontrole.md)

@@ -94,6 +94,7 @@ async function submit() {
 <template>
   <form ref="form" class="editor catch-form" tabindex="-1" aria-labelledby="catch-heading" @submit.prevent="submit">
     <h3 id="catch-heading">{{ entry ? 'Uredi ulov' : 'Novi ulov' }}</h3>
+    <p v-if="entry?.ranked" class="admin-notice">Čuvanjem izmjena povlačite ovaj ulov s rang-liste. Možete ga ponovo prijaviti iz dnevnika.</p>
     <fieldset :disabled="saving">
       <div class="pair first">
         <label>Vrsta ribe<input v-model="species" required maxlength="80" list="fish-names" placeholder="Npr. pastrmka"></label>

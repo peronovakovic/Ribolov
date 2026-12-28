@@ -2,6 +2,7 @@ package ba.ribolov.membership.internal;
 
 import ba.ribolov.inbox.internal.AnglerInbox;
 import ba.ribolov.journal.internal.CatchJournal;
+import ba.ribolov.journal.internal.CatchRanking;
 import ba.ribolov.inbox.internal.AnglerEmailDelivery;
 import ba.ribolov.notifications.api.EmailDelivery;
 import ba.ribolov.access.api.OperationalAccess;
@@ -72,6 +73,7 @@ class PostgresMembershipIT {
     @Autowired DataSource runtime;
     @Autowired AnglerInbox inbox;
     @Autowired CatchJournal journal;
+    @Autowired CatchRanking ranking;
     @Autowired AnglerEmailDelivery delivery;
     @Autowired ApplicationEventPublisher events;
     @MockitoBean EmailDelivery mail;
@@ -137,6 +139,52 @@ class PostgresMembershipIT {
                 .claim("email", email).claim("email_verified", verified).build();
         var login = new TestingAuthenticationToken(new DefaultOidcUser(List.of(), token), null, "ROLE_USER");
         events.publishEvent(new InteractiveAuthenticationSuccessEvent(login, getClass()));
+    }
+
+    @Test
+    void voluntaryRankingExposesOnlyApprovedMeasurementsWhileTheProfileIsActive() throws Exception {
+        UUID member = user("Marko"), role = role(member, null, "ANGLER");
+        UUID link = UUID.randomUUID();
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
+                link, person(operatorA, operatorARole, "Marko", "Marić"), member);
+        var author = new PortalAccounts.Caller(ISSUER, member.toString(), null, false, "Marko");
+        var reader = new PortalAccounts.Caller(ISSUER, operatorA.toString(), null, false, "Operater");
+        String species = "Šaran " + UUID.randomUUID();
+        var entry = journal.save(author, role, null, new CatchJournal.Input(null, LocalDate.of(2024, 7, 3),
+                species, "Skriveno", 44.72, 17.1, null, new java.math.BigDecimal("37.5"), false, "Privatno", List.of(), List.of()));
+        var length = CatchRanking.Metric.LENGTH;
+        assertThat(ranking.list(reader, length, species, null, 0).items()).isEmpty();
+        journal.participate(author, role, entry.id(), new CatchJournal.Participation(0L, true));
+        assertThat(ranking.list(reader, length, species.toLowerCase(Locale.ROOT), "2024-07", 0).items())
+                .singleElement().satisfies(item -> {
+                    assertThat(item.angler()).isEqualTo("Marko");
+                    assertThat(item.own()).isFalse();
+                    assertThat(item.lengthCm()).isEqualByComparingTo("37.5");
+                    assertThat(item.month()).isEqualTo("2024-07");
+                });
+        assertThat(ranking.list(author, length, species, null, 0).items().getFirst().own()).isTrue();
+        assertThat(ranking.list(reader, CatchRanking.Metric.WEIGHT, species, null, 0).items()).isEmpty();
+        try (Connection c = runtime.getConnection(); var sql = c.createStatement()) {
+            c.setAutoCommit(false);
+            assertThat(count(c, "SELECT count(*) FROM journal.catch_ranking")).isZero();
+            sql.execute("SELECT set_config('ribolov.issuer','" + ISSUER + "',true),"
+                    + " set_config('ribolov.subject','" + operatorA + "',true), set_config('ribolov.site_reader','on',true)");
+            try (var rows = sql.executeQuery("SELECT * FROM journal.catch_ranking WHERE species = '" + species + "'")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getMetaData().getColumnCount()).isEqualTo(6);
+            }
+            assertThat(count(c, "SELECT count(*) FROM journal.catch_entry")).isZero();
+            assertThat(count(c, "SELECT count(*) FROM journal.catch_photo")).isZero();
+            assertThat(sql.executeUpdate("UPDATE journal.catch_entry SET ranked = false WHERE id = '" + entry.id() + "'")).isZero();
+            c.rollback();
+        }
+        var edited = journal.save(author, role, entry.id(), new CatchJournal.Input(1L, entry.caughtOn(), species,
+                "Izmjena", null, null, entry.weightKg(), entry.lengthCm(), false, null, List.of(), List.of()));
+        assertThat(edited.ranked()).isFalse();
+        assertThat(ranking.list(reader, length, species, null, 0).items()).isEmpty();
+        journal.participate(author, role, entry.id(), new CatchJournal.Participation(edited.version(), true));
+        execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE id = ?", link);
+        assertThat(ranking.list(reader, length, species, null, 0).items()).isEmpty();
     }
 
     @Test

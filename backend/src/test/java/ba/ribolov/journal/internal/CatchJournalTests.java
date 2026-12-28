@@ -40,6 +40,7 @@ class CatchJournalTests {
     @Autowired EntityManager em;
     @Autowired MockMvc mvc;
     @Autowired CatchJournal journal;
+    @Autowired CatchRanking ranking;
     private UUID role, otherRole;
 
     @BeforeEach
@@ -62,6 +63,78 @@ class CatchJournalTests {
         var output = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(3, 4, BufferedImage.TYPE_INT_RGB), "jpeg", output);
         return Base64.getEncoder().encodeToString(output.toByteArray());
+    }
+
+    private static final String BOARD = "/api/v1/site/catch-ranking";
+
+    // H2 creates the entity schema without Flyway. This read projection substitutes for V041 in the query tests.
+    // The real view, account lifetime, owner flag and row policies are checked with the PostgreSQL runtime role.
+    private static final String TEST_BOARD = """
+            create or replace view journal.catch_ranking as
+            select u.display_name as angler_name, e.species, formatdatetime(e.caught_on,'yyyy-MM') as catch_month,
+                   e.weight_kg, e.length_cm, false as own
+            from journal.catch_entry e join people.person_account a on e.account_id = a.id
+            join access.application_user u on u.id = a.user_id
+            where e.ranked and u.active and a.ended_at is null;
+            """;
+
+    @Test
+    @org.springframework.test.context.jdbc.Sql(statements = TEST_BOARD)
+    void rankingIsOptInAndNeverReturnsPrivateFields() throws Exception {
+        var login = oidcLogin().idToken(t -> t.subject("marko").claim("iss", ISSUER));
+        var ana = oidcLogin().idToken(t -> t.subject("ana").claim("iss", ISSUER));
+        var item = journal.save(owner, role, null, input(day, "Šaran", "2.5"));
+        var unmeasured = journal.save(owner, role, null, input(day, "Som", null));
+        var path = URL + "/" + item.id() + "/ranking";
+        String join = "{\"version\":0,\"ranked\":true}";
+        assertThat(item.ranked()).isFalse();
+        mvc.perform(get(BOARD)).andExpect(status().isUnauthorized());
+        mvc.perform(get(BOARD).with(ana)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(BOARD).with(ana).param("month", "2024-13")).andExpect(status().isBadRequest());
+        mvc.perform(put(path).with(login).header(CONTEXT, role).contentType("application/json").content(join))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(path).with(ana).with(csrf()).header(CONTEXT, otherRole).contentType("application/json").content(join))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(URL + "/" + unmeasured.id() + "/ranking").with(login).with(csrf()).header(CONTEXT, role)
+                .contentType("application/json").content(join)).andExpect(status().isBadRequest());
+        mvc.perform(put(path).with(login).with(csrf()).header(CONTEXT, role).contentType("application/json").content(join))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.ranked").value(true));
+        mvc.perform(get(BOARD).with(ana).param("species", "šaran").param("month", "2024-07"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items[0].weightKg").value(2.5)).andExpect(jsonPath("$.items[0].month").value("2024-07"))
+                .andExpect(jsonPath("$.items[0].id").doesNotExist()).andExpect(jsonPath("$.items[0].spot").doesNotExist())
+                .andExpect(jsonPath("$.items[0].caughtOn").doesNotExist()).andExpect(jsonPath("$.items[0].photos").doesNotExist())
+                .andExpect(jsonPath("$.items[0].note").doesNotExist()).andExpect(jsonPath("$.items[0].latitude").doesNotExist())
+                .andExpect(jsonPath("$.items[0].longitude").doesNotExist()).andExpect(jsonPath("$.species.length()").value(1));
+        mvc.perform(put(path).with(login).with(csrf()).header(CONTEXT, role).contentType("application/json").content(join))
+                .andExpect(status().isConflict());
+        mvc.perform(put(path).with(login).with(csrf()).header(CONTEXT, role).contentType("application/json")
+                .content("{\"version\":1,\"ranked\":false}")).andExpect(status().isOk()).andExpect(jsonPath("$.ranked").value(false));
+        assertThat(ranking.list(other, CatchRanking.Metric.WEIGHT, null, null, 0).items()).isEmpty();
+        assertThat(journal.overview(owner, role, null, 0).items()).hasSize(2);
+    }
+
+    @Test
+    @org.springframework.test.context.jdbc.Sql(statements = TEST_BOARD)
+    void orderUsesTheSelectedMeasurementAcrossPagesAndTiesShareTheirRank() {
+        for (int i = 0; i < 27; i++) {
+            var fish = journal.save(owner, role, null, new CatchJournal.Input(null, day, i % 2 == 0 ? "Šaran" : "šaran",
+                    "Obala", null, null, BigDecimal.valueOf(i < 2 ? 30 : 28 - i), BigDecimal.valueOf(i + 1),
+                    true, null, List.of(), List.of()));
+            journal.participate(owner, role, fish.id(), new CatchJournal.Participation(0L, true));
+        }
+        var weight = ranking.list(other, CatchRanking.Metric.WEIGHT, "ŠARAN", "2024-07", 0);
+        assertThat(weight.species()).hasSize(1);
+        assertThat(weight.total()).isEqualTo(27);
+        assertThat(weight.hasNext()).isTrue();
+        assertThat(weight.items()).hasSize(25).extracting(CatchRanking.Result::place).startsWith(1L, 1L, 3L);
+        var next = ranking.list(other, CatchRanking.Metric.WEIGHT, null, null, 1);
+        assertThat(next.items()).extracting(CatchRanking.Result::place).containsExactly(26L, 27L);
+        assertThat(next.hasNext()).isFalse();
+        assertThat(ranking.list(other, CatchRanking.Metric.LENGTH, null, null, 0).items().getFirst().lengthCm())
+                .isEqualByComparingTo("27");
+        assertThat(ranking.list(other, CatchRanking.Metric.WEIGHT, null, "2024-06", 0).items()).isEmpty();
+        assertThat(ranking.list(other, CatchRanking.Metric.WEIGHT, "Som", null, 0).items()).isEmpty();
     }
 
     @Test

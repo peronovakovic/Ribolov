@@ -24,10 +24,11 @@ public class CatchJournal {
                         BigDecimal weightKg, BigDecimal lengthCm, Boolean released, String note,
                         List<UUID> keepPhotos, List<String> newPhotos) {}
     public record Item(UUID id, long version, LocalDate caughtOn, String species, String spot, Double latitude, Double longitude,
-                       BigDecimal weightKg, BigDecimal lengthCm, boolean released, String note, List<UUID> photos) {}
+                       BigDecimal weightKg, BigDecimal lengthCm, boolean released, String note, List<UUID> photos, boolean ranked) {}
+    public record Participation(Long version, Boolean ranked) {}
     public record Stats(long count, long released, long speciesCount, BigDecimal totalKg,
                         BigDecimal heaviestKg, BigDecimal longestCm) {}
-    public record Overview(LocalDate today, List<Integer> years, Stats stats, List<Item> items, int page, boolean hasNext) {}
+    public record Overview(LocalDate today, String participantName, List<Integer> years, Stats stats, List<Item> items, int page, boolean hasNext) {}
 
     private final EntityManager em;
     private final PortalAccounts accounts;
@@ -46,6 +47,14 @@ public class CatchJournal {
                 .orElseThrow(() -> new AccessDeniedException("Profil ribolovca nije povezan."));
     }
 
+    // PostgreSQL's C locale only lowers ASCII. Keep diacritics, but count Šaran and šaran together.
+    static String normalizedSpecies(String column) {
+        String species = "lower(" + column + ")";
+        for (String letter : List.of("Č", "Ć", "Đ", "Š", "Ž"))
+            species = "replace(" + species + ", '" + letter + "', '" + letter.toLowerCase(Locale.ROOT) + "')";
+        return species;
+    }
+
     public Overview overview(Caller caller, UUID context, Integer year, int page) {
         var account = owner(caller, context);
         var today = LocalDate.now(clock.withZone(ZONE));
@@ -54,10 +63,7 @@ public class CatchJournal {
         var years = em.createQuery("select distinct year(e.caughtOn) from CatchEntry e where e.account = :owner order by 1 desc",
                         Integer.class).setParameter("owner", account).getResultList();
         String filter = " from CatchEntry e where e.account = :owner" + (year == null ? "" : " and year(e.caughtOn) = :year");
-        // PostgreSQL's C locale only lowers ASCII. Keep diacritics, but count Šaran and šaran together.
-        String species = "lower(e.species)";
-        for (String letter : List.of("Č", "Ć", "Đ", "Š", "Ž"))
-            species = "replace(" + species + ", '" + letter + "', '" + letter.toLowerCase(Locale.ROOT) + "')";
+        String species = normalizedSpecies("e.species");
         var totals = em.createQuery("""
                 select count(e), sum(case when e.released = true then 1 else 0 end), count(distinct %s),
                        sum(e.weightKg), max(e.weightKg), max(e.lengthCm)
@@ -80,13 +86,13 @@ public class CatchJournal {
                     .setParameter("entries", results).getResultList()
                     .forEach(r -> photos.computeIfAbsent((UUID) r[0], ignored -> new ArrayList<>()).add((UUID) r[1]));
         }
-        return new Overview(today, years, stats,
+        return new Overview(today, account.getUser().getDisplayName(), years, stats,
                 results.stream().map(e -> item(e, photos.getOrDefault(e.id, List.of()))).toList(), page, found.size() > PAGE_SIZE);
     }
 
     private Item item(CatchEntry e, List<UUID> photos) {
         return new Item(e.id, e.version, e.caughtOn, e.species, e.spot, e.latitude, e.longitude, e.weightKg,
-                e.lengthCm, e.released, e.note, photos);
+                e.lengthCm, e.released, e.note, photos, e.ranked);
     }
 
     public byte[] photo(Caller caller, UUID context, UUID entryId, UUID photoId) {
@@ -137,6 +143,17 @@ public class CatchJournal {
             positions.put(position, photo.id);
         }
         return item(entry, List.copyOf(positions.values()));
+    }
+
+    @Transactional
+    public Participation participate(Caller caller, UUID context, UUID id, Participation request) {
+        var account = owner(caller, context);
+        if (request == null || request.version() == null || request.ranked() == null)
+            throw new IllegalArgumentException("Navedite verziju ulova i izbor za rang-listu.");
+        var entry = existing(account, id, request.version());
+        entry.participate(request.ranked());
+        em.flush();
+        return new Participation(entry.version, entry.ranked);
     }
 
     @Transactional

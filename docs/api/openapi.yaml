@@ -4950,6 +4950,57 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Prijavljeni korisnik bez poziva udruženja upisuje svoje podatke (OSO-02). Uloga se ne šalje jer je nalog još nema. Nastaje osoba nepotvrđenog identiteta, povezana s nalogom; email se uzima iz naloga. Identitet potvrđuje udruženje. Mogući dupli upis se ne otkriva podnosiocu.
+  /api/v1/site/catch-ranking:
+    get:
+      operationId: listCatchRanking
+      summary: Poredak dobrovoljno prijavljenih ulova za prijavljene korisnike
+      description: Uključuje samo ulove s odabranom mjerom. Jednake mjere dijele mjesto. Vrste i mjeseci obuhvataju sve prijavljene ulove. Odgovor se ne kešira.
+      security:
+      - webSession: []
+      parameters:
+      - {name: metric, in: query, schema: {type: string, enum: [WEIGHT, LENGTH], default: WEIGHT}}
+      - {name: species, in: query, schema: {type: string, maxLength: 80}, description: Puni naziv vrste bez razlikovanja velikih i malih slova}
+      - {name: month, in: query, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, example: '2024-07'}
+      - {name: page, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200':
+          description: Rang-lista bez identifikatora ulova, tačnog datuma, lokacije, bilješki i fotografija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatchRanking'
+        '400': {description: Neispravan filter ili stranica}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Nalog nema pristup portalu}
+  /api/v1/portal/catches/{id}/ranking:
+    put:
+      operationId: setCatchParticipation
+      summary: Prijava vlastitog ulova na rang-listu ili povlačenje s nje
+      description: Za učešće je potrebna upisana težina ili dužina. Učešće je nezavisno od dijeljenja posta.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatchParticipation'
+      responses:
+        '200':
+          description: Trenutna verzija zapisa i stanje učešća
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatchParticipation'
+        '400': {description: Neispravni podaci ili prijava bez mjera}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potreban je vlastiti profil ribolovca i CSRF token}
+        '404': {description: Ulov nije u vlastitom dnevniku}
+        '409': {description: Zapis je u međuvremenu izmijenjen}
   /api/v1/portal/catches:
     get:
       operationId: listOwnCatches
@@ -5000,7 +5051,7 @@ paths:
     put:
       operationId: editOwnCatch
       summary: Izmjena vlastitog ulova i pripadajućih fotografija
-      description: Pošaljite važeću verziju zapisa. Ranije fotografije izostavljene iz keepPhotos se brišu.
+      description: Pošaljite važeću verziju zapisa. Ranije fotografije izostavljene iz keepPhotos se brišu. Čuvanje izmjene povlači ulov s rang-liste.
       security:
       - webSession: []
       parameters:
@@ -10377,23 +10428,54 @@ components:
             type: array
             maxItems: 3
             items: {type: string, contentEncoding: base64, contentMediaType: image/jpeg, description: JPEG do 1048576 bajtova i 1600 piksela po stranici}
+    CatchParticipation:
+      type: object
+      required: [version, ranked]
+      properties:
+        version: {type: integer, format: int64}
+        ranked: {type: boolean}
+    CatchRanking:
+      type: object
+      required: [species, months, items, total, page, hasNext]
+      properties:
+        species: {type: array, items: {type: string}}
+        months: {type: array, items: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}}
+        total: {type: integer, format: int64, minimum: 0}
+        page: {type: integer, minimum: 0}
+        hasNext: {type: boolean}
+        items:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            required: [place, angler, species, month, weightKg, lengthCm, own]
+            properties:
+              place: {type: integer, format: int64, minimum: 1}
+              angler: {type: string}
+              species: {type: string}
+              month: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+              weightKg: {type: [number, 'null']}
+              lengthCm: {type: [number, 'null']}
+              own: {type: boolean, description: Ulov prijavljenog korisnika}
     CatchItem:
       allOf:
       - $ref: '#/components/schemas/CatchFields'
       - type: object
-        required: [id, version, photos]
+        required: [id, version, photos, ranked]
         properties:
           id: {type: string, format: uuid}
           version: {type: integer, format: int64}
+          ranked: {type: boolean, description: Da li ulov trenutno učestvuje na rang-listi}
           photos:
             type: array
             maxItems: 3
             items: {type: string, format: uuid}
     CatchJournal:
       type: object
-      required: [today, years, stats, items, page, hasNext]
+      required: [today, participantName, years, stats, items, page, hasNext]
       properties:
         today: {type: string, format: date}
+        participantName: {type: string, description: Ime s profila koje će biti prikazano na rang-listi}
         years: {type: array, items: {type: integer}}
         stats:
           type: object

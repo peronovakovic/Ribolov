@@ -60,6 +60,18 @@ Lista prikazuje po 12 ulova, od najnovijeg. **Lična statistika** prikazuje broj
 
 Migracija V040 uvodi tabele `journal.catch_entry` i `journal.catch_photo`. Zapisi pripadaju konkretnoj vezi naloga i osobe. Prekid te veze ukida pristup i nova veza ne nasljeđuje stare zapise. Svaki poziv na `/api/v1/portal/catches`, uključujući preuzimanje fotografije, traži vlastitu aktivnu ulogu ribolovca. PostgreSQL primjenjuje RLS na obje tabele. Izmjene i brisanje traže važeću verziju zapisa i CSRF token.
 
+<a id="rang-lista"></a>
+
+### Rang-lista ulova
+
+Na **Početnoj** ili u **Dnevniku ulova** otvorite **Rang-lista ulova**. Prijavljeni korisnici mogu odabrati poredak po težini ili dužini i suziti ga na vrstu ribe i mjesec ulova. Rezultati obuhvataju sve godine ako ne odaberete mjesec. Svaki ulov zauzima zasebno mjesto. Dva jednako teška ulova mogu dijeliti prvo mjesto, a sljedeći je tada treći. Mjere unose sami ribolovci.
+
+Svi ulovi su u početku izvan liste. Za učešće u dnevniku odaberite **Prijavi na rang-listu** na pojedinom ulovu. Potrebna je barem jedna mjera. Ulov koji ima samo dužinu učestvuje samo u poretku po dužini. Pregledajte ime s profila, vrstu, mjesec, godinu i upisane mjere pa odaberite **Potvrdi prijavu**. Na listi se ne prikazuju tačan dan, mjesto, koordinate, fotografije ni bilješka. Svoje zapise prepoznat ćete po oznaci **Vaš ulov**.
+
+Za povlačenje odaberite **Povuci s rang-liste → Potvrdi povlačenje**. Ulov i fotografije ostaju u dnevniku. Čuvanje izmjena automatski povlači ulov i možete ga ponovo prijaviti. Brisanje ulova uklanja ga i s liste. Objavljivanje ili uklanjanje posta ne mijenja učešće na listi. Povlačenje s liste također ne uklanja post.
+
+Migracija V041 dodaje oznaku `ranked` i pogled `journal.catch_ranking`. Prikazuju se samo prijavljeni ulovi s aktivnim nalogom, vezom s osobom i ulogom ribolovca. Poziv `GET /api/v1/site/catch-ranking` vraća do 25 rezultata po stranici. Poziv `PUT /api/v1/portal/catches/{id}/ranking` traži vlastitu ulogu ribolovca, CSRF token, trenutnu verziju ulova i željeno stanje učešća.
+
 <a id="dijeljenje-ulova"></a>
 
 ### Podijeli ulov
