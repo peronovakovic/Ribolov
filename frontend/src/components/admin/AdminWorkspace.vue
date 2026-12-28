@@ -172,6 +172,7 @@ function published(post: Post) {
   searchOpen.value = false
   publishedPost.value = post
   view.value = 'home'
+  window.scrollTo({ top: 0 })
 }
 // The association administrator removes posts from the site of their association, in that role.
 const moderation = computed(() => personal.value ? {} : Object.fromEntries(contexts.value
@@ -270,7 +271,7 @@ onMounted(refresh)
       <SiteView v-else-if="shownView === 'site'" :key="(roleAssociation ?? 'none') + visit" :preferred-id="siteAssociation" :moderation="moderation"
         :requesting="!selected" :angler="angler" :resume="resume" @resumed="resume = undefined"
         @open-profile="requestProfile" @requests="openView('requests')" @memberships="openView('memberships')" />
-      <CatchJournal v-else-if="shownView === 'journal' && angler && !selected" :key="angler.id" :context="angler.id" />
+      <CatchJournal v-else-if="shownView === 'journal' && angler && !selected" :key="angler.id" :context="angler.id" @published="published" />
       <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId" @requests="openView('requests')" @search="goSearch" />
       <AnglerRequests v-else-if="shownView === 'requests' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId"
         @open-association="openAssociation" @permits="openView('own')" @search="goSearch" />

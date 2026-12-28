@@ -56,9 +56,27 @@ Težinu unesite u kilogramima do tri decimale, a dužinu u centimetrima do jedne
 
 Lista prikazuje po 12 ulova, od najnovijeg. **Lična statistika** prikazuje broj ulova, broj vrsta, koliko je riba vraćeno u vodu, zbir upisanih težina te najtežu i najdužu ribu. Izbor godine važi za cijelu listu i statistiku. Ako mjera nije zabilježena ni za jednu ribu, prikazuje se crtica. Pri brojanju vrsta zanemaruju se velika i mala slova. Različiti nazivi iste vrste računaju se zasebno.
 
-**Uredi** služi za promjene podataka i fotografija. **Obriši** traži dodatnu potvrdu i trajno uklanja zapis i pripadajuće fotografije iz dnevnika. Dnevnik je privatan. Podaci se ne objavljuju na početnoj stranici ni u javnom profilu i ne ulaze u evidenciju kontrola.
+**Uredi** služi za promjene podataka i fotografija. **Obriši** traži dodatnu potvrdu i trajno uklanja zapis i pripadajuće fotografije iz dnevnika. Dnevnik je privatan. Zapisi ne ulaze u evidenciju kontrola. Podatke o pojedinom ulovu možete podijeliti zasebnom objavom.
 
 Migracija V040 uvodi tabele `journal.catch_entry` i `journal.catch_photo`. Zapisi pripadaju konkretnoj vezi naloga i osobe. Prekid te veze ukida pristup i nova veza ne nasljeđuje stare zapise. Svaki poziv na `/api/v1/portal/catches`, uključujući preuzimanje fotografije, traži vlastitu aktivnu ulogu ribolovca. PostgreSQL primjenjuje RLS na obje tabele. Izmjene i brisanje traže važeću verziju zapisa i CSRF token.
+
+<a id="dijeljenje-ulova"></a>
+
+### Podijeli ulov
+
+Na zapisu u dnevniku izaberite **Podijeli ulov** i označite ribolovačko udruženje. Post vide prijavljeni korisnici na početnoj stranici, na vašem profilu i na stranici odabranog udruženja. U objavi je vaše ime kao i kod ostalih postova.
+
+U tekst ulaze vrsta ribe, upisane mjere, datum i podatak o vraćanju ribe u vodu. Bilješka iz dnevnika ostaje privatna. Po želji napišite posebnu poruku.
+
+- **Bez lokacije** je početni izbor pri svakom otvaranju. Opis mjesta i koordinate iz dnevnika ostaju skriveni.
+- **Samo opis mjesta** prenosi cijeli upisani opis. Provjerite da li tekst otkriva tačnu lokaciju.
+- **Opis mjesta i GPS koordinate** dostupan je samo ako ste upisali obje koordinate. Prenosi i tačne koordinate.
+
+Fotografije nisu unaprijed odabrane. Izaberite samo one koje želite podijeliti. Ako nijednu ne odaberete, preglednik pravi ilustriranu karticu s vrstom ribe, datumom, upisanim mjerama i podatkom o vraćanju ribe u vodu. Lokacija se nikada ne ispisuje na kartici.
+
+Izaberite **Pregledaj objavu** i provjerite poruku i fotografije jer i one mogu otkriti mjesto. **Nazad** vraća na izbor, a **Odustani** zatvara prozor bez objavljivanja. Tek **Objavi ulov** šalje post. Ako je zapis u međuvremenu izmijenjen ili uklonjen sa stranice, osvježite dnevnik i ponovite izbor.
+
+Post je nezavisna kopija. Izmjena ili brisanje zapisa u dnevniku neće izmijeniti ili ukloniti post. Za uklanjanje posta otvorite ga na početnoj stranici ili profilu i odaberite **Ukloni → Ukloni post**. Ulov ostaje u dnevniku.
 
 ## Moje dozvole
 

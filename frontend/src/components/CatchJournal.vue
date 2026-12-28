@@ -5,8 +5,12 @@ import type { Journal, CatchItem } from '../shared/api/journal'
 import { calendarDate } from '../shared/api/people'
 import CatchForm from './CatchForm.vue'
 import CatchPhoto from './CatchPhoto.vue'
+import CatchShareDialog from './CatchShareDialog.vue'
+import type { Post } from '../shared/api/posts'
 
 const props = defineProps<{ context: string }>()
+const emit = defineEmits<{ published: [post: Post] }>()
+const sharing = ref<CatchItem>()
 const data = ref<Journal>()
 const year = ref('')
 const pending = ref(true)
@@ -175,6 +179,12 @@ onBeforeUnmount(() => request?.abort())
                 <button class="text-button" :disabled="deleting" @click="removing = undefined">Odustani</button>
               </div>
               <div v-else class="actions">
+                <button class="share-link" :disabled="deleting" @click="sharing = entry">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/>
+                    <path d="M8 11l7-4M8 13l7 4"/>
+                  </svg>Podijeli ulov
+                </button>
                 <button class="text-button" :disabled="deleting" @click="edit(entry)">Uredi</button>
                 <button class="text-button error-text" :disabled="deleting" @click="removing = entry">Obriši</button>
               </div>
@@ -188,6 +198,8 @@ onBeforeUnmount(() => request?.abort())
         </nav>
       </template>
     </template>
+    <CatchShareDialog v-if="sharing && data" :entry="sharing" :context="context" :year="year" :page="data.page"
+      @cancel="sharing = undefined" @refresh="sharing = undefined; refresh(data.page)" @published="emit('published', $event)" />
     <dialog ref="dialog" aria-label="Fotografije ulova" @close="detail = undefined">
       <template v-if="detail">
         <div class="line"><strong>{{ detail.species }}</strong>
@@ -239,7 +251,9 @@ h4{font:700 26px Georgia,serif;margin:10px 0 5px}
 .measures{font-weight:650;flex-wrap:wrap;gap:18px;margin:14px 0 0}
 .note{white-space:pre-wrap;font-size:14px;line-height:1.5;margin:12px 0 0}
 .actions,.confirm{border-top:1px solid #e3e9e5;margin-top:16px;font-size:14px}
-.actions{justify-content:space-between}
+.actions{justify-content:space-between;flex-wrap:wrap}
+.share-link{display:flex;align-items:center;gap:6px;border:0;background:none;color:#15573f;font-size:14px;padding:6px 0;margin-right:auto}
+.share-link:hover{text-decoration:underline;text-underline-offset:3px}
 .actions button{min-height:42px;font-weight:600}
 .confirm{padding-bottom:12px}
 .danger{background:#923d25;border-color:#923d25;margin-right:10px}

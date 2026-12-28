@@ -108,7 +108,7 @@ const obligationView = item => {
 const obligationDetails = item => ({ obligation: obligationView(item), createdAt: date, decidedAt: item.decidedAt ?? null, decidedBy: item.decidedBy ?? null,
   decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
 let ownPhoto = null, ownMember = false
-const journalRows = [], catchPhotos = new Map()
+const journalRows = [], catchPhotos = new Map(), catchUploads = []
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 let sitePosts = null
 const postComments = {}
@@ -555,15 +555,18 @@ try {
       assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
       if (path === '/api/v1/posts') {
         assert.ok(!req.headers()['x-access-context'], 'A post is published without a role')
-        const body = req.postDataBuffer().toString('latin1')
-        const field = name => (body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)')) ?? [])[1]
-        const association = field('association')
+        const form = await new Response(req.postDataBuffer(), { headers: { 'Content-Type': req.headers()['content-type'] } }).formData()
+        const association = form.get('association')
         assert.ok(association, 'A post is published only with an association')
-        const files = [...body.matchAll(/name="files"; filename="([^"]+)"\r\nContent-Type: ([^\r]+)/g)]
+        const files = form.getAll('files')
+        assert.deepEqual([...new Set(form.keys())], ['association', 'description', 'files'])
+        if (contextMode === 'angler') {
+          for (const file of files) catchUploads.push({ name: file.name, data: Buffer.from(await file.arrayBuffer()) })
+        }
         const post = { id: uuid(1510 + sitePosts.length), associationId: association, associationName: association === orgId ? org.name : 'Udruženje Una',
-          authorId: uuid(1602), authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: Buffer.from(field('description'), 'latin1').toString('utf8'), createdAt: date, own: true, likes: 0, liked: false, comments: 0,
-          media: files.map((file, index) => ({ id: uuid(1520 + index), kind: file[2].startsWith('video/') ? 'VIDEO' : 'IMAGE', contentType: file[2], size: 68 })) }
-        calls.push({ method: 'POST', resource: 'posts', context: '', body: { association, description: post.description, files: files.map(file => file[1]) } })
+          authorId: uuid(1602), authorName: 'Test administrator', authorPhotoUpdatedAt: null, description: form.get('description').replaceAll('\r\n', '\n'), createdAt: date, own: true, likes: 0, liked: false, comments: 0,
+          media: files.map((file, index) => ({ id: uuid(1520 + index), kind: file.type.startsWith('video/') ? 'VIDEO' : 'IMAGE', contentType: file.type, size: file.size })) }
+        calls.push({ method: 'POST', resource: 'posts', context: '', body: { association, description: post.description, files: files.map(file => file.name) } })
         sitePosts.unshift(post)
         return respond(post, 201)
       }
@@ -1285,10 +1288,83 @@ try {
   await gallery.getByText('Sljedeća').click()
   await checkText(gallery, '2 / 2')
   await gallery.getByText('Zatvori').click()
+  // Sharing copies only the reviewed text and chosen media. The private entry stays in the journal.
+  const openShare = async () => {
+    await journal.getByRole('button', { name: 'Podijeli ulov' }).click()
+    await share.getByRole('heading', { name: 'Podijeli ulov' }).waitFor()
+    assert.equal(await share.getByRole('button', { name: 'Pregledaj objavu' }).isEnabled(), false)
+    assert.equal(await share.getByLabel('Bez lokacije').isChecked(), true)
+    const input = share.getByRole('combobox', { name: 'Ribolovačko udruženje' })
+    await input.fill('una')
+    await share.getByRole('option', { name: 'Udruženje Una' }).click()
+  }
+  const share = page.locator('.share-dialog')
+  const previewCatch = async () => {
+    await share.getByRole('button', { name: 'Pregledaj objavu' }).click()
+    await share.getByRole('heading', { name: 'Pregled objave' }).waitFor()
+    return share.locator('.post-description').innerText()
+  }
+  const toJournal = async () => {
+    await page.locator('.workspace-tabs').getByText('Dnevnik ulova').click()
+    await checkText(journal.locator('article'), 'Pastrmka')
+  }
+  const removeShared = async () => {
+    const first = page.locator('.posts.home .post').first()
+    await first.getByRole('button', { name: 'Ukloni', exact: true }).click()
+    await first.getByRole('button', { name: 'Ukloni post', exact: true }).click()
+    await checkText(page, 'Post je uklonjen.')
+  }
+  await openShare()
+  await share.getByLabel('Fotografija 2').waitFor()
+  assert.equal(await share.locator('input[type=checkbox]:checked').count(), 0)
+  await share.getByLabel('Opis mjesta i GPS koordinate').check()
+  assert.match(await previewCatch(), /Vrbas, lijeva obala\nGPS · 44\.71, 17\.24/)
+  await share.getByText('Nazad', { exact: true }).click()
+  await share.getByLabel('Samo opis mjesta').check()
+  const spotOnly = await previewCatch()
+  assert.ok(spotOnly.includes('Vrbas, lijeva obala') && !spotOnly.includes('44.71'))
+  await share.getByText('Odustani', { exact: true }).click()
+  assert.equal(catchUploads.length, 0, 'Preview and cancellation do not publish')
+  await openShare()
+  await share.getByLabel('Fotografija 2').check()
+  await share.getByLabel('Opis mjesta i GPS koordinate').check()
+  const preciseText = await previewCatch()
+  assert.ok(preciseText.includes('GPS · 44.71, 17.24') && !preciseText.includes('rano ujutro'))
+  await share.getByText('Nazad', { exact: true }).click()
+  await share.getByLabel('Bez lokacije').check()
+  await share.getByLabel('Poruka (opcionalno)').fill('Bistro svima!')
+  const safeText = await previewCatch()
+  assert.match(safeText, /Pastrmka.*1,25 kg.*47,5 cm.*Vraćena u vodu.*03.07.2024.\nBistro svima!/)
+  assert.doesNotMatch(safeText, /Vrbas|44\.71|17\.24|rano ujutro/)
+  assert.equal(await share.locator('.sample img').count(), 1)
+  await share.getByRole('button', { name: 'Objavi ulov' }).click()
+  await checkText(page, 'Post je objavljen.')
+  assert.equal(await page.locator('.workspace-tabs button.active').innerText(), 'Početna')
+  assert.equal(await page.locator('.posts.home .post-description').first().innerText(), safeText)
+  assert.equal(catchUploads.length, 1)
+  assert.equal(catchUploads[0].name, 'ulov-2.jpg')
+  assert.equal(catchUploads[0].data.toString('base64'), catchPhotos.get(journalRows[0].photos[1]))
+  assert.equal(journalRows[0].photos.length, 2)
+  await removeShared()
+  await toJournal()
+  assert.equal(journalRows[0].note, 'Na varalicu, rano ujutro.')
+  assert.equal(journalRows[0].version, 0)
+  await openShare()
+  await share.getByLabel('Opis mjesta i GPS koordinate').check()
+  await share.getByLabel('Fotografija 2').check()
+  assert.equal(await previewCatch(), preciseText)
+  await share.getByRole('button', { name: 'Objavi ulov' }).click()
+  await checkText(page, 'Post je objavljen.')
+  assert.equal(await page.locator('.posts.home .post-description').first().innerText(), preciseText)
+  assert.equal(catchUploads.length, 2)
+  await removeShared()
+  await toJournal()
   await journal.getByText('Uredi', { exact: true }).click()
   await catchForm.getByText('Ukloni', { exact: true }).first().click()
   await catchForm.getByText('Ukloni', { exact: true }).click()
   await catchForm.getByLabel('Težina (kg)').fill('1,42')
+  await catchForm.getByLabel('Geografska širina').clear()
+  await catchForm.getByLabel('Geografska dužina').clear()
   await catchForm.getByRole('button', { name: 'Sačuvaj ulov' }).click()
   await checkText(journal.locator('article'), '1,42 kg')
   assert.equal(journalRows[0].photos.length, 0)
@@ -1301,6 +1377,35 @@ try {
   await page.screenshot({ path: '../.cache/catch-journal-desktop.png', fullPage: true })
   await page.setViewportSize({ width: 320, height: 640 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  // The card is a real PNG even if there is no photo. Recheck the version before publishing.
+  await openShare()
+  await previewCatch()
+  journalRows[0].version++
+  await share.getByRole('button', { name: 'Objavi ulov' }).click()
+  await share.getByRole('alert').waitFor()
+  assert.equal(catchUploads.length, 2, 'Do not publish a stale entry')
+  await share.getByText('Osvježi dnevnik').click()
+  await checkText(journal.locator('article'), 'Pastrmka')
+  await openShare()
+  assert.equal(await share.locator('input[type=checkbox]').count(), 0)
+  assert.equal(await share.getByLabel('Opis mjesta i GPS koordinate').count(), 0)
+  await page.setViewportSize({ width: 360, height: 940 })
+  await page.screenshot({ path: '../.cache/share-catch-options.png' })
+  const cardText = await previewCatch()
+  assert.doesNotMatch(cardText, /Vrbas|44\.71|17\.24|rano ujutro|Bistro/)
+  const cardImage = share.getByAltText('Kartica ulova')
+  await cardImage.evaluate(img => img.decode())
+  assert.equal(await cardImage.evaluate(img => img.naturalWidth), 1200)
+  assert.ok(await share.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.screenshot({ path: '../.cache/share-catch-preview.png' })
+  await share.getByRole('button', { name: 'Objavi ulov' }).click()
+  await checkText(page, 'Post je objavljen.')
+  assert.equal(catchUploads.length, 3)
+  assert.equal(catchUploads[2].name, 'ulov.png')
+  assert.equal(catchUploads[2].data.subarray(1, 4).toString(), 'PNG')
+  assert.equal(await page.locator('.posts.home .post-description').first().innerText(), cardText)
+  await toJournal()
+  assert.equal(journalRows.length, 1)
   await page.setViewportSize({ width: 360, height: 800 })
   await journal.getByText('Obriši', { exact: true }).click()
   await journal.getByText('Odustani', { exact: true }).click()
@@ -1309,6 +1414,10 @@ try {
   await journal.getByText('Potvrdi brisanje').click()
   await checkText(journal, 'Zabilježite prvi ulov')
   assert.equal(journalRows.length, 0)
+  await page.locator('.workspace-tabs button').first().click()
+  await checkText(page.locator('.posts.home'), cardText)
+  await removeShared()
+  console.log('PASS: sharing a catch, location controls, selected photo, generated card, version check and independent removal')
   console.log('PASS: angler catch journal on a phone, photos, coordinates, statistics, edit and confirmed deletion')
   contextMode = 'admin'
   calls.length = 0

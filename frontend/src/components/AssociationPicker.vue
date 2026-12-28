@@ -8,6 +8,7 @@ import type { SiteAssociation } from '../shared/api/site'
 // association picked from the list counts; typed text alone chooses nothing.
 const props = defineProps<{ associations: SiteAssociation[]; disabled?: boolean; describedby?: string; inputId?: string }>()
 const model = defineModel<string>({ required: true })
+const emit = defineEmits<{ picked: [association: SiteAssociation] }>()
 const text = ref('')
 const open = ref(false)
 const active = ref(0)
@@ -43,6 +44,7 @@ function typed() {
 }
 function pick(item: SiteAssociation) {
   model.value = item.id
+  emit('picked', item)
   text.value = item.name
   open.value = false
 }
