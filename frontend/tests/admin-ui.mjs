@@ -117,6 +117,8 @@ const shiftDay = (value, days) => { const day = new Date(value + 'T00:00:00Z'); 
 const dayLabel = value => value.slice(8, 10) + '.' + value.slice(5, 7) + '.' + value.slice(0, 4) + '.'
 // The association manages Pliva until plivaEnd, so an offer there may last until the day before.
 const plivaEnd = shiftDay(businessToday, 120), plivaLast = shiftDay(plivaEnd, -1)
+const eventMonth = shiftDay(businessToday.slice(0, 7) + '-01', 32).slice(0, 7)
+const calendarNotices = []
 const permitAreas = [{ id: uuid(31), name: 'Vrbas – donji tok', jurisdictions: [{ validFrom: date, validUntil: null }] },
   { id: uuid(32), name: 'Pliva', jurisdictions: [{ validFrom: date, validUntil: plivaEnd + 'T10:00:00Z' }] }]
 let permitProducts = []
@@ -306,6 +308,45 @@ try {
         permits: [{ productId: uuid(270), name: 'Dnevna dozvola', duration: 'DAY', maxDays: null, price: '15.00',
           exemptionBasis: null, membershipRequired: false, validFrom: day, validUntil: null, terms: 'Ribolov s obale.',
           areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }] }] })
+    }
+    if (path === '/api/v1/site/calendar') {
+      assert.equal(req.method(), 'GET')
+      assert.ok(!req.headers()['x-access-context'])
+      const month = url.searchParams.get('month') || businessToday.slice(0, 7)
+      const base = { areaId, area: 'Vrbas – gornji tok', association: org.name, startsAt: null, until: null, details: null }
+      const items = [
+        { ...base, kind: 'CLOSED_SEASON', id: uuid(8910), title: 'Pastrmka', firstDay: month + '-03', lastDay: month + '-12',
+          until: sarajevoMidnight(month + '-13'), details: 'Zaštita ribe u vrijeme mrijesta.' },
+        { ...base, kind: 'SEASON_OPENING', id: uuid(8911), title: 'Pastrmka', firstDay: month + '-13', lastDay: month + '-13',
+          until: sarajevoMidnight(month + '-14') },
+        { ...base, kind: 'COMPETITION', id: uuid(8912), title: 'Kup Vrbasa', firstDay: month + '-17', lastDay: month + '-17',
+          startsAt: month + '-17T08:00:00Z', until: sarajevoMidnight(month + '-18'),
+          details: 'Prijave kod mosta, do početka takmičenja.\nPonesite člansku kartu.' },
+        { ...base, kind: 'BAN', id: uuid(8913), title: 'Potpuna zabrana ribolova', areaId: uuid(33), area: 'Pliva',
+          association: 'Udruženje Pliva', firstDay: month + '-20', lastDay: null, startsAt: sarajevoMidnight(month + '-20'), details: 'Poribljavanje' },
+      ]
+      return respond({ today: businessToday, month, items: items.filter(e => !e.lastDay || e.lastDay >= businessToday) })
+    }
+    if (path.startsWith('/api/v1/admin/jurisdictions/') && path.includes('/events')) {
+      assert.equal(req.headers()['x-access-context'], association)
+      if (req.method() === 'GET') return respond({ today: businessToday, items: calendarNotices })
+      assert.equal(req.method(), 'POST')
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON()
+      assert.ok(body.reason.trim())
+      if (path.endsWith('/withdraw')) {
+        assert.equal(body.version, calendarNotices[0].version)
+        assert.ok(path.endsWith('/' + calendarNotices[0].id + '/withdraw'))
+        return respond(calendarNotices.shift())
+      }
+      const { notice } = body
+      assert.equal(notice.kind, 'COMPETITION')
+      assert.equal(notice.time, '09:30')
+      assert.equal(notice.firstDay, notice.lastDay)
+      assert.equal(notice.firstDay, eventMonth + '-17')
+      const saved = { ...notice, id: uuid(8950), version: 0, startsAt: notice.firstDay + 'T08:30:00Z' }
+      calendarNotices.push(saved)
+      return respond(saved)
     }
     if (path.startsWith('/api/v1/admin/jurisdictions/') && path.endsWith('/guide')) {
       assert.equal(req.headers()['x-access-context'], association)
@@ -1387,6 +1428,47 @@ try {
   assert.equal(await page.locator('.posts.home .post-description').first().innerText(), preciseText)
   assert.equal(catchUploads.length, 2)
   await removeShared()
+  await page.getByRole('button', { name: 'Ribolovački kalendar', exact: true }).click()
+  const cal = page.getByRole('dialog', { name: 'Ribolovački kalendar' })
+  const previousMonth = cal.getByRole('button', { name: 'Prethodni mjesec' })
+  assert.equal(await previousMonth.isDisabled(), true)
+  await cal.getByRole('button', { name: 'Sljedeći mjesec' }).click()
+  await checkText(cal, 'Događaji · 4')
+  assert.equal(await previousMonth.isDisabled(), false)
+  await page.setViewportSize({ width: 1320, height: 960 })
+  await page.screenshot({ path: '../.cache/calendar-desktop.png' })
+  await page.setViewportSize({ width: 360, height: 950 })
+  assert.ok(await cal.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.screenshot({ path: '../.cache/calendar-mobile.png' })
+  await cal.getByRole('combobox', { name: 'Područje' }).selectOption(areaId)
+  await checkText(cal, 'Događaji · 3')
+  await cal.getByLabel('Vrsta događaja').selectOption('CLOSED_SEASON')
+  await checkText(cal, 'Događaji · 1')
+  await cal.locator('.grid button').nth(11).click()
+  await checkText(cal.locator('article'), 'Pastrmka')
+  await cal.locator('.grid button').nth(12).click()
+  await checkText(cal, 'Nema objavljenih događaja za ovaj izbor.')
+  await cal.getByText('Cijeli mjesec').click()
+  await cal.getByLabel('Vrsta događaja').selectOption('COMPETITION')
+  await checkText(cal, 'Kup Vrbasa')
+  await cal.getByText('Dodaj podsjetnik').click()
+  await cal.getByLabel('Podsjeti me').selectOption({ label: 'Sat prije početka' })
+  const [ics] = await Promise.all([page.waitForEvent('download'), cal.getByText('Preuzmi podsjetnik (.ics)').click()])
+  const rawIcs = await readFile(await ics.path(), 'utf8')
+  assert.ok(rawIcs.split('\r\n').every(line => Buffer.byteLength(line) <= 75))
+  const contentIcs = rawIcs.replaceAll('\r\n ', '')
+  assert.ok(contentIcs.includes('DTSTART:' + eventMonth.replace('-', '') + '17T080000Z'))
+  assert.ok(contentIcs.includes('TRIGGER;VALUE=DATE-TIME:' + eventMonth.replace('-', '') + '17T070000Z'))
+  assert.ok(contentIcs.includes('Prijave kod mosta\\, do početka takmičenja.\\nPonesite člansku kartu.'))
+  assert.ok(contentIcs.endsWith('END:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'))
+  await cal.getByLabel('Vrsta događaja').selectOption('CLOSED_SEASON')
+  await cal.getByText('Dodaj podsjetnik').click()
+  const [closure] = await Promise.all([page.waitForEvent('download'), cal.getByText('Preuzmi podsjetnik (.ics)').click()])
+  assert.ok((await readFile(await closure.path(), 'utf8')).includes('DTEND;VALUE=DATE:' + eventMonth.replace('-', '') + '13'))
+  assert.deepEqual(downloads.splice(0), ['ribolov-' + eventMonth + '-17.ics', 'ribolov-' + eventMonth + '-03.ics'])
+  await cal.getByRole('button', { name: 'Zatvori kalendar' }).click()
+  await page.setViewportSize({ width: 360, height: 800 })
+  console.log('PASS: month and day calendar, area and type filters, timed and inclusive all-day reminders')
   // Sharing a post and entering the leaderboard are independent choices.
   const rankingDialog = page.getByRole('dialog', { name: 'Rang-lista ulova' })
   const openRanking = () => page.getByRole('button', { name: 'Rang-lista ulova', exact: true }).click()
@@ -1922,6 +2004,24 @@ try {
   await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
   await checkText(page, 'Promjena je sačuvana.')
   console.log('PASS: association administrator publishes a guide for the current jurisdiction')
+  await page.getByRole('button', { name: 'Kalendar', exact: true }).click()
+  const calendarAdmin = page.locator('.area-calendar')
+  await calendarAdmin.getByLabel('Vrsta događaja').selectOption('COMPETITION')
+  await calendarAdmin.getByLabel('Naziv takmičenja').fill('Kup Vrbasa')
+  await calendarAdmin.getByLabel('Datum događaja').fill(eventMonth + '-17')
+  await calendarAdmin.getByLabel('Početak po vremenu u Sarajevu').fill('09:30')
+  await calendarAdmin.getByLabel('Opis za ribolovce').fill('Prijave na obali')
+  await calendarAdmin.getByLabel('Razlog promjene').fill('Program udruženja')
+  await calendarAdmin.getByText('Objavi događaj').click()
+  await checkText(calendarAdmin, 'Događaj je objavljen u kalendaru.')
+  await checkText(calendarAdmin, 'Takmičenje · Kup Vrbasa')
+  await calendarAdmin.getByText('Povuci događaj').click()
+  await calendarAdmin.getByLabel('Razlog promjene').fill('Promjena termina')
+  await calendarAdmin.getByText('Potvrdi povlačenje').click()
+  await checkText(calendarAdmin, 'Događaj je povučen s kalendara.')
+  assert.equal(calendarNotices.length, 0)
+  await calendarAdmin.getByText('Zatvori kalendar').click()
+  console.log('PASS: administrator publishes and withdraws a competition in the selected jurisdiction')
   // One area can have several responsible wardens; one already responsible is not offered again.
   for (const [warden, name] of [[wardenRole, 'Čuvar Marko'], [uuid(40), 'Čuvar Petar']]) {
     await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()

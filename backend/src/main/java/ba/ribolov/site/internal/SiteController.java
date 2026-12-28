@@ -18,7 +18,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class SiteController {
     private final AssociationSite site;
-    SiteController(AssociationSite site) { this.site = site; }
+    private final FishingCalendar calendar;
+    SiteController(AssociationSite site, FishingCalendar calendar) { this.site = site; this.calendar = calendar; }
+
+    @GetMapping("/api/v1/site/calendar")
+    ResponseEntity<FishingCalendar.Month> calendar(@AuthenticationPrincipal OidcUser user,
+            @RequestParam(required = false) String month) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(calendar.calendar(PortalAccounts.Caller.from(user), month));
+    }
 
     @GetMapping("/api/v1/site/associations")
     ResponseEntity<List<AssociationSite.Association>> associations(@AuthenticationPrincipal OidcUser user,

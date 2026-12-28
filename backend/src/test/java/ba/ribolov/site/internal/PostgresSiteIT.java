@@ -33,6 +33,7 @@ class PostgresSiteIT {
     private static final LocalDate TODAY = LocalDate.now(ZoneId.of("Europe/Sarajevo"));
     @Autowired AssociationSite site;
     @Autowired PublicWaters waters;
+    @Autowired FishingCalendar calendar;
     @Autowired TerritoryService territory;
     @Autowired DataSource runtime;
     private Connection owner;
@@ -76,6 +77,7 @@ class PostgresSiteIT {
         try {
             for (UUID id : organizations) {
                 execute("DELETE FROM access.administration_event WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
+                execute("DELETE FROM waters.area_event WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
                 execute("DELETE FROM waters.area_guide WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
                 execute("DELETE FROM permits.product_version_area WHERE version_id IN (SELECT v.id FROM permits.product_version v"
                         + " JOIN permits.permit_product p ON p.id = v.product_id WHERE p.organization_id = ?)", id);
@@ -91,6 +93,39 @@ class PostgresSiteIT {
             for (UUID id : organizations) execute("DELETE FROM organizations.organization WHERE id = ?", id);
             for (UUID id : users) execute("DELETE FROM access.application_user WHERE id = ?", id);
         } finally { owner.close(); users.clear(); organizations.clear(); areas.clear(); }
+    }
+
+    @Test
+    void calendarCombinesEffectiveBansWithNoticesScopedToTheirJurisdiction() throws Exception {
+        var manager = new AdminCaller(ISSUER, subjectOf(adminA).toString(), Instant.now());
+        var other = new AdminCaller(ISSUER, subjectOf(adminB).toString(), Instant.now());
+        var period = territory.jurisdictions(manager, adminA, river).getFirst().id();
+        var day = TODAY.plusDays(3);
+        var month = java.time.YearMonth.from(day).toString();
+        var notice = new ba.ribolov.waters.api.AreaManagement.Notice(ba.ribolov.waters.model.AreaEvent.Kind.COMPETITION,
+                "Kup " + tag, day, day, java.time.LocalTime.of(8, 30), "Okupljanje na obali");
+        assertThatThrownBy(() -> territory.publishEvent(other, adminB, period, notice, "Tuđe područje"))
+                .isInstanceOf(EntityNotFoundException.class);
+        var event = territory.publishEvent(manager, adminA, period, notice, "Objava");
+        assertThat(territory.schedule(manager, adminA, period).items()).containsExactly(event);
+        var rows = calendar.calendar(caller(reader), month).items().stream().filter(e -> e.areaId().equals(river)).toList();
+        assertThat(rows).extracting(FishingCalendar.Entry::kind).containsExactly("BAN", "COMPETITION");
+        assertThat(rows.getFirst().lastDay()).isNull();
+        assertThat(rows.getFirst().details()).isEqualTo("Mrijest");
+        assertThat(rows.getLast().startsAt()).isEqualTo(day.atTime(8, 30).atZone(AssociationSite.BUSINESS_ZONE).toInstant());
+        try (var c = runtime.getConnection(); var sql = c.createStatement()) {
+            c.setAutoCommit(false);
+            String filter = " WHERE id = '" + event.id() + "'";
+            assertThat(count(c, "SELECT count(*) FROM waters.area_event" + filter)).isZero();
+            identity(c, null, true);
+            assertThat(count(c, "SELECT count(*) FROM waters.area_event" + filter)).isOne();
+            assertThat(sql.executeUpdate("UPDATE waters.area_event SET withdrawn = true" + filter)).isZero();
+            c.rollback();
+        }
+        assertThatThrownBy(() -> territory.withdrawEvent(manager, adminA, period, event.id(), 2L, "Greška"))
+                .isInstanceOf(jakarta.persistence.OptimisticLockException.class);
+        territory.withdrawEvent(manager, adminA, period, event.id(), event.version(), "Odgođeno");
+        assertThat(calendar.calendar(caller(reader), month).items()).extracting(FishingCalendar.Entry::id).doesNotContain(event.id());
     }
 
     @Test

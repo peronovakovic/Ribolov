@@ -5,6 +5,8 @@ import ba.ribolov.organizations.model.OrganizationType;
 import ba.ribolov.waters.api.AreaManagement;
 import ba.ribolov.waters.model.AreaJurisdiction;
 import ba.ribolov.waters.model.AreaGuide;
+import ba.ribolov.waters.model.AreaEvent;
+import java.time.LocalDate;
 import ba.ribolov.waters.model.FishingArea;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -45,6 +47,43 @@ class AreaManagementService implements AreaManagement {
         if (period == null || !period.includes(now) || !period.getOrganization().getId().equals(scope))
             throw new EntityNotFoundException("Područje nije u trenutnoj nadležnosti udruženja.");
         return period;
+    }
+
+    private EventView eventView(AreaEvent event) {
+        return new EventView(event.getId(), event.getVersion(), event.getKind(), event.getTitle(), event.getFirstDay(),
+                event.getLastDay(), event.getStartsAt(), event.getDetails());
+    }
+
+    public Schedule schedule(UUID scope, UUID id, Instant now) {
+        var period = current(scope, id, now);
+        var today = LocalDate.ofInstant(now, AreaEvent.ZONE);
+        var events = em.createQuery("""
+                select e from AreaEvent e where e.jurisdiction = :period and e.withdrawn = false
+                  and e.lastDay >= :today order by e.firstDay, e.startsAt, e.title, e.id
+                """, AreaEvent.class).setParameter("period", period).setParameter("today", today).getResultList();
+        return new Schedule(today, events.stream().map(this::eventView).toList());
+    }
+
+    public ScheduleChange publish(UUID scope, UUID id, Notice notice, Instant now) {
+        var period = current(scope, id, now);
+        if (notice == null) throw new IllegalArgumentException("Nedostaju podaci o događaju.");
+        var event = new AreaEvent(period, notice.kind(), notice.title(), notice.firstDay(), notice.lastDay(),
+                notice.time(), notice.details(), now);
+        em.persist(event);
+        em.flush();
+        return new ScheduleChange(period, eventView(event));
+    }
+
+    public ScheduleChange withdraw(UUID scope, UUID id, UUID eventId, Long version, Instant now) {
+        var period = current(scope, id, now);
+        var event = em.find(AreaEvent.class, eventId);
+        if (event == null || !period.getId().equals(event.getJurisdiction().getId()))
+            throw new EntityNotFoundException("Događaj nije dostupan.");
+        if (!event.getVersion().equals(version) || event.isWithdrawn())
+            throw new OptimisticLockException("Događaj se promijenio. Osvježite kalendar.");
+        event.withdraw();
+        em.flush();
+        return new ScheduleChange(period, eventView(event));
     }
 
     private Optional<AreaGuide> findGuide(AreaJurisdiction period) {

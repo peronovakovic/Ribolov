@@ -14,7 +14,11 @@ import ba.ribolov.waters.model.FishingArea;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.OptimisticLockException;
+import ba.ribolov.waters.model.AreaEvent;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +44,59 @@ class TerritoryTests {
     @Autowired AdministrationService administration;
     @Autowired AccessContextService contexts;
     @Autowired MockMvc mvc;
+
+    @Test
+    void eventCalendarIsSignedInWithSeparateAdministrationAndInclusiveClosingDay() throws Exception {
+        var club = organization("Udruženje Vrbas", OrganizationType.ASSOCIATION);
+        var admin = context(Role.ASSOCIATION_ADMIN, club, "admin");
+        var river = area("Vrbas", club);
+        var id = service.jurisdictions(caller("admin"), admin.getId(), river.getId()).getFirst().id();
+        var path = "/api/v1/admin/jurisdictions/" + id + "/events";
+        var board = "/api/v1/site/calendar";
+        var login = oidcLogin().idToken(t -> t.subject("admin").claim("iss", ISSUER)
+                .claim("auth_time", Instant.now().getEpochSecond()));
+        var reader = oidcLogin().idToken(t -> t.subject("visitor").claim("iss", ISSUER));
+        var nextMonth = YearMonth.now(AreaEvent.ZONE).plusMonths(2);
+        var notice = """
+                {"notice":{"kind":"CLOSED_SEASON","title":"Pastrmka","firstDay":"%s","lastDay":"%s","details":"Mrijest"},
+                 "reason":"Interni razlog"}
+                """.formatted(nextMonth.atDay(1).minusDays(3), nextMonth.atDay(1));
+        mvc.perform(get(board)).andExpect(status().isUnauthorized());
+        mvc.perform(get(board).with(reader).param("month", "2027-13")).andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(login).header("X-Access-Context", admin.getId()).contentType("application/json")
+                .content(notice)).andExpect(status().isForbidden());
+        mvc.perform(post(path).with(login).with(csrf()).header("X-Access-Context", admin.getId()).contentType("application/json")
+                .content(notice)).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(0));
+        var event = service.schedule(caller("admin"), admin.getId(), id).items().getFirst();
+        mvc.perform(get(board).with(reader).param("month", nextMonth.toString())).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].title").value("Pastrmka")).andExpect(jsonPath("$.items[0].area").value("Vrbas"))
+                .andExpect(jsonPath("$.items[0].lastDay").value(nextMonth.atDay(1).toString()))
+                .andExpect(jsonPath("$.items[0].reason").doesNotExist()).andExpect(jsonPath("$.items[0].version").doesNotExist());
+        mvc.perform(get(board).with(reader).param("month", nextMonth.plusMonths(1).toString()))
+                .andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(post(path + "/" + event.id() + "/withdraw").with(login).with(csrf())
+                .header("X-Access-Context", admin.getId()).contentType("application/json")
+                .content("{\"version\":0,\"reason\":\"Ispravka\"}")).andExpect(status().isOk());
+        mvc.perform(get(board).with(reader).param("month", nextMonth.toString())).andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void calendarValidatesLocalCompetitionTimeAndJurisdiction() {
+        var club = organization("Vrbas", OrganizationType.ASSOCIATION);
+        var period = new AreaJurisdiction(new FishingArea("Vrbas"), club, Instant.parse("2026-01-01T00:00:00Z"),
+                Instant.parse("2026-04-01T22:00:00Z"), "Odluka");
+        var day = LocalDate.of(2026, 3, 29);
+        var now = Instant.parse("2026-02-21T00:00:00Z");
+        var kind = AreaEvent.Kind.COMPETITION;
+        assertThatThrownBy(() -> new AreaEvent(period, kind, "Kup", day, day,
+                LocalTime.of(2, 30), null, now)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AreaEvent(period,
+                AreaEvent.Kind.SEASON_OPENING, "Šaran", day.plusDays(4), day.plusDays(4), null, null, now))
+                .isInstanceOf(IllegalArgumentException.class);
+        var race = new AreaEvent(period, kind, "Kup", day, day, LocalTime.of(8, 30), null, now);
+        assertThat(race.getStartsAt()).isEqualTo("2026-03-29T06:30:00Z");
+    }
 
     @Test
     void systemAdminRecordsAreasAndJurisdictionWithHistoryAndAudit() {

@@ -11,6 +11,7 @@ import type { SiteAssociation } from '../shared/api/site'
 import { permitQrSvg } from '../shared/permitQr'
 import PostFeed from './PostFeed.vue'
 import CatchRanking from './CatchRanking.vue'
+import FishingCalendar from './FishingCalendar.vue'
 
 // The home page is laid out as on a social network: shortcuts on the left, the posts in the middle, and on the right what
 // matters on the water today. A card without data is left out, so the page serves staff and guests as well as anglers.
@@ -130,7 +131,7 @@ onBeforeUnmount(() => { request?.abort(); deadlineRequest.abort() })
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21c4-5 7-8 7-11.5a7 7 0 0 0-14 0C5 13 8 16 12 21z"/><circle cx="12" cy="9.5" r="2.3"/></svg>Udruženje</button>
         </div>
       </section>
-      <CatchRanking />
+      <div class="home-tools"><FishingCalendar /><CatchRanking /></div>
       <PostFeed :moderation="moderation" :link-associations="linkAssociations" @open-association="emit('open-association', $event)" />
     </div>
 
@@ -186,3 +187,12 @@ onBeforeUnmount(() => { request?.abort(); deadlineRequest.abort() })
     </dialog>
   </div>
 </template>
+
+<style scoped>
+.home-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:520px){
+  .home-tools :deep(.ranking-launch){font-size:14px;padding:7px 10px;gap:8px}
+  .home-tools :deep(.ranking-launch svg:last-child){display:none}
+  .home-tools :deep(.ranking-launch svg:first-child){flex:none}
+}
+</style>

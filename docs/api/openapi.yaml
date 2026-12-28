@@ -5972,6 +5972,117 @@ paths:
                   bans: {type: array, items: {$ref: '#/components/schemas/SiteBan'}}
                   permits: {type: array, items: {$ref: '#/components/schemas/SiteOffer'}}
         '404': {description: Voda nije objavljena ili nije dostupna}
+  /api/v1/site/calendar:
+    get:
+      operationId: readFishingCalendar
+      summary: Pregled najava i potpunih zabrana od danas po vremenu u Sarajevu
+      security:
+      - webSession: []
+      parameters:
+      - {name: month, in: query, description: Tekući mjesec ako nije naveden, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, example: '2027-01'}
+      responses:
+        '200':
+          description: Događaji koji zahvataju izabrani mjesec uključujući posljednji dan lovostaja
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [today, month, items]
+                properties:
+                  today: {type: string, format: date}
+                  month: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/FishingCalendarEntry'}
+        '400': {description: Prošli ili neispravan mjesec}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Pristup nije dozvoljen}
+  /api/v1/admin/jurisdictions/{id}/events:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    - $ref: '#/components/parameters/AdminContext'
+    get:
+      operationId: listAreaEvents
+      summary: Tekuće i buduće najave udruženja za područje
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Objavljene najave
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [today, items]
+                properties:
+                  today: {type: string, format: date}
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/AreaEvent'}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potreban je administrator udruženja}
+        '404': {description: Nedostupna nadležnost}
+    post:
+      operationId: publishAreaEvent
+      summary: Objavi najavu za područje u trenutnoj nadležnosti
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notice, reason]
+              properties:
+                notice: {$ref: '#/components/schemas/AreaNotice'}
+                reason: {type: string, minLength: 1, maxLength: 1000}
+      responses:
+        '200':
+          description: Objavljena najava
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AreaEvent'}
+        '400': {description: Neispravni podaci}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potrebni su administrator udruženja, svježa prijava i CSRF token}
+        '404': {description: Nedostupno područje ili događaj}
+        '409': {description: Podaci su promijenjeni}
+  /api/v1/admin/jurisdictions/{id}/events/{eventId}/withdraw:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    - {name: eventId, in: path, required: true, schema: {type: string, format: uuid}}
+    - $ref: '#/components/parameters/AdminContext'
+    post:
+      operationId: withdrawAreaEvent
+      summary: Povuci najavu iz kalendara
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason]
+              properties:
+                version: {type: integer, format: int64}
+                reason: {type: string, minLength: 1, maxLength: 1000}
+      responses:
+        '200':
+          description: Povučena najava
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AreaEvent'}
+        '400': {description: Neispravni podaci}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potrebni su administrator udruženja, svježa prijava i CSRF token}
+        '404': {description: Nedostupno područje ili događaj}
+        '409': {description: Podaci su promijenjeni}
   /api/v1/admin/jurisdictions/{id}/guide:
     parameters:
     - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -10282,6 +10393,43 @@ components:
         association: {type: string}
         latitude: {type: [number, 'null']}
         longitude: {type: [number, 'null']}
+    AreaNotice:
+      type: object
+      required: [kind, title, firstDay, lastDay]
+      properties:
+        kind: {type: string, enum: [CLOSED_SEASON, SEASON_OPENING, COMPETITION]}
+        title: {type: string, minLength: 1, maxLength: 160, description: Vrsta ribe ili naziv takmičenja}
+        firstDay: {type: string, format: date}
+        lastDay: {type: string, format: date, description: Uključeni posljednji dan. Jednak prvom osim kod lovostaja.}
+        time: {type: [string, 'null'], pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: Vrijeme u Sarajevu obavezno samo za takmičenje}
+        details: {type: [string, 'null'], maxLength: 1000}
+    AreaEvent:
+      type: object
+      required: [id, version, kind, title, firstDay, lastDay, startsAt, details]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer, format: int64}
+        kind: {type: string, enum: [CLOSED_SEASON, SEASON_OPENING, COMPETITION]}
+        title: {type: string}
+        firstDay: {type: string, format: date}
+        lastDay: {type: string, format: date}
+        startsAt: {type: [string, 'null'], format: date-time}
+        details: {type: [string, 'null']}
+    FishingCalendarEntry:
+      type: object
+      required: [id, kind, title, firstDay, lastDay, startsAt, until, details, areaId, area, association]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [CLOSED_SEASON, SEASON_OPENING, COMPETITION, BAN]}
+        title: {type: string}
+        firstDay: {type: string, format: date}
+        lastDay: {type: [string, 'null'], format: date, description: Uključeni posljednji dan ili null za zabranu do daljnjeg}
+        startsAt: {type: [string, 'null'], format: date-time, description: Tačan početak takmičenja ili potpune zabrane}
+        until: {type: [string, 'null'], format: date-time, description: Isključiva gornja granica prikaza ili null za zabranu do daljnjeg}
+        details: {type: [string, 'null']}
+        areaId: {type: string, format: uuid}
+        area: {type: string}
+        association: {type: string}
     AreaGuide:
       type: object
       description: Pri upisu su naziv, vrsta i pravila obavezni. Obje koordinate se unose zajedno ili se izostavljaju.

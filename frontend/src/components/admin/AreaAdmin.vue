@@ -6,10 +6,11 @@ import type { Area, AreaWarden, Assignment, Jurisdiction, Page, TerritoryStatus 
 import type { AreaGuide } from '../../shared/api/waters'
 import { waterKinds } from '../../shared/api/waters'
 import OrganizationLookup from './OrganizationLookup.vue'
+import AreaCalendar from './AreaCalendar.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'create' | 'rename' | 'jurisdiction' | 'history' | 'warden' | 'revoke-warden' | 'guide'
+type Form = '' | 'create' | 'rename' | 'jurisdiction' | 'history' | 'warden' | 'revoke-warden' | 'guide' | 'calendar'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
 // The administrator of the association decides which of its wardens work in which of its areas.
 const isAssociation = computed(() => props.context.role === 'ASSOCIATION_ADMIN')
@@ -154,7 +155,10 @@ onBeforeUnmount(() => controller?.abort())
     <p v-if="!isSystem">Prikazana su područja koja su bila ili jesu u nadležnosti vašeg udruženja. Nadležnost evidentira administrator sistema.</p>
 
     <section v-if="form" class="editor" aria-label="Uređivanje područja">
-      <template v-if="form === 'history'">
+      <AreaCalendar v-if="form === 'calendar' && selected?.jurisdiction" :key="selected.jurisdiction.id"
+        :area="selected.name" :context="context.id" :jurisdiction="selected.jurisdiction.id"
+        @close="form = ''" @busy="busy = $event; emit('busy', $event)" />
+      <template v-else-if="form === 'history'">
         <h3>Historija nadležnosti · {{ selected?.name }}</h3>
         <ul class="history-list"><li v-for="item in history" :key="item.id"><strong>{{ item.organization.name }}</strong><span>{{ dateLabel(item.validFrom) }} — {{ dateLabel(item.validUntil) }}</span><span>Osnov: {{ item.basis }}</span></li></ul>
         <p v-if="history.length === 0 && !error">Nema evidentirane nadležnosti.</p>
@@ -240,6 +244,7 @@ onBeforeUnmount(() => controller?.abort())
             <button v-if="isSystem" class="text-button" :disabled="busy" @click="open('rename', item)">Uredi</button>
             <button v-if="isSystem" class="text-button" :disabled="busy" @click="open('jurisdiction', item)">Dodijeli nadležnost</button>
             <button v-if="isAssociation && current(item)" class="text-button" :disabled="busy" @click="editGuide(item)">Javni portal</button>
+            <button v-if="isAssociation && current(item)" class="text-button" :disabled="busy" @click="open('calendar', item)">Kalendar</button>
             <button v-if="isAssociation && assignable(item)" class="text-button" :disabled="busy" @click="wardenForm(item)">Dodaj ribočuvara</button>
             <button class="text-button" :disabled="busy" @click="showHistory(item)">Historija</button>
           </td></tr>

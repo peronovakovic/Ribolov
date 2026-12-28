@@ -44,6 +44,33 @@ Za oba načina važi:
 4. Udruženje dobija pristup novom profilu tek kad mu ribolovac pošalje zahtjev za [dozvolu](Zahtjevi_za_dozvole.md#zahtjev-ribolovca) ili [članstvo](#moja-clanstva). Pregled cijene ne uvodi osobu u evidenciju udruženja.
 5. Nalog otvara najviše jedan profil. Osoba koju je već evidentiralo udruženje ne preuzima se ovim putem, nego samo pozivom.
 
+<a id="ribolovacki-kalendar"></a>
+
+## Ribolovački kalendar
+
+Na **Početnoj** otvorite **Ribolovački kalendar**. Prijavljeni korisnici vide tekuće i buduće događaje po vremenu u Sarajevu. Strelice mijenjaju mjesec, a **Danas** vraća tekući mjesec. Izaberite područje ili vrstu događaja. Obojene tačke pokazuju dane na koje se događaji odnose. Odabirom dana dobijate sve događaje za taj dan, uključujući cijeli period lovostaja. **Cijeli mjesec** uklanja izbor dana.
+
+- **Lovostaj** navodi vrstu ribe i period koji uključuje prvi i posljednji dan.
+- **Otvaranje sezone** prikazuje datum za vrstu koju je navelo udruženje.
+- **Takmičenje** prikazuje datum, vrijeme početka i opis organizatora ako ga je unio.
+- **Potpuna zabrana** dolazi iz evidencije zabrana. Prikazan je trenutak početka i prestanka ili oznaka „do daljnjeg”. Ukidanje i promjena nadležnosti utiču na prikaz pri narednom učitavanju.
+
+Kalendar ne sadrži nužno sva ograničenja. Prazan dan ili najava događaja ne znači da je ribolov dozvoljen. Provjerite pravila područja, važeće zabrane i svoju dozvolu. Kad se period najave poklapa s potpunom zabranom u istom području u prikazanom mjesecu, upozorenje uz najavu ostaje vidljivo i pri filtriranju vrste događaja.
+
+### Podsjetnik na telefonu ili računaru
+
+Uz događaj odaberite **Dodaj podsjetnik**, vrijeme alarma i **Preuzmi podsjetnik (.ics)**. Otvorite datoteku u svom kalendaru, provjerite alarm i sačuvajte događaj. Dostupni su budući termini jedan, tri ili sedam dana ranije u 09:00 po vremenu u Sarajevu. Za događaje s tačnim početkom postoji i opcija sat unaprijed, a za višednevne periode opcija posljednjeg dana u 09:00 ako period tada još traje.
+
+Podsjetnik zavisi od podrške i postavki vašeg kalendara. Portal ne šalje e-mail ni push poruku. Kopija ostaje na uređaju i ne ažurira se sama ako udruženje povuče najavu ili promijeni termin. Za zabranu do daljnjeg datoteka bilježi samo početak uz opis trajanja.
+
+### Objave udruženja
+
+U ulozi administratora udruženja otvorite **Područja → Kalendar** uz područje u trenutnoj nadležnosti. Odaberite vrstu događaja i upišite vrstu ribe ili naziv takmičenja, datume i po potrebi vrijeme. U opisu možete dati upute za dolazak ili prijavu. Razlog promjene je interni podatak. **Objavi događaj** odmah prikazuje najavu prijavljenim korisnicima.
+
+Za ispravku odaberite **Povuci događaj**, unesite razlog, potvrdite povlačenje pa objavite ispravne podatke. Najava je vezana za konkretan period nadležnosti. Potpune zabrane se posebno evidentiraju u [zabranama ribolova](Zabrane_ribolova.md). Najave u kalendaru ne mijenjaju pravila provjere i izdavanja dozvola.
+
+Migracija V042 uvodi `waters.area_event` s vezom na `waters.area_jurisdiction` i pravilima RLS. Pregled `GET /api/v1/site/calendar?month=GGGG-MM` radi bez izbora uloge. Administracija koristi `/api/v1/admin/jurisdictions/{id}/events` uz kontekst administratora udruženja. Objava i povlačenje traže svježu prijavu, CSRF token i razlog promjene.
+
 <a id="dnevnik-ulova"></a>
 
 ## Dnevnik ulova
