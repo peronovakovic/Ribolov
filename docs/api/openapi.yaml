@@ -5177,7 +5177,7 @@ paths:
     get:
       operationId: listOwnNotifications
       summary: Obavještenja ribolovca i broj nepročitanih
-      description: Najviše 100 posljednjih događaja od povezivanja naloga s osobom. Bez aktivne veze lista je prazna.
+      description: Najviše 100 posljednjih događaja od povezivanja naloga s osobom. Za omiljene vode uključuje promjene zabrana od dodavanja vode ako je vodič još objavljen. Bez aktivne veze lista je prazna.
       security:
       - webSession: []
       parameters:
@@ -10772,13 +10772,14 @@ components:
         id: {type: string, format: uuid, description: Identifikator obavještenja za ovu vezu naloga i osobe}
         kind:
           type: string
-          enum: [REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_EXPIRED, PERMIT_PAID, PERMIT_ISSUED, PERMIT_REVOKED, PERMIT_EXPIRED, MEMBERSHIP_APPROVED, MEMBERSHIP_REJECTED, MEMBERSHIP_PAID]
+          description: BAN_PUBLISHED označava objavu potpune zabrane. BAN_LIFTED označava ukidanje aktivne zabrane. BAN_WITHDRAWN označava povlačenje najavljene zabrane prije početka.
+          enum: [REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_EXPIRED, PERMIT_PAID, PERMIT_ISSUED, PERMIT_REVOKED, PERMIT_EXPIRED, MEMBERSHIP_APPROVED, MEMBERSHIP_REJECTED, MEMBERSHIP_PAID, BAN_PUBLISHED, BAN_LIFTED, BAN_WITHDRAWN]
         targetId:
           type: string
           format: uuid
-          description: Za REQUEST_* i PERMIT_PAID otvara zahtjev za dozvolu. Za MEMBERSHIP_* otvara članstvo. Ostali događaji otvaraju dozvolu.
+          description: Za REQUEST_* i PERMIT_PAID otvara zahtjev za dozvolu. Za MEMBERSHIP_* otvara članstvo. Za BAN_* otvara područje u javnom vodiču. Ostali događaji otvaraju dozvolu.
         organizationName: {type: string}
-        subject: {type: string, description: Naziv ponude ili kategorije s godinom članstva ili naziv i broj izdate dozvole}
+        subject: {type: string, description: Naziv ponude ili kategorije s godinom članstva ili naziv i broj izdate dozvole. Za promjene zabrana prikazuje naziv vode iz vodiča.}
         occurredAt: {type: string, format: date-time}
         read: {type: boolean}
     OwnMembershipSelection:

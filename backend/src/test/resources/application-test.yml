@@ -10,6 +10,8 @@ spring:
       hibernate:
         hbm2ddl:
           create_namespaces: true
+          import_files: favorite-ban-events.sql
+          import_files_sql_extractor: multi-line
   flyway:
     enabled: false
 ribolov:

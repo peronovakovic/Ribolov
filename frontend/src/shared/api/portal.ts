@@ -103,6 +103,7 @@ export function portalTime(value: string): string { return sarajevo.format(new D
 
 export type NotificationKind = 'REQUEST_APPROVED' | 'REQUEST_REJECTED' | 'REQUEST_EXPIRED' | 'PERMIT_PAID'
   | 'PERMIT_ISSUED' | 'PERMIT_REVOKED' | 'PERMIT_EXPIRED' | 'MEMBERSHIP_APPROVED' | 'MEMBERSHIP_REJECTED' | 'MEMBERSHIP_PAID'
+  | 'BAN_PUBLISHED' | 'BAN_LIFTED' | 'BAN_WITHDRAWN'
 export interface PortalNotification {
   id: string; kind: NotificationKind; targetId: string; organizationName: string; subject: string; occurredAt: string; read: boolean
 }

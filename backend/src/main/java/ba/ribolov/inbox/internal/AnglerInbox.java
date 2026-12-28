@@ -7,6 +7,7 @@ import ba.ribolov.membership.model.MembershipStatus;
 import ba.ribolov.people.model.PersonAccount;
 import ba.ribolov.permits.internal.domain.PermitRequest;
 import ba.ribolov.permits.model.Permit;
+import ba.ribolov.rules.internal.domain.FishingBan;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +15,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
+import org.hibernate.Session;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,7 +29,8 @@ public class AnglerInbox {
     public enum Kind {
         REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_EXPIRED, PERMIT_PAID,
         PERMIT_ISSUED, PERMIT_REVOKED, PERMIT_EXPIRED,
-        MEMBERSHIP_APPROVED, MEMBERSHIP_REJECTED, MEMBERSHIP_PAID
+        MEMBERSHIP_APPROVED, MEMBERSHIP_REJECTED, MEMBERSHIP_PAID,
+        BAN_PUBLISHED, BAN_LIFTED, BAN_WITHDRAWN
     }
     public record Item(UUID id, Kind kind, UUID targetId, String organizationName, String subject, Instant occurredAt, boolean read) {}
     public record Overview(long unread, List<Item> items) {}
@@ -76,6 +79,7 @@ public class AnglerInbox {
         memberships(feed);
         requests(feed);
         permits(feed);
+        favoriteBans(feed);
         var events = feed.events.stream().sorted(Comparator.comparing(Event::at).reversed().thenComparing(Event::id))
                 .limit(LIMIT).toList();
         var ids = events.stream().map(Event::id).toList();
@@ -97,6 +101,7 @@ public class AnglerInbox {
             case REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_EXPIRED -> receipt.request = em.getReference(PermitRequest.class, event.sourceId());
             case PERMIT_ISSUED, PERMIT_EXPIRED, PERMIT_REVOKED -> receipt.permit = em.getReference(Permit.class, event.sourceId());
             case MEMBERSHIP_PAID, PERMIT_PAID -> receipt.payment = em.getReference(Payment.class, event.sourceId());
+            case BAN_PUBLISHED, BAN_LIFTED, BAN_WITHDRAWN -> receipt.ban = em.getReference(FishingBan.class, event.sourceId());
         }
         return receipt;
     }
@@ -113,6 +118,25 @@ public class AnglerInbox {
             // A new link starts a separate inbox. A new payment after a reversal is a distinct event.
             var id = UUID.nameUUIDFromBytes((link.getId() + ":" + kind + ":" + source).getBytes(StandardCharsets.UTF_8));
             events.add(new Event(id, kind, source, target, org, subject, at));
+        }
+    }
+
+    private void favoriteBans(Feed feed) {
+        // Use the limited projection even for a lifted ban, whose administrative details stay private.
+        var changes = em.unwrap(Session.class).createNativeQuery("""
+                select ban_id, area_id, organization_name, title, kind, occurred_at
+                from notifications.favorite_ban_event
+                where account_id = :account and occurred_at <= :now
+                order by occurred_at desc, ban_id, kind
+                """, Object[].class)
+                .addScalar("ban_id", UUID.class).addScalar("area_id", UUID.class)
+                .addScalar("organization_name", String.class).addScalar("title", String.class)
+                .addScalar("kind", String.class).addScalar("occurred_at", Instant.class)
+                .setParameter("account", feed.link.getId()).setParameter("now", feed.now)
+                .setMaxResults(LIMIT).getResultList();
+        for (var change : changes) {
+            feed.add(Kind.valueOf((String) change[4]), (UUID) change[0], (UUID) change[1],
+                    (String) change[2], (String) change[3], (Instant) change[5]);
         }
     }
 

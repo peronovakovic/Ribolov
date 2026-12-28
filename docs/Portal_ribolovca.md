@@ -24,6 +24,16 @@ Na početnoj stranici vidite po tri vode, počevši od posljednje dodane. Uz sva
 
 Pritisnite naziv vode za pravila, trodnevnu prognozu i dozvole. **Osvježi podatke** ponovo provjerava objavu, zabrane i dostupna mjerenja. Ako udruženje povuče objavu, pri sljedećoj provjeri prikazuje se obavijest o nedostupnosti. Vodu i dalje možete ukloniti dugmetom **Ukloni iz omiljenih**.
 
+<a id="obavjestenja-zabrane"></a>
+
+#### Obavještenja o zabranama
+
+Kad dodate vodu u omiljene, automatski pratite nove objave, ukidanja i povlačenja potpunih zabrana na toj vodi. Dozvola i članstvo nisu potrebni. Zvonce na privatnom profilu prikazuje naziv vode, udruženje i vrijeme promjene. Izaberite obavještenje da otvorite aktuelna pravila i sve zabrane na toj vodi. Ukidanje jedne zabrane ne znači da su prestale ostale.
+
+Na primjer, ako danas dodate vodu na kojoj je zabrana već na snazi, vidjet ćete je na početnoj stranici. Njena ranija objava neće se pojaviti kao novo obavještenje. Ako je udruženje sutra ukine, dobit ćete obavještenje o ukidanju. Ako odustane od zabrane prije njenog početka, u zvoncu piše da je najava povučena. Redovni istek i početak ranije najavljene zabrane ne stvaraju nova obavještenja.
+
+Uklanjanjem vode iz omiljenih prestajete je pratiti i njene stavke nestaju pri sljedećem osvježavanju zvonca. Ponovnim dodavanjem pratite promjene od tog trenutka. Za vodu bez javne objave u vodiču obavještenja se ne prikazuju. Ova obavještenja dostupna su samo na portalu.
+
 <a id="vrijeme-i-vodostaj"></a>
 
 ### Vrijeme i vodostaj
@@ -207,6 +217,7 @@ Od 28.12.2026. zvonce uz meni privatnog profila prikazuje broj nepročitanih oba
 | Odobren ili odbijen zahtjev za dozvolu, istekao rok za uplatu ili evidentirana uplata | Detalji tog zahtjeva |
 | Izdavanje, istek ili opoziv dozvole | Odgovarajuća dozvola, po potrebi u otvorenoj historiji |
 | Odobren ili odbijen zahtjev za članstvo ili evidentirana članarina | Članstvo u konkretnom udruženju i sezoni |
+| Objava, ukidanje ili povlačenje potpune zabrane na [omiljenoj vodi](#obavjestenja-zabrane) | Voda u vodiču s aktuelnim zabranama i pravilima |
 
 Otvaranje zvonca ne mijenja broj nepročitanih. Izbor stavke je označava pročitanom na svim uređajima i vodi na aktuelne podatke. Dugme „Označi sve kao pročitano” obuhvata samo prikazane stavke. Ako upis ne uspije, broj ostaje nepromijenjen i korisnik može ponoviti radnju.
 
@@ -255,7 +266,7 @@ Adresa se potvrđuje pri otvaranju profila ili povezivanju naloga i osvježava p
   3. čita zamjene i zabrane kroz `rules :: api`.
 - Prikaz dozvole, područja i veze zamjene isti je kao u listi izdatih dozvola.
 - Modul `membership` obrađuje pregled cijene, slanje i povlačenje. Za upis osobe u evidenciju poziva `people :: api`. Modul `billing` vraća članstva i članarine kroz isti izračun aktivnosti koji koristi evidencija udruženja.
-- Modul `inbox` čita vlastite odluke, uplate i dozvole u kontekstu ribolovca. Čuva potvrde čitanja, potvrđenu adresu povezanu s nalogom i red za slanje. Za SMTP koristi `notifications :: api`. Prikaz ne uključuje službenike, njihove bilješke ni dokumente osobe.
+- Modul `inbox` čita vlastite odluke, uplate, dozvole i promjene zabrana na omiljenim vodama u kontekstu ribolovca. Čuva potvrde čitanja, potvrđenu adresu povezanu s nalogom i red za slanje. Za SMTP koristi `notifications :: api`. Prikaz ne uključuje službenike, njihove bilješke ni dokumente osobe.
 
 ## Baza i RLS
 
@@ -276,6 +287,8 @@ Migracija V017 dodaje kontekst ribolovca i politike samo za čitanje.
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
 V037 dodaje vrijeme prve odluke o prijemu u članstvo. Za postojeće sezone preuzima ga iz historije odluka. Tabela `notifications.notification_read` povezuje potvrdu s aktivnom vezom naloga i osobe te s jednim zahtjevom, članstvom, dokumentom ili uplatom. RLS dopušta čitanje i unos vlastitih potvrda. Runtime račun nema prava izmjene ni brisanja.
+
+V044 dodaje pregled `notifications.favorite_ban_event` za aktivnu vezu naloga i osobe, njene omiljene vode i javne objave nadležnog udruženja. Pregled izostavlja podatke o administratoru i razlog ukidanja. Potvrda čitanja povezana je sa zabranom preko stranog ključa `ban_id`. RLS pri unosu provjerava i vrstu događaja. Objava i ukidanje imaju odvojene potvrde. Promjene zabrana ne ulaze u red za slanje e-pošte.
 
 V038 dodaje privatnu adresu u `notifications.angler_contact` i red za slanje u `notifications.angler_email`. Pri nadogradnji se preuzimaju samo potvrđene adrese iz prihvaćenih poziva za aktivne veze. Za ostale postojeće profile adresa se preuzima pri narednoj prijavi. Stari događaji se ne šalju retroaktivno.
 

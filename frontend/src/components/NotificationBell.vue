@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { loadInbox, markNotificationsRead, portalTime } from '../shared/api/portal'
 import type { Inbox, NotificationKind, PortalNotification } from '../shared/api/portal'
 
-type Destination = 'requests' | 'own' | 'memberships'
+type Destination = 'requests' | 'own' | 'memberships' | 'water'
 const props = defineProps<{ context: string }>()
 const emit = defineEmits<{ open: [destination: Destination, id: string] }>()
 const labels: Record<NotificationKind, [string, Destination]> = {
@@ -17,6 +17,9 @@ const labels: Record<NotificationKind, [string, Destination]> = {
   MEMBERSHIP_APPROVED: ['Zahtjev za članstvo je odobren', 'memberships'],
   MEMBERSHIP_REJECTED: ['Zahtjev za članstvo je odbijen', 'memberships'],
   MEMBERSHIP_PAID: ['Uplata članarine je evidentirana', 'memberships'],
+  BAN_PUBLISHED: ['Objavljena je zabrana ribolova', 'water'],
+  BAN_LIFTED: ['Ukinuta je zabrana ribolova', 'water'],
+  BAN_WITHDRAWN: ['Povučena je najavljena zabrana ribolova', 'water'],
 }
 const root = ref<HTMLElement>()
 const toggle = ref<HTMLButtonElement>()

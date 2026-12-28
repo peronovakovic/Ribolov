@@ -1,6 +1,9 @@
 package ba.ribolov.site.internal;
 
+import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.PortalAccounts;
+import ba.ribolov.inbox.internal.AnglerInbox;
+import ba.ribolov.rules.internal.application.FishingBanRegister;
 import ba.ribolov.access.internal.administration.AdminCaller;
 import ba.ribolov.access.internal.territory.TerritoryService;
 import ba.ribolov.waters.api.AreaManagement.Guide;
@@ -38,6 +41,8 @@ class PostgresSiteIT {
     @Autowired AssociationSite site;
     @Autowired PublicWaters waters;
     @Autowired FavoriteWaters favorites;
+    @Autowired AnglerInbox inbox;
+    @Autowired FishingBanRegister bans;
     @Autowired FavoriteWatersController favoritesController;
     @Autowired FishingCalendar calendar;
     @Autowired TerritoryService territory;
@@ -179,6 +184,72 @@ class PostgresSiteIT {
             execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE id = ?", account);
             assertThatThrownBy(() -> favorites.list(caller(reader), role)).isInstanceOf(AccessDeniedException.class);
         } finally {
+            execute("DELETE FROM site.favorite_water WHERE account_id = ?", account);
+            execute("DELETE FROM people.person_account WHERE id = ?", account);
+            execute("DELETE FROM people.person WHERE id = ?", person);
+        }
+    }
+
+    @Test
+    void onlyChangesSinceFollowingAreVisibleAndReceiptsRequireTheSpecificChange() throws Exception {
+        var role = role(reader, null, "ANGLER");
+        var angler = caller(reader);
+        var admin = new OperationalAccess.Caller(ISSUER, subjectOf(adminA).toString());
+        var manager = new AdminCaller(ISSUER, admin.subject(), Instant.now());
+        var jurisdiction = territory.jurisdictions(manager, adminA, river).getFirst().id();
+        var person = UUID.randomUUID();
+        var account = UUID.randomUUID();
+        execute("INSERT INTO people.person(id,first_name,last_name,normalized_name,birth_date,identity_status)"
+                + " VALUES (?,'Ana','Test','ana test','1990-01-01','UNVERIFIED')", person);
+        try {
+            execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP - interval '1 hour')",
+                    account, person, reader);
+            var live = territory.saveGuide(manager, adminA, jurisdiction, new Guide(null, "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", true), "Objava");
+            var old = bans.publish(admin, adminA, new FishingBanRegister.Publish(river, null, null, "Stara zabrana"));
+            favorites.add(angler, role, waters.location(river));
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+            var change = bans.publish(admin, adminA, new FishingBanRegister.Publish(river, null, null, "Mrijest"));
+            var first = inbox.overview(angler, role);
+            assertThat(first.items()).singleElement().satisfies(item -> {
+                assertThat(item.kind()).isEqualTo(AnglerInbox.Kind.BAN_PUBLISHED);
+                assertThat(item.subject()).isEqualTo("Vrbas");
+                assertThat(item.targetId()).isEqualTo(river);
+                assertThat(item.occurredAt()).isEqualTo(change.createdAt());
+            });
+            try (var c = runtime.getConnection(); var sql = c.createStatement()) {
+                c.setAutoCommit(false);
+                identity(c, null, true);
+                assertThat(count(c, "SELECT count(*) FROM notifications.favorite_ban_event")).isZero();
+                identity(c, role, false);
+                assertThat(count(c, "SELECT count(*) FROM notifications.favorite_ban_event")).isOne();
+                assertThatExceptionOfType(SQLException.class).isThrownBy(() -> sql.executeUpdate(
+                        "INSERT INTO notifications.notification_read(id,account_id,kind,ban_id,read_at)"
+                        + " VALUES (gen_random_uuid(),'" + account + "','BAN_LIFTED','" + change.id() + "',CURRENT_TIMESTAMP)"))
+                        .satisfies(error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+                c.rollback();
+            }
+            var ids = List.of(first.items().getFirst().id());
+            assertThat(inbox.read(angler, role, ids).unread()).isZero();
+            bans.lift(admin, adminA, change.id(), new FishingBanRegister.Lift(change.version(), "Interna bilješka"));
+            bans.lift(admin, adminA, old.id(), new FishingBanRegister.Lift(old.version(), "Ukinuto"));
+            var after = inbox.overview(angler, role);
+            assertThat(after.unread()).isEqualTo(2);
+            assertThat(after.items()).extracting(AnglerInbox.Item::kind)
+                    .containsExactly(AnglerInbox.Kind.BAN_LIFTED, AnglerInbox.Kind.BAN_LIFTED, AnglerInbox.Kind.BAN_PUBLISHED);
+            assertThat(inbox.read(angler, role, after.items().stream().map(AnglerInbox.Item::id).toList()).unread()).isZero();
+            assertThat(inbox.overview(angler, role).unread()).isZero();
+            favorites.remove(angler, role, river);
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+            favorites.add(angler, role, waters.location(river));
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+            bans.publish(admin, adminA, new FishingBanRegister.Publish(river, TODAY.plusDays(2), null, "Najava"));
+            assertThat(inbox.overview(angler, role).unread()).isOne();
+            territory.saveGuide(manager, adminA, jurisdiction, new Guide(live.version(), "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", false), "Povlačenje");
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+        } finally {
+            execute("DELETE FROM notifications.notification_read WHERE account_id = ?", account);
             execute("DELETE FROM site.favorite_water WHERE account_id = ?", account);
             execute("DELETE FROM people.person_account WHERE id = ?", account);
             execute("DELETE FROM people.person WHERE id = ?", person);

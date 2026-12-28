@@ -5,6 +5,7 @@ import ba.ribolov.membership.model.Membership;
 import ba.ribolov.people.model.PersonAccount;
 import ba.ribolov.permits.internal.domain.PermitRequest;
 import ba.ribolov.permits.model.Permit;
+import ba.ribolov.rules.internal.domain.FishingBan;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
@@ -33,6 +34,9 @@ class NotificationRead {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "payment_id", updatable = false)
     Payment payment;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "ban_id", updatable = false)
+    FishingBan ban;
     @Column(name = "read_at", nullable = false, updatable = false)
     private Instant readAt;
 

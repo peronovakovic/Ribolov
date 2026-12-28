@@ -110,7 +110,7 @@ const obligationDetails = item => ({ obligation: obligationView(item), createdAt
 let ownPhoto = null, ownMember = false
 const journalRows = [], catchPhotos = new Map(), catchUploads = []
 const favoriteIds = []
-let favoriteUnavailable = false, failFavoriteRemoval = false
+let favoriteUnavailable = false, failFavoriteRemoval = false, favoriteBanLifted = false
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 let sitePosts = null
 const postComments = {}
@@ -344,7 +344,7 @@ try {
       if (!water || (favoriteUnavailable && water.id === uuid(31))) return respond({}, 404)
       return respond({ water, associationId: orgId, contactEmail: org.contactEmail, contactPhone: '051 123 456', checkedAt: date,
         directions: 'Pristup sa lijeve obale.', rules: 'Dozvoljen je ribolov jednim štapom.',
-        bans: [{ from: date, until: null, reason: 'Mrijest' }],
+        bans: favoriteBanLifted ? [] : [{ from: date, until: null, reason: 'Mrijest' }],
         permits: [{ productId: uuid(270), name: 'Dnevna dozvola', duration: 'DAY', maxDays: null, price: '15.00',
           exemptionBasis: null, membershipRequired: false, validFrom: day, validUntil: null, terms: 'Ribolov s obale.',
           areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }] }] })
@@ -1449,7 +1449,36 @@ try {
   await checkText(publicGuide, 'Ukloni iz omiljenih')
   await openFavoriteHome()
   await checkText(savedPanel, '173 cm')
-  await savedPanel.locator('button.open').click()
+  const waterBell = page.locator('.notification-bell .bell')
+  const waterInbox = page.locator('#inbox')
+  addNotice(1920, 'BAN_PUBLISHED', uuid(31), 'Vrbas')
+  await waterBell.click()
+  await checkText(waterInbox, 'Nepročitanih 1')
+  await waterInbox.getByText('Objavljena je zabrana ribolova').click()
+  await checkText(publicGuide, 'Zabrana ribolova je na snazi')
+  await checkText(publicGuide, 'Ukloni iz omiljenih')
+  assert.ok(notices[0].read)
+  // The detail is already open. The lifting must fetch the current guide for that same area again.
+  favoriteBanLifted = true
+  addNotice(1921, 'BAN_LIFTED', uuid(31), 'Vrbas')
+  addNotice(1922, 'BAN_WITHDRAWN', uuid(32), 'Jezero Bočac')
+  await waterBell.click()
+  await checkText(waterInbox, 'Nepročitanih 2')
+  await checkText(waterInbox, 'Povučena je najavljena zabrana ribolova')
+  assert.ok(await waterInbox.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await waterInbox.screenshot({ path: '../.cache/ban-notifications-mobile.png' })
+  await waterInbox.getByText('Ukinuta je zabrana ribolova').click()
+  await checkText(publicGuide, 'Nema objavljenih potpunih zabrana za ovo područje.')
+  await checkText(publicGuide, 'Ukloni iz omiljenih')
+  assert.equal(await page.locator('.bell-count').innerText(), '1')
+  await waterBell.click()
+  await waterInbox.getByText('Označi sve kao pročitano').click()
+  await checkText(waterInbox, 'Sve je pročitano')
+  assert.ok(notices.every(item => item.read))
+  await waterInbox.getByRole('button', { name: 'Zatvori obavještenja' }).click()
+  favoriteBanLifted = false
+  notices.length = 0
+  console.log('PASS: favorite ban publication, lifting with refreshed detail, withdrawal and separate receipts')
   await publicGuide.getByText('Ukloni iz omiljenih').click()
   await checkText(publicGuide, 'Dodaj u omiljene')
   assert.deepEqual(favoriteIds, [])

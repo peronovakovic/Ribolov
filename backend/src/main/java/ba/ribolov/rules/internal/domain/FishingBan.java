@@ -14,6 +14,7 @@ import java.util.UUID;
  * change; it can only be lifted once, with a reason. A ban lifted before it starts never applies.
  */
 @Entity
+@org.springframework.modulith.NamedInterface("model")
 @org.hibernate.annotations.DynamicUpdate
 @Table(name = "fishing_ban", schema = "rules")
 public class FishingBan {

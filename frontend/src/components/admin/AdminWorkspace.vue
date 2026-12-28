@@ -94,7 +94,8 @@ function showRequests(id?: string) {
   openView('requests')
   targetId.value = id
 }
-function openNotification(destination: 'requests' | 'own' | 'memberships', id: string) {
+function openNotification(destination: 'requests' | 'own' | 'memberships' | 'water', id: string) {
+  if (destination === 'water') return goWaters(id)
   openView(destination)
   targetId.value = id
   // Allow reopening the same detail, even when already on its tab.
@@ -125,7 +126,10 @@ function goIdentity() {
   else goProfile()
 }
 const waterTarget = ref<string>()
+const waterVisit = ref(0)
 function goWaters(area?: string) {
+  // Two notices for the same water can open in succession. Fetch the guide again for each.
+  waterVisit.value++
   goSearch()
   waterTarget.value = area ?? ''
 }
@@ -268,7 +272,7 @@ onMounted(refresh)
     <p v-else-if="error" role="alert">{{ error }}</p>
     <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
     <ProfileView v-if="profileOpen && !loading && !error" :has-angler-role="!!angler" @memberships="openView('memberships')" />
-    <SearchView v-else-if="searchOpen && !loading && !error" :key="waterTarget ?? 'search'"
+    <SearchView v-else-if="searchOpen && !loading && !error" :key="waterTarget == null ? 'search' : waterVisit"
       :angler-context="selected ? undefined : angler?.id" :water-target="waterTarget"
       @open-association="openAssociation" @request="continueOffer" />
     <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
