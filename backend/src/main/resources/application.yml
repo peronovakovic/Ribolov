@@ -59,6 +59,8 @@ ribolov:
   invitations:
     signing-key: ${INVITATION_SIGNING_KEY:}
     delivery-enabled: ${INVITATION_DELIVERY_ENABLED:false}
+  angler-email:
+    delivery-enabled: ${ANGLER_EMAIL_ENABLED:${INVITATION_DELIVERY_ENABLED:false}}
   permit-requests:
     # Expires approved requests that were not paid in time.
     expiry-enabled: ${PERMIT_REQUEST_EXPIRY_ENABLED:false}

@@ -6,6 +6,8 @@ import ba.ribolov.access.internal.application.AccessContextService;
 import ba.ribolov.billing.api.PermitCharges.RecordPayment;
 import ba.ribolov.billing.model.Obligation.State;
 import ba.ribolov.inbox.internal.AnglerInbox;
+import ba.ribolov.inbox.internal.AnglerEmailDelivery;
+import ba.ribolov.notifications.api.EmailDelivery;
 import ba.ribolov.permits.internal.application.IssuedPermits;
 import ba.ribolov.people.internal.application.PersonRegistry;
 import ba.ribolov.people.internal.application.SelfRegistration;
@@ -32,6 +34,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
+import static org.mockito.Mockito.*;
 import static ba.ribolov.billing.model.Payment.Method.BANK_TRANSFER;
 import static org.assertj.core.api.Assertions.*;
 
@@ -50,6 +55,9 @@ class PostgresAnglerPermitRequestIT {
     private static final LocalDate TODAY = LocalDate.now(ZONE);
     @Autowired AnglerPermitRequests portal;
     @Autowired AnglerInbox inbox;
+    @Autowired AnglerEmailDelivery delivery;
+    @Autowired TransactionTemplate transactions;
+    @MockitoBean EmailDelivery mail;
     @Autowired IssuedPermits permits;
     @Autowired PermitRequests requests;
     @Autowired PermitRequestExpiry expiry;
@@ -86,6 +94,9 @@ class PostgresAnglerPermitRequestIT {
         if (owner == null) return;
         try {
             for (UUID id : organizations) {
+                execute("DELETE FROM notifications.angler_email WHERE contact_id IN (SELECT c.id FROM notifications.angler_contact c"
+                        + " JOIN people.person_account a ON a.id = c.account_id JOIN people.person_registration r ON r.person_id = a.person_id"
+                        + " WHERE r.organization_id = ?)", id);
                 execute("DELETE FROM notifications.notification_read WHERE account_id IN (SELECT a.id FROM people.person_account a"
                         + " JOIN people.person_registration r ON r.person_id = a.person_id WHERE r.organization_id = ?)", id);
                 for (String table : List.of("permits.permit", "permits.permit_request", "billing.refund", "billing.payment", "billing.obligation"))
@@ -157,6 +168,103 @@ class PostgresAnglerPermitRequestIT {
             assertThat(request.permitNumber()).isEqualTo(issued.permit().number());
         });
         assertThat(requests.unissued(operator.staff(), operator.role())).isEmpty();
+    }
+
+    @Test
+    void mailRetriesWithoutReissuingAndUsesOnlyTheVerifiedAddress() throws Exception {
+        var sent = portal.create(marko.angler(), marko.role(), submit());
+        approve(sent.id(), true);
+        var operation = UUID.randomUUID();
+        var payment = new RecordPayment(BANK_TRANSFER, "10", TODAY, "bank-private", "private notes");
+        requests.pay(operator.staff(), operator.role(), sent.id(), operation, payment);
+        requests.pay(operator.staff(), operator.role(), sent.id(), operation, payment);
+        var issued = requests.issue(operator.staff(), operator.role(), sent.id()).permit();
+        verifyNoInteractions(mail);
+        assertThat(count("SELECT count(*) FROM notifications.angler_email")).isEqualTo(2);
+
+        try (var c = runtime.getConnection()) {
+            c.setAutoCommit(false);
+            act(c, marko);
+            try (var q = c.createStatement(); var rows = q.executeQuery("SELECT (SELECT count(*) FROM notifications.angler_email),"
+                    + " (SELECT count(*) FROM notifications.angler_contact)")) {
+                rows.next();
+                assertThat(rows.getInt(1)).isZero();
+                assertThat(rows.getInt(2)).isZero();
+            }
+            refused(c, "INSERT INTO notifications.angler_email DEFAULT VALUES");
+            refused(c, "UPDATE notifications.angler_contact SET email = 'wrong@example.test'");
+            c.rollback();
+        }
+
+        var address = marko.angler().email();
+        assertThat(delivery.deliverNext()).isTrue();
+        verify(mail).send(eq(address), eq("Ribolov – Evidentirana je uplata za dozvolu"), contains("Moji zahtjevi"));
+        doThrow(new IllegalStateException("SMTP unavailable")).doNothing()
+                .when(mail).send(eq(address), eq("Ribolov – Dozvola je izdata"), anyString());
+        assertThat(delivery.deliverNext()).isTrue();
+        assertThat(delivery.deliverNext()).isFalse();
+        assertThat(status(sent.id())).isEqualTo("ISSUED");
+        assertThat(count("SELECT count(*) FROM notifications.angler_email WHERE attempts = 1 AND sent_at IS NULL"
+                + " AND skipped_at IS NULL AND next_attempt_at > CURRENT_TIMESTAMP")).isOne();
+        execute("UPDATE notifications.angler_email SET next_attempt_at = CURRENT_TIMESTAMP WHERE permit_id = ?", issued.id());
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(delivery::deliverNext);
+            var second = pool.submit(delivery::deliverNext);
+            assertThat(List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+        }
+        var body = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(mail, times(2)).send(eq(address), eq("Ribolov – Dozvola je izdata"), body.capture());
+        assertThat(body.getValue()).contains("http://localhost:5174/oauth2/authorization/keycloak")
+                .doesNotContain("Marko", "Šarić", address, issued.number(), ".pdf", "bank-private", "private notes", "10.00");
+        assertThat(count("SELECT count(*) FROM permits.permit WHERE request_id = '" + sent.id() + "'")).isOne();
+        permits.revoke(admin.staff(), admin.role(), issued.id(), new IssuedPermits.Revoke("Ispravka"));
+        assertThat(delivery.deliverNext()).isTrue();
+        verify(mail).send(eq(address), eq("Ribolov – Dozvola je opozvana"), argThat(text -> !text.contains("Ispravka")));
+        assertThat(delivery.deliverNext()).isFalse();
+        assertThat(count("SELECT count(*) FROM notifications.angler_email WHERE sent_at IS NOT NULL")).isEqualTo(3);
+    }
+
+    @Test
+    void rollbackDoesNotEnqueueAndFiveFailuresStopRetries() throws Exception {
+        var sent = portal.create(marko.angler(), marko.role(), submit());
+        approve(sent.id(), true);
+        transactions.executeWithoutResult(tx -> {
+            pay(sent.id(), TODAY);
+            tx.setRollbackOnly();
+        });
+        assertThat(count("SELECT count(*) FROM notifications.angler_email")).isZero();
+        pay(sent.id(), TODAY);
+        doThrow(new IllegalStateException("test failure")).when(mail).send(anyString(), anyString(), anyString());
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            assertThat(delivery.deliverNext()).isTrue();
+            assertThat(delivery.deliverNext()).isFalse();
+            assertThat(count("SELECT count(*) FROM notifications.angler_email WHERE sent_at IS NULL"
+                    + " AND skipped_at IS NULL AND attempts = " + attempt)).isOne();
+            execute("UPDATE notifications.angler_email SET next_attempt_at = CURRENT_TIMESTAMP WHERE payment_id IN"
+                    + " (SELECT id FROM billing.payment WHERE organization_id = ?)", a);
+        }
+        assertThat(delivery.deliverNext()).isFalse();
+        verify(mail, times(5)).send(eq(marko.angler().email()), anyString(), anyString());
+        assertThat(portal.get(marko.angler(), marko.role(), sent.id()).payment()).isEqualTo(State.SETTLED);
+    }
+
+    @Test
+    void queuedMailDoesNotOutliveTheDocumentOrTheAccountLink() throws Exception {
+        var sent = portal.create(marko.angler(), marko.role(), submit());
+        approve(sent.id(), true);
+        pay(sent.id(), TODAY);
+        var issued = requests.issue(operator.staff(), operator.role(), sent.id()).permit();
+        permits.revoke(admin.staff(), admin.role(), issued.id(), new IssuedPermits.Revoke("Ispravka"));
+        assertThat(delivery.deliverNext()).isTrue();
+        assertThat(delivery.deliverNext()).isTrue();
+        assertThat(count("SELECT count(*) FROM notifications.angler_email WHERE skipped_at IS NOT NULL AND kind = 'PERMIT_ISSUED'")).isOne();
+        execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE user_id IN"
+                + " (SELECT id FROM access.application_user WHERE subject = ?)", marko.subject());
+        assertThat(delivery.deliverNext()).isTrue();
+        assertThat(delivery.deliverNext()).isFalse();
+        verify(mail).send(eq(marko.angler().email()), eq("Ribolov – Evidentirana je uplata za dozvolu"), anyString());
+        verifyNoMoreInteractions(mail);
+        assertThat(count("SELECT count(*) FROM notifications.angler_email WHERE skipped_at IS NOT NULL")).isEqualTo(2);
     }
 
     @Test

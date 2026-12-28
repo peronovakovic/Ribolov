@@ -95,6 +95,16 @@ Otvaranje zvonca ne mijenja broj nepročitanih. Izbor stavke je označava proči
 
 Pregled sadrži najviše 100 najnovijih događaja od početka trenutne veze naloga i osobe. Za dozvole se uzima istih 100 dokumenata kao na ekranu „Moje dozvole”. Istek slijedi iz kraja važenja prema vremenu servera. Opozvana dozvola nema dodatno obavještenje o isteku. Stornirana uplata nestaje iz pregleda, a nova uplata iste obaveze daje novo obavještenje.
 
+<a id="e-posta"></a>
+
+## Obavještenja e-poštom
+
+Ribolovac s povezanim nalogom dobija poruku kada udruženje odobri članstvo, evidentira uplatu članarine ili dozvole, izda dozvolu ili je opozove. Uplata i izdavanje su odvojeni događaji. Za besplatnu dozvolu nema poruke o uplati.
+
+Veza u poruci vodi na prijavu u portal. Poslije prijave otvorite zvonce u privatnom profilu za detalje i trenutno stanje. U poruci nema priloga, javne veze na dokument, imena, broja dozvole, iznosa ili razloga opoziva. Čitanje e-pošte ne utiče na broj nepročitanih stavki u portalu.
+
+Adresa se potvrđuje pri otvaranju profila ili povezivanju naloga i osvježava pri prijavi. Izmjena kontakta u evidenciji udruženja ne mijenja adresu za dostavu. Ako prijava ne potvrdi adresu, slanje prestaje do prijave s potvrđenom adresom. Prekid veze s osobom zaustavlja slanje po toj vezi.
+
 ## Pristup podacima
 
 | Podatak | Ribolovac | Ribočuvar u provjeri | Službenik udruženja |
@@ -115,7 +125,7 @@ Pregled sadrži najviše 100 najnovijih događaja od početka trenutne veze nalo
 - **Prikaz bez mreže (UI-02).** Ribolovac može pokazati ranije preuzet PDF ili štampani dokument. Za pristup portalu i provjeru važenja potrebna je veza sa serverom.
 - **QR bez potpisa, kao na papiru.** Snimak ekrana vodi na istu dozvolu i istog nosioca. Autentičnost potvrđuje provjera ribočuvara, a ne QR (OFF-03).
 - **Vrijeme provjere dozvola.** Lista prikazuje stanje u trenutku učitavanja. Dugme „Osvježi” ili izbor obavještenja o opozivu ponovo učitava dozvole. Ribočuvar vidi opoziv odmah pri online provjeri.
-- **Obavještenja u portalu.** Opoziv se vidi u zvoncu (DOZ-11). Slanje e-poštom ostaje zaseban korak.
+- **Opoziv (DOZ-11).** Opoziv se odmah vidi u zvoncu. Kašnjenje ili neuspjeh dostave e-pošte ne utiče na važenje dozvole.
 - **Bez plaćanja u portalu.** Ribolovac otvara profil, šalje i povlači zahtjeve, a plaća po uputstvu udruženja. Podatke iz profila zasad ne mijenja sam (OSO-09).
 - **Svježa prijava se ne traži** za pregled dozvola, koji ribolovac otvara na vodi.
 
@@ -128,7 +138,7 @@ Pregled sadrži najviše 100 najnovijih događaja od početka trenutne veze nalo
   3. čita zamjene i zabrane kroz `rules :: api`.
 - Prikaz dozvole, područja i veze zamjene isti je kao u listi izdatih dozvola.
 - Modul `membership` obrađuje pregled cijene, slanje i povlačenje. Za upis osobe u evidenciju poziva `people :: api`. Modul `billing` vraća članstva i članarine kroz isti izračun aktivnosti koji koristi evidencija udruženja.
-- Modul `inbox` čita vlastite odluke, uplate i dozvole u kontekstu ribolovca. Čuva samo potvrde čitanja. Prikaz ne uključuje službenike, njihove bilješke ni dokumente osobe.
+- Modul `inbox` čita vlastite odluke, uplate i dozvole u kontekstu ribolovca. Čuva potvrde čitanja, potvrđenu adresu povezanu s nalogom i red za slanje. Za SMTP koristi `notifications :: api`. Prikaz ne uključuje službenike, njihove bilješke ni dokumente osobe.
 
 ## Baza i RLS
 
@@ -149,6 +159,21 @@ Migracija V017 dodaje kontekst ribolovca i politike samo za čitanje.
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
 V037 dodaje vrijeme prve odluke o prijemu u članstvo. Za postojeće sezone preuzima ga iz historije odluka. Tabela `notifications.notification_read` povezuje potvrdu s aktivnom vezom naloga i osobe te s jednim zahtjevom, članstvom, dokumentom ili uplatom. RLS dopušta čitanje i unos vlastitih potvrda. Runtime račun nema prava izmjene ni brisanja.
+
+V038 dodaje privatnu adresu u `notifications.angler_contact` i red za slanje u `notifications.angler_email`. Pri nadogradnji se preuzimaju samo potvrđene adrese iz prihvaćenih poziva za aktivne veze. Za ostale postojeće profile adresa se preuzima pri narednoj prijavi. Stari događaji se ne šalju retroaktivno.
+
+PostgreSQL okidači upisuju stavku reda u transakciji odobrenja, uplate, izdavanja ili opoziva. Jedinstveni indeks sprečava dupliranje iste vrste poruke za isti izvor. RLS izdvaja red za pozadinski posao i otkriva adresu samo za odabranu dospjelu stavku. Prije slanja provjeravaju se veza, aktivnost naloga i uloga ribolovca. Preskaču se i stornirana uplata, odobrenje članstva koje više nije u stanju `APPROVED` te izdavanje dozvole koja je u međuvremenu istekla ili je opozvana.
+
+### Dostava i provjera grešaka
+
+- `ANGLER_EMAIL_ENABLED` uključuje obradu reda. Ako nije postavljen, prati `INVITATION_DELIVERY_ENABLED`. Dok je obrada isključena, stavke čekaju u bazi. Koriste se postojeći `SMTP_*` parametri. Veza za prijavu koristi adresu iz `WEB_URL` i putanju `/oauth2/authorization/keycloak`. Lokalni Mailpit prikazuje poruke na <http://localhost:8025>.
+- Svakih 15 sekundi posao obrađuje do deset poruka, svaku u zasebnoj transakciji. Zaključani redovi se preskaču. Poslije neuspjeha novi pokušaj slijedi za 1, 2, 4 pa 8 minuta. Nakon petog neuspjeha u dnevnik se upisuje identifikator stavke bez adrese i sadržaja poruke. Prekid procesa nakon što SMTP prihvati poruku, a prije potvrde transakcije, može ponoviti istu poruku.
+- Podrška s administrativnim pristupom bazi može pregledati neuspjele isporuke upitom ispod. Za ispravku problema sa SMTP-om ne ponavljati uplatu, izdavanje ili opoziv.
+
+```sql
+SELECT id, kind, attempts FROM notifications.angler_email
+WHERE attempts = 5 AND sent_at IS NULL AND skipped_at IS NULL;
+```
 
 ## API i web
 
@@ -184,7 +209,6 @@ Demo podaci prave nalog `demo.ribolovac@ribolov.local`, povezan s osobom Jelena 
 ## Šta nije obuhvaćeno
 
 - Potpisani QR i provjera ribočuvara bez mreže (OFF-01, OFF-02).
-- Slanje obavještenja o izdatoj dozvoli e-poštom s vezom za prijavu (API-05, KP-34).
 - Posebno obavještenje o početku važenja buduće dozvole.
 - Online plaćanje iz portala.
 - Izmjena vlastitih podataka (OSO-09).
@@ -198,6 +222,7 @@ Za obavještenja su 28.12.2026. lokalno provjereni sljedeći slučajevi.
 
 - H2 i HTTP testovi pokrivaju odluke o zahtjevima, uplate, storno članarine, izdavanje, istek, provjeru uloge, CSRF i ponovljeno čitanje.
 - PostgreSQL testovi s runtime računom provjeravaju izdvajanje vlastitih podataka, zabranu tuđeg upisa i brisanja, istovremeno označavanje na dva uređaja i novo obavještenje nakon opoziva.
+- Testovi dostave (API-05, KP-34) provjeravaju odobrenje članstva, obje vrste uplata, izdavanje i opoziv, promjenu potvrđene adrese, prekid veze, privatnost poruka, neuspjeli SMTP i istovremene pokušaje slanja.
 - Playwright s kontrolisanim API odgovorima provjerava zvonce, broj nepročitanih, greške čitanja i upisa, ponovni ulazak, otvaranje zahtjeva, sezone i ranije dozvole te prikaz na širini od 320 i 390 piksela.
 
 Lokalno, 15.12.2026.:

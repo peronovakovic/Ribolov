@@ -80,7 +80,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 - **Koraci povrata koriste verziju, a ne ključ operacije.** Ponovljeno slanje istog koraka dobija 409 i ne upisuje ništa dva puta.
 - **Rijetka utrka oko reference isplate.** Kada dvije isplate istovremeno upisuju istu referencu, baza odbija drugu, a odgovor je opšti 409 umjesto imenovane reference.
 - **Autor i vrijeme su na zapisima.** Zamjene i povrati se ne upisuju u administrativni audit.
-- **Ribolovac se ne obavještava.** Obavještenje o zamjeni, opozivu i povratu dolazi s portalom ribolovca.
+- **Obavještenja ribolovcu.** Zamjena uključuje opoziv starog i izdavanje novog dokumenta. Za te događaje važe [pravila obavještavanja](Portal_ribolovca.md#e-posta). Isto važi za opoziv pri odobrenju povrata.
 
 ## Model i granice modula
 
@@ -183,7 +183,7 @@ Web:
 - Povrat i korektivni zapis članarine, storno uplate za dozvolu i pregled dozvola pri stornu ili povratu članarine (UPL-06, UPL-08).
 - Preraspodjela uplate na drugi zahtjev (UPL-05). Lista plaćenih zahtjeva bez dozvole uvedena je naknadno; vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md#plaćeno-a-dozvola-nije-izdata).
 - Izvještaji o naplatama, povratima, zamjenama i opozivima (UPL-09, IZV-01).
-- Obavještenje ribolovcu o zamjeni, opozivu i povratu.
+- Zasebno obavještenje ribolovcu o odluci i isplati povrata.
 - Dokument dozvole, kopije i ponovno slanje (DOZ-13).
 - Zamjene i povrati u administrativnom auditu.
 

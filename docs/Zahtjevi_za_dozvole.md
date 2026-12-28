@@ -238,7 +238,7 @@ Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udružen
 - Preraspodjela uplate plaćenog zahtjeva bez dozvole (UPL-05). Puni povrat i zatvaranje bez izdavanja uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
 - Manja ili veća neraspoređena uplata (UPL-03, KP-13).
 - Storno uplate za dozvolu (UPL-06, UPL-08). Opoziv i prikaz dozvole kao buduće, važeće, istekle ili opozvane uvedeni su naknadno; vidi [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md). Zamjena dozvole i povrat također; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
-- Fotografija i obavještenje o izdatoj dozvoli e-poštom (KP-34). Naknadno su uvedeni [dokument za štampu s QR kodom](Dokument_dozvole_i_provjera_na_terenu.md#dokument-dozvole) i [preuzimanje PDF-a iz portala](Portal_ribolovca.md#preuzimanje-pdf).
+- Fotografija. Naknadno su uvedeni [dokument za štampu s QR kodom](Dokument_dozvole_i_provjera_na_terenu.md#dokument-dozvole), [preuzimanje PDF-a iz portala](Portal_ribolovca.md#preuzimanje-pdf) i [obavještenja e-poštom](Portal_ribolovca.md#e-posta).
 - Terenski paket i provjera bez mreže. Provjeru koju rade službenici udruženja opisuje [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md#provjera-dozvole), a online provjeru ribočuvara [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md#provjera-na-terenu).
 - Dopunski reviri uz postojeću dozvolu (DOZ-09) i lista dozvola pri suspenziji članstva (CLA-05).
 - Događaji zahtjeva i dozvola u administrativnom auditu.

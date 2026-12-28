@@ -19,6 +19,8 @@ ribolov:
   security:
     issuer: https://identity.example.test
     web-client-secret: test-only
+  angler-email:
+    delivery-enabled: false
   invitations:
     signing-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     delivery-enabled: false

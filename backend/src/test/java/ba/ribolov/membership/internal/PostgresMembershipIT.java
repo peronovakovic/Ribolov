@@ -1,6 +1,8 @@
 package ba.ribolov.membership.internal;
 
 import ba.ribolov.inbox.internal.AnglerInbox;
+import ba.ribolov.inbox.internal.AnglerEmailDelivery;
+import ba.ribolov.notifications.api.EmailDelivery;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.PortalAccounts;
 import ba.ribolov.billing.internal.application.AnglerMemberships;
@@ -34,6 +36,13 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.Mockito.*;
 import org.springframework.test.context.ActiveProfiles;
 import static ba.ribolov.membership.model.MembershipStatus.*;
 import static org.assertj.core.api.Assertions.*;
@@ -61,6 +70,9 @@ class PostgresMembershipIT {
     @Autowired PersonRegistry people;
     @Autowired DataSource runtime;
     @Autowired AnglerInbox inbox;
+    @Autowired AnglerEmailDelivery delivery;
+    @Autowired ApplicationEventPublisher events;
+    @MockitoBean EmailDelivery mail;
     private Connection owner;
     private final List<UUID> users = new ArrayList<>(), organizations = new ArrayList<>();
     private UUID operatorA, adminA, operatorB, adminB, wardenA, sys, a, b;
@@ -85,6 +97,9 @@ class PostgresMembershipIT {
         try {
             for (UUID organization : organizations) {
                 // An approval opens the fee obligation, which refers to the membership.
+                execute("DELETE FROM notifications.angler_email WHERE contact_id IN (SELECT c.id FROM notifications.angler_contact c"
+                        + " JOIN people.person_account a ON a.id = c.account_id JOIN people.person_registration r ON r.person_id = a.person_id"
+                        + " WHERE r.organization_id = ?)", organization);
                 execute("DELETE FROM notifications.notification_read WHERE account_id IN (SELECT a.id FROM people.person_account a"
                         + " JOIN people.person_registration r ON r.person_id = a.person_id WHERE r.organization_id = ?)", organization);
                 execute("DELETE FROM billing.payment WHERE organization_id = ?", organization);
@@ -114,6 +129,13 @@ class PostgresMembershipIT {
         } finally { owner.close(); users.clear(); organizations.clear(); }
     }
 
+    private void login(UUID member, String email, boolean verified) {
+        var token = OidcIdToken.withTokenValue("test").issuer(ISSUER).subject(member.toString())
+                .claim("email", email).claim("email_verified", verified).build();
+        var login = new TestingAuthenticationToken(new DefaultOidcUser(List.of(), token), null, "ROLE_USER");
+        events.publishEvent(new InteractiveAuthenticationSuccessEvent(login, getClass()));
+    }
+
     @Test
     void anglerSeesOwnSeasonsAndOnlyWithdrawsOwnPendingPortalRequests() throws Exception {
         var today = LocalDate.now(java.time.ZoneId.of("Europe/Sarajevo"));
@@ -121,6 +143,7 @@ class PostgresMembershipIT {
         UUID person = person(operatorA, operatorARole, "Marko", "Marić");
         execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", UUID.randomUUID(), person, member);
         var caller = new PortalAccounts.Caller(ISSUER, member.toString(), "marko@example.test", true, "Marko");
+        login(member, "Marko@example.test", true);
         UUID category = pricedCategory(adminA, adminARole, "Portal");
         var quote = anglerRequests.preview(caller, assignment, new AnglerMembershipRequests.Selection(category, today.getYear()));
         var submit = new AnglerMembershipRequests.Submit(category, today.getYear(), quote.feeId(), quote.feeVersion(), null);
@@ -159,6 +182,14 @@ class PostgresMembershipIT {
         assertThat(notices).extracting(AnglerInbox.Item::kind).containsExactlyInAnyOrder(
                 AnglerInbox.Kind.MEMBERSHIP_APPROVED, AnglerInbox.Kind.MEMBERSHIP_PAID);
         assertThat(inbox.read(caller, assignment, notices.stream().map(AnglerInbox.Item::id).toList()).unread()).isZero();
+        assertThat(delivery.deliverNext()).isTrue();
+        verify(mail).send(eq("marko@example.test"), eq("Ribolov – Članstvo je odobreno"), contains("Moja članstva"));
+        login(member, "new@example.test", true);
+        assertThat(delivery.deliverNext()).isTrue();
+        verify(mail).send(eq("new@example.test"), eq("Ribolov – Evidentirana je uplata članarine"), contains("Moja članstva"));
+        assertThat(delivery.deliverNext()).isFalse();
+        login(member, "unknown@example.test", false);
+        assertThat(count(owner, "SELECT count(*) FROM notifications.angler_contact WHERE email = 'new@example.test'")).isZero();
         UUID next = pricedCategory(adminB, adminBRole, "Novo");
         var preview = anglerRequests.preview(caller, assignment, new AnglerMembershipRequests.Selection(next, today.getYear() + 1));
         var nextRequest = anglerRequests.submit(caller, assignment, new AnglerMembershipRequests.Submit(

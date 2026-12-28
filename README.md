@@ -80,6 +80,7 @@ PostgreSQL integracijski test pokreće se zasebnim profilom `postgres-it`, prema
 - [Zamjena dozvole i povrat](docs/Zamjena_dozvole_i_povrat.md)
 - [Dokument dozvole i provjera na terenu](docs/Dokument_dozvole_i_provjera_na_terenu.md)
 - [Portal ribolovca](docs/Portal_ribolovca.md)
+- [Obavještenja e-poštom za članstvo, uplate i dozvole](docs/Portal_ribolovca.md#e-posta)
 - [Zapis kontrole](docs/Zapis_kontrole.md)
 - [Administracija i web stranica udruženja](docs/Web_stranica_udruzenja.md)
 - [Lični profil](docs/Licni_profil.md)
