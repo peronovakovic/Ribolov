@@ -4,11 +4,14 @@ import { authorProfilePhotoUrl, searchAuthors } from '../shared/api/posts'
 import type { Author } from '../shared/api/posts'
 import { loadSiteAssociations, siteEmblemUrl } from '../shared/api/site'
 import type { SiteAssociation } from '../shared/api/site'
+import PublicWaters from './PublicWaters.vue'
+import type { SiteAction } from '../shared/api/site'
 import { openAuthor } from '../shared/api/author'
 
 // The search behind the magnifier of the floating panel: associations open their web site and users their profile.
 // Every active user can be found.
-const emit = defineEmits<{ 'open-association': [associationId: string] }>()
+const emit = defineEmits<{ 'open-association': [associationId: string]; request: [action: SiteAction] }>()
+const waters = ref(false)
 const text = ref('')
 const associations = ref<SiteAssociation[]>([])
 const users = ref<Author[]>([])
@@ -50,12 +53,17 @@ onBeforeUnmount(() => { request?.abort(); clearTimeout(timer) })
 </script>
 
 <template>
-  <section class="search-view" aria-labelledby="search-heading">
+  <div v-if="waters">
+    <button class="text-button" style="margin-bottom: 18px" @click="waters = false">← Udruženja i korisnici</button>
+    <PublicWaters signed-in @request="emit('request', $event)" />
+  </div>
+  <section v-else class="search-view" aria-labelledby="search-heading">
     <h2 id="search-heading" class="sr-only">Pretraga</h2>
     <label class="search-box">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
       <input ref="input" v-model="text" type="search" placeholder="Pretražite udruženja i korisnike" aria-label="Pretraga" maxlength="100">
     </label>
+    <button class="text-button" @click="waters = true">Pretraži ribolovne vode i revire →</button>
     <p v-if="searching" role="status" class="scope-label">Pretraga…</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <template v-if="searched && !searching">

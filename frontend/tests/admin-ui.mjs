@@ -282,6 +282,42 @@ try {
     try {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
+    if (path === '/api/v1/session' && contextMode === 'visitor') return respond({}, 401)
+    if (path.startsWith('/api/v1/public/waters')) {
+      assert.equal(req.method(), 'GET')
+      assert.ok(!req.headers()['x-access-context'])
+      const waters = [
+        { id: uuid(31), title: 'Vrbas', kind: 'RIVER', area: 'Vrbas – donji tok', association: org.name, latitude: 44.73, longitude: 17.17 },
+        { id: uuid(32), title: 'Jezero Bočac', kind: 'LAKE', area: 'Bočac', association: org.name, latitude: 44.5, longitude: 17.14 },
+        { id: uuid(33), title: 'Revir Pliva', kind: 'REVIR', area: 'Pliva', association: 'Udruženje Pliva', latitude: null, longitude: null },
+      ]
+      if (path === '/api/v1/public/waters') {
+        const term = url.searchParams.get('search').toLowerCase()
+        const kind = url.searchParams.get('kind')
+        return respond({ page: 0, hasNext: false, items: waters.filter(water =>
+          (!kind || water.kind === kind) && water.title.toLowerCase().includes(term)) })
+      }
+      const day = businessToday
+      const water = waters.find(item => path.endsWith(item.id))
+      return respond({ water, associationId: orgId, contactEmail: org.contactEmail, contactPhone: '051 123 456', checkedAt: date,
+        directions: 'Pristup sa lijeve obale.', rules: 'Dozvoljen je ribolov jednim štapom.',
+        bans: [{ from: date, until: null, reason: 'Mrijest' }],
+        permits: [{ productId: uuid(270), name: 'Dnevna dozvola', duration: 'DAY', maxDays: null, price: '15.00',
+          exemptionBasis: null, membershipRequired: false, validFrom: day, validUntil: null, terms: 'Ribolov s obale.',
+          areas: [{ id: uuid(31), name: 'Vrbas – donji tok' }] }] })
+    }
+    if (path.startsWith('/api/v1/admin/jurisdictions/') && path.endsWith('/guide')) {
+      assert.equal(req.headers()['x-access-context'], association)
+      if (req.method() === 'GET') return respond({ title: 'Vrbas', kind: null, rules: null, directions: null, published: false,
+        latitude: null, longitude: null, version: null })
+      assert.equal(req.method(), 'PUT')
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const edit = req.postDataJSON()
+      assert.equal(edit.guide.published, true)
+      assert.equal(edit.guide.kind, 'RIVER')
+      assert.equal(edit.guide.latitude, 44.73)
+      return respond({ ...edit.guide, version: 0 })
+    }
     if (path === '/api/v1/session') return respond({ subject: 'admin', displayName: 'Test administrator', accountUrl: 'https://identity.example.test/realms/ribolov/account' })
     if (path.startsWith('/api/v1/me/')) {
       // The personal profile is the user's own: read without a role; only the photo is changed.
@@ -1126,6 +1162,52 @@ try {
     return respond({ items, page: 0, hasNext: false })
     } catch (error) { errors.push(String(error)); await route.fulfill({status: 500, body: '{}'}) }
   })
+  // Visitors can find an area and check the rules before signing in. No external map service is needed for this test.
+  contextMode = 'visitor'
+  await page.route('https://tile.openstreetmap.org/**', route => route.abort())
+  await page.route('**/oauth2/authorization/keycloak', async route => {
+    contextMode = 'angler'
+    await route.fulfill({ status: 302, headers: { location: '/' } })
+  }, { times: 1 })
+  await page.goto('http://127.0.0.1:4173')
+  const publicGuide = page.locator('.waters-guide')
+  await publicGuide.getByRole('heading', { name: 'Gdje na ribolov?' }).waitFor()
+  await publicGuide.getByText('Vrbas', { exact: true }).waitFor()
+  await publicGuide.locator('.water-pin').first().waitFor()
+  await page.screenshot({ path: '../.cache/public-waters.png', fullPage: true })
+  await publicGuide.getByRole('button', { name: 'Jezera' }).click()
+  await publicGuide.getByText('Jezero Bočac', { exact: true }).waitFor()
+  assert.equal(await publicGuide.locator('.water-row').count(), 1)
+  await publicGuide.getByRole('searchbox').fill('nepoznata')
+  await checkText(publicGuide, 'Nema voda za ovu pretragu')
+  await publicGuide.getByText('Prikaži sve vode').click()
+  await publicGuide.getByText('Vrbas', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 360, height: 800 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.screenshot({ path: '../.cache/public-waters-mobile.png', fullPage: true })
+  await publicGuide.getByText('Prikaži kartu').click()
+  await publicGuide.locator('.water-pin').first().click()
+  await checkText(publicGuide, 'Dozvoljen je ribolov jednim štapom.')
+  await checkText(publicGuide, 'Mrijest')
+  await checkText(publicGuide, '15,00 KM')
+  await checkText(publicGuide, '051 123 456')
+  await page.screenshot({ path: '../.cache/public-water-detail.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await publicGuide.getByText('Prijavi se za dozvolu').click()
+  await page.getByRole('heading', { name: 'Zahtjev za dozvolu: Dnevna dozvola' }).waitFor()
+  assert.equal(calls.filter(call => call.method === 'POST').length, 0, 'No submission on login')
+  // The private search can return to an association that is already open.
+  await page.locator('.angler-form').getByRole('button', { name: 'Odustani' }).click()
+  await page.getByRole('button', { name: 'Pretraga', exact: true }).click()
+  await page.getByText('Pretraži ribolovne vode i revire', { exact: false }).click()
+  await publicGuide.getByText('Vrbas', { exact: true }).click()
+  await publicGuide.getByText('Zatraži dozvolu', { exact: true }).click()
+  await page.getByRole('heading', { name: 'Zahtjev za dozvolu: Dnevna dozvola' }).waitFor()
+  assert.equal(calls.filter(call => call.method === 'POST').length, 0, 'Opening an offer again only shows the form')
+  console.log('PASS: public water search, map, rules, bans, contact, prices and return to the permit after sign-in and private search')
+  contextMode = 'admin'
+  calls.length = 0
+  await page.setViewportSize({ width: 1440, height: 1100 })
   await page.goto('http://127.0.0.1:4173')
   // After signing in every user lands on the home page: the posts of all users, of every association.
   const home = page.locator('.posts.home')
@@ -1532,6 +1614,17 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Novo područje', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Dodijeli nadležnost', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Ovlaštenja ribočuvara', exact: true }).count(), 0, 'Wardens are shown with their areas')
+  await page.getByRole('button', { name: 'Javni portal', exact: true }).click()
+  await page.getByLabel('Naziv vode ili revira').fill('Vrbas')
+  await page.getByLabel('Vrsta', { exact: true }).selectOption('RIVER')
+  await page.getByLabel('Geografska širina').fill('44.73')
+  await page.getByLabel('Geografska dužina').fill('17.17')
+  await page.getByLabel('Pravila ribolova').fill('Dozvoljen je ribolov jednim štapom.')
+  await page.getByLabel('Objavi na javnom portalu').check()
+  await page.getByLabel('Razlog promjene').fill('Objava podataka za posjetioce')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, 'Promjena je sačuvana.')
+  console.log('PASS: association administrator publishes a guide for the current jurisdiction')
   // One area can have several responsible wardens; one already responsible is not offered again.
   for (const [warden, name] of [[wardenRole, 'Čuvar Marko'], [uuid(40), 'Čuvar Petar']]) {
     await page.getByRole('button', { name: 'Dodaj ribočuvara', exact: true }).click()

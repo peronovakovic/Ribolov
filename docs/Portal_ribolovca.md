@@ -4,6 +4,22 @@ Implementirano 15.12.2026. Ribolovac se prijavi u portal i na telefonu vidi svoj
 
 Ovo nastavlja [dokument dozvole i provjeru na terenu](Dokument_dozvole_i_provjera_na_terenu.md): isti QR i ista provjera ribočuvara, samo što ga ribolovac pokazuje sam. Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
+<a id="javne-vode"></a>
+
+## Vode i reviri bez prijave
+
+Na početnoj stranici unesite naziv vode, revira, područja ili udruženja. Pretraga zanemaruje razliku velikih i malih slova i dijakritičke znakove. Izaberite vrstu vode pa otvorite rezultat s liste ili oznaku na karti. Na telefonu dugme „Prikaži kartu” otvara kartu. Oznake prikazuju pristupne tačke koje je unijelo udruženje. Granice područja nisu ucrtane. Karta koristi podlogu OpenStreetMap. I bez podloge ostaju lista, koordinate i opis pristupa ako ih je udruženje upisalo.
+
+Detalji prikazuju objavljena pravila, tekuće i najavljene potpune zabrane, kontakt udruženja i cijene dozvola. Za dozvolu koja pokriva više područja sva moraju imati objavu istog izdavaoca. Katalog prikazuje današnju ponudu ili narednu najavljenu verziju. Dostupnost za traženi period provjerava se prilikom podnošenja zahtjeva.
+
+„Prijavi se za dozvolu” pamti izbor udruženja i proizvoda u istoj kartici preglednika do 30 minuta. Poslije prijave, a po potrebi i otvaranja profila, portal ponovo učitava ponudu. Ribolovac bira datum, provjerava iznos i sam potvrđuje slanje. Prijavljeni korisnik vodič nalazi u pretrazi pod „Pretraži ribolovne vode i revire”.
+
+### Objava iz udruženja
+
+Administrator udruženja otvara **Administracija → Područja → Javni portal** uz područje kojim trenutno upravlja. Unosi naziv, vrstu i pravila, a po želji i opis pristupa te obje koordinate u decimalnim stepenima. Za nacrt ostavlja „Objavi na javnom portalu” isključeno. Uključivanjem i čuvanjem objavljuje podatke, a isključivanjem ih povlači. Za upis su potrebni svježa prijava i razlog koji se čuva u historiji administracije.
+
+Migracija V039 uvodi jedan zapis `waters.area_guide` po periodu nadležnosti. Područja se ne objavljuju automatski. Kad nadležnost prestane, objava se više ne prikazuje. Novi upravljač priprema svoju objavu. Pristup bez prijave ograničen je na dva GET poziva `/api/v1/public/waters` i `/api/v1/public/waters/{id}`. Portal ne otvara pristup profilima, objavama korisnika, administraciji ili predaji zahtjeva bez prijave.
+
 ## Ko dolazi do portala
 
 Do portala se dolazi na dva načina:

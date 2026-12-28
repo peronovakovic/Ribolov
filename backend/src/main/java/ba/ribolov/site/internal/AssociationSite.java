@@ -61,10 +61,10 @@ public class AssociationSite {
     }
 
     // PostgreSQL's C locale lowercases ASCII only. Fold both cases of the local letters explicitly.
-    private static final String FOLDED_NAME = foldedNameExpression();
+    private static final String FOLDED_NAME = foldedNameExpression("o.name");
 
-    private static String foldedNameExpression() {
-        String expression = "lower(o.name)";
+    static String foldedNameExpression(String column) {
+        String expression = "lower(" + column + ")";
         for (String letter : List.of("Š", "Č", "Ć", "Ž", "Đ", "š", "č", "ć", "ž", "đ"))
             expression = "replace(" + expression + ", '" + letter + "', '" + fold(letter) + "')";
         return expression;

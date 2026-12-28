@@ -1,6 +1,7 @@
 package ba.ribolov.waters.api;
 
 import ba.ribolov.waters.model.AreaJurisdiction;
+import ba.ribolov.waters.model.AreaGuide;
 import ba.ribolov.waters.model.FishingArea;
 import java.time.Instant;
 import java.util.List;
@@ -17,6 +18,11 @@ public interface AreaManagement {
     record Update(Long version, String name) {}
     record AssignJurisdiction(Long version, UUID organizationId, Instant effectiveFrom, Instant validUntil, String basis) {}
     record Mutation(FishingArea area, AreaJurisdiction jurisdiction, View view) {}
+    record Guide(Long version, String title, AreaGuide.Kind kind, Double latitude, Double longitude,
+                 String directions, String rules, boolean published) {}
+    record GuideChange(AreaJurisdiction jurisdiction, Guide guide) {}
+    Guide guide(UUID scope, UUID jurisdiction, Instant now);
+    GuideChange saveGuide(UUID scope, UUID jurisdiction, Guide request, Instant now);
 
     /** A non-null scope limits the result to areas and periods of that association. */
     Page list(UUID organizationScope, String search, int page, Instant now);

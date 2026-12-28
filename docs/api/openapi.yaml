@@ -5749,6 +5749,99 @@ paths:
           description: Traženi dio videa
         '404':
           description: Post je uklonjen ili fajl ne postoji
+  /api/v1/public/waters:
+    get:
+      operationId: publicWaters
+      summary: Objavljene vode i reviri aktivnih udruženja
+      security: []
+      parameters:
+      - {name: search, in: query, schema: {type: string, maxLength: 120}}
+      - {name: kind, in: query, schema: {$ref: '#/components/schemas/WaterKind'}}
+      - {name: page, in: query, schema: {type: integer, default: 0, minimum: 0, maximum: 10000}}
+      responses:
+        '200':
+          description: Do 24 rezultata po stranici
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, hasNext]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/PublicWater'}}
+                  page: {type: integer}
+                  hasNext: {type: boolean}
+        '400': {description: Neispravna pretraga ili stranica}
+        '404': {description: Nepoznata vrijednost parametra}
+  /api/v1/public/waters/{id}:
+    get:
+      operationId: publicWater
+      summary: Pristup vodi, pravila, zabrane, dozvole i kontakt udruženja
+      security: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Podaci za posjetioce u trenutku provjere
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [water, rules, directions, associationId, contactEmail, contactPhone, checkedAt, bans, permits]
+                properties:
+                  water: {$ref: '#/components/schemas/PublicWater'}
+                  directions: {type: [string, 'null']}
+                  rules: {type: string}
+                  associationId: {type: string, format: uuid}
+                  contactEmail: {type: [string, 'null']}
+                  contactPhone: {type: [string, 'null']}
+                  checkedAt: {type: string, format: date-time}
+                  bans: {type: array, items: {$ref: '#/components/schemas/SiteBan'}}
+                  permits: {type: array, items: {$ref: '#/components/schemas/SiteOffer'}}
+        '404': {description: Voda nije objavljena ili nije dostupna}
+  /api/v1/admin/jurisdictions/{id}/guide:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    - $ref: '#/components/parameters/AdminContext'
+    get:
+      operationId: readAreaGuide
+      summary: Učitaj podatke za javni portal za tekuću nadležnost udruženja
+      security:
+      - webSession: []
+      responses:
+        '200':
+          description: Postojeća verzija ili početni podaci za prvu objavu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AreaGuide'}
+        '403': {description: Potreban je administrator udruženja}
+        '404': {description: Nedostupna nadležnost}
+    put:
+      operationId: editAreaGuide
+      summary: Sačuvaj nacrt, objavi vodu ili povuci objavu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [guide, reason]
+              properties:
+                guide: {$ref: '#/components/schemas/AreaGuide'}
+                reason: {type: string, maxLength: 1000}
+      responses:
+        '200':
+          description: Sačuvani podaci
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AreaGuide'}
+        '400': {description: Neispravni podaci}
+        '403': {description: Potrebna su ovlaštenja i svježa prijava}
+        '404': {description: Nedostupna nadležnost}
+        '409': {description: Podaci su promijenjeni}
   /api/v1/site/associations:
     get:
       operationId: listSiteAssociations
@@ -10001,6 +10094,33 @@ components:
         id: {type: string, format: uuid}
         name: {type: string}
         emblemUpdatedAt: {type: [string, 'null'], format: date-time}
+    WaterKind:
+      type: string
+      enum: [RIVER, LAKE, REVIR, OTHER]
+    PublicWater:
+      type: object
+      required: [id, title, kind, area, association, latitude, longitude]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        kind: {$ref: '#/components/schemas/WaterKind'}
+        area: {type: string}
+        association: {type: string}
+        latitude: {type: [number, 'null']}
+        longitude: {type: [number, 'null']}
+    AreaGuide:
+      type: object
+      description: Pri upisu su naziv, vrsta i pravila obavezni. Obje koordinate se unose zajedno ili se izostavljaju.
+      required: [title, published]
+      properties:
+        version: {type: [integer, 'null']}
+        title: {type: string, maxLength: 160}
+        kind: {enum: [RIVER, LAKE, REVIR, OTHER, null]}
+        latitude: {type: [number, 'null'], minimum: -85, maximum: 85}
+        longitude: {type: [number, 'null'], minimum: -180, maximum: 180}
+        rules: {type: [string, 'null'], maxLength: 4000}
+        directions: {type: [string, 'null'], maxLength: 1000}
+        published: {type: boolean}
     SiteBan:
       type: object
       required: [from, until, reason]

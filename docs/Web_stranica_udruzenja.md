@@ -47,4 +47,4 @@ API: `GET /api/v1/site/associations`, `GET /api/v1/site/associations/{id}` i `GE
 ## Slijedi
 
 - online plaćanje dozvole;
-- javna stranica za posjetioce bez prijave.
+- potpuna stranica udruženja bez prijave. Posjetioci već mogu pretražiti [objavljene vode, pravila i dozvole](Portal_ribolovca.md#javne-vode).

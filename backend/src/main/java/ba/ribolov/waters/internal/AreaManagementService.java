@@ -4,6 +4,7 @@ import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.organizations.model.OrganizationType;
 import ba.ribolov.waters.api.AreaManagement;
 import ba.ribolov.waters.model.AreaJurisdiction;
+import ba.ribolov.waters.model.AreaGuide;
 import ba.ribolov.waters.model.FishingArea;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -37,6 +38,42 @@ class AreaManagementService implements AreaManagement {
         if (rows.isEmpty() && (scope != null || em.find(FishingArea.class, areaId) == null))
             throw new EntityNotFoundException("Područje nije dostupno.");
         return rows.reversed().stream().limit(1000).map(this::jurisdictionView).toList();
+    }
+
+    private AreaJurisdiction current(UUID scope, UUID id, Instant now) {
+        var period = em.find(AreaJurisdiction.class, id);
+        if (period == null || !period.includes(now) || !period.getOrganization().getId().equals(scope))
+            throw new EntityNotFoundException("Područje nije u trenutnoj nadležnosti udruženja.");
+        return period;
+    }
+
+    private Optional<AreaGuide> findGuide(AreaJurisdiction period) {
+        return em.createQuery("select g from AreaGuide g where g.jurisdiction = :period", AreaGuide.class)
+                .setParameter("period", period).getResultStream().findFirst();
+    }
+
+    private Guide guideView(AreaGuide guide) {
+        return new Guide(guide.getVersion(), guide.getTitle(), guide.getKind(), guide.getLatitude(),
+                guide.getLongitude(), guide.getDirections(), guide.getRules(), guide.isPublished());
+    }
+
+    public Guide guide(UUID scope, UUID id, Instant now) {
+        var period = current(scope, id, now);
+        return findGuide(period).map(this::guideView)
+                .orElseGet(() -> new Guide(null, period.getArea().getName(), null, null, null, null, null, false));
+    }
+
+    public GuideChange saveGuide(UUID scope, UUID id, Guide request, Instant now) {
+        var period = current(scope, id, now);
+        if (request == null) throw new IllegalArgumentException("Nedostaju podaci za javni portal.");
+        var guide = findGuide(period).orElseGet(() -> new AreaGuide(period));
+        if (!Objects.equals(guide.getVersion(), request.version()))
+            throw new OptimisticLockException("Podaci su promijenjeni. Osvježite pregled.");
+        guide.edit(request.title(), request.kind(), request.latitude(), request.longitude(),
+                request.directions(), request.rules(), request.published());
+        if (guide.getVersion() == null) em.persist(guide);
+        em.flush();
+        return new GuideChange(period, guideView(guide));
     }
 
     public Mutation create(Create request, Instant now) {

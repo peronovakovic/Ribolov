@@ -1,6 +1,11 @@
 package ba.ribolov.site.internal;
 
 import ba.ribolov.access.api.PortalAccounts;
+import ba.ribolov.access.internal.administration.AdminCaller;
+import ba.ribolov.access.internal.territory.TerritoryService;
+import ba.ribolov.waters.api.AreaManagement.Guide;
+import ba.ribolov.waters.model.AreaGuide.Kind;
+import java.time.Instant;
 import jakarta.persistence.EntityNotFoundException;
 import java.sql.*;
 import java.time.LocalDate;
@@ -27,6 +32,8 @@ class PostgresSiteIT {
     private static final String ISSUER = "https://identity.example.test";
     private static final LocalDate TODAY = LocalDate.now(ZoneId.of("Europe/Sarajevo"));
     @Autowired AssociationSite site;
+    @Autowired PublicWaters waters;
+    @Autowired TerritoryService territory;
     @Autowired DataSource runtime;
     private Connection owner;
     private final List<UUID> users = new ArrayList<>(), organizations = new ArrayList<>(), areas = new ArrayList<>();
@@ -68,6 +75,8 @@ class PostgresSiteIT {
         if (owner == null) return;
         try {
             for (UUID id : organizations) {
+                execute("DELETE FROM access.administration_event WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
+                execute("DELETE FROM waters.area_guide WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
                 execute("DELETE FROM permits.product_version_area WHERE version_id IN (SELECT v.id FROM permits.product_version v"
                         + " JOIN permits.permit_product p ON p.id = v.product_id WHERE p.organization_id = ?)", id);
                 execute("DELETE FROM permits.product_version WHERE product_id IN (SELECT id FROM permits.permit_product WHERE organization_id = ?)", id);
@@ -82,6 +91,52 @@ class PostgresSiteIT {
             for (UUID id : organizations) execute("DELETE FROM organizations.organization WHERE id = ?", id);
             for (UUID id : users) execute("DELETE FROM access.application_user WHERE id = ?", id);
         } finally { owner.close(); users.clear(); organizations.clear(); areas.clear(); }
+    }
+
+    @Test
+    void onlyCurrentPublishedGuidesAreVisibleWithoutAnIdentity() throws Exception {
+        var manager = new AdminCaller(ISSUER, subjectOf(adminA).toString(), Instant.now());
+        var other = new AdminCaller(ISSUER, subjectOf(adminB).toString(), Instant.now());
+        UUID period;
+        try (var q = owner.prepareStatement("SELECT id FROM waters.area_jurisdiction WHERE area_id = ?")) {
+            q.setObject(1, river);
+            try (var rows = q.executeQuery()) { rows.next(); period = rows.getObject(1, UUID.class); }
+        }
+        var draft = new Guide(null, "Trebišnjica " + tag, Kind.RIVER, 44.1, 17.2, "Kod mosta", "Samo s obale", false);
+        assertThatThrownBy(() -> territory.saveGuide(other, adminB, period, draft, "Test")).isInstanceOf(EntityNotFoundException.class);
+        var saved = territory.saveGuide(manager, adminA, period, draft, "Priprema");
+        assertThat(territory.guide(manager, adminA, period)).isEqualTo(saved);
+        assertThat(waters.search(tag, null, 0).items()).isEmpty();
+        assertThatThrownBy(() -> waters.details(river)).isInstanceOf(EntityNotFoundException.class);
+        var live = territory.saveGuide(manager, adminA, period, new Guide(saved.version(), saved.title(), Kind.RIVER,
+                44.1, 17.2, saved.directions(), saved.rules(), true), "Objava");
+        assertThat(waters.search("trebisnjica " + tag, Kind.RIVER, 0).items()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(river);
+            assertThat(item.longitude()).isEqualTo(17.2);
+        });
+        assertThat(waters.search("Site A " + tag, null, 0).items()).hasSize(1);
+        assertThat(waters.search(tag, Kind.LAKE, 0).items()).isEmpty();
+        assertThat(waters.search("%" + tag, null, 0).items()).isEmpty();
+        assertThatThrownBy(() -> waters.details(lake)).isInstanceOf(EntityNotFoundException.class);
+        var detail = waters.details(river);
+        assertThat(detail.rules()).isEqualTo("Samo s obale");
+        assertThat(detail.contactEmail()).isEqualTo("a@example.test");
+        assertThat(detail.permits()).singleElement().satisfies(o -> assertThat(o.price()).isEqualTo("15.00"));
+        assertThat(detail.bans()).singleElement().satisfies(b -> assertThat(b.reason()).isEqualTo("Mrijest"));
+        try (var c = runtime.getConnection()) {
+            c.setAutoCommit(false);
+            assertThat(count(c, "SELECT count(*) FROM waters.area_guide")).isZero();
+            try (var stmt = c.createStatement()) {
+                stmt.execute("SELECT set_config('ribolov.public_waters','on',true)");
+                assertThat(count(c, "SELECT count(*) FROM access.application_user")).isZero();
+                assertThat(count(c, "SELECT count(*) FROM access.role_assignment")).isZero();
+                assertThat(count(c, "SELECT count(*) FROM waters.fishing_area WHERE name LIKE '%" + tag + "'")).isOne();
+                assertThat(stmt.executeUpdate("UPDATE waters.area_guide SET published = false")).isZero();
+            } finally { c.rollback(); }
+        }
+        territory.saveGuide(manager, adminA, period, new Guide(live.version(), live.title(), Kind.RIVER,
+                null, null, null, live.rules(), false), "Povlačenje");
+        assertThatThrownBy(() -> waters.details(river)).isInstanceOf(EntityNotFoundException.class);
     }
 
     @Test

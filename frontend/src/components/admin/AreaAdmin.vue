@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import type { AccessContext } from '../../shared/api/access'
 import { adminRequest, ApiError, dateLabel, instantOrNull } from '../../shared/api/admin'
 import type { Area, AreaWarden, Assignment, Jurisdiction, Page, TerritoryStatus } from '../../shared/api/admin'
+import type { AreaGuide } from '../../shared/api/waters'
+import { waterKinds } from '../../shared/api/waters'
 import OrganizationLookup from './OrganizationLookup.vue'
 
 const props = defineProps<{ context: AccessContext }>()
 const emit = defineEmits<{ busy: [value: boolean] }>()
-type Form = '' | 'create' | 'rename' | 'jurisdiction' | 'history' | 'warden' | 'revoke-warden'
+type Form = '' | 'create' | 'rename' | 'jurisdiction' | 'history' | 'warden' | 'revoke-warden' | 'guide'
 const isSystem = computed(() => props.context.role === 'SYSTEM_ADMIN')
 // The administrator of the association decides which of its wardens work in which of its areas.
 const isAssociation = computed(() => props.context.role === 'ASSOCIATION_ADMIN')
@@ -29,6 +31,16 @@ const success = ref('')
 const reauthenticate = ref(false)
 const form = ref<Form>('')
 const selected = ref<Area>()
+const guide = ref<AreaGuide>()
+const current = (area: Area) => assignable(area) && Date.parse(area.jurisdiction!.validFrom) <= Date.now()
+async function editGuide(item: Area) {
+  open('guide', item)
+  guide.value = undefined
+  try {
+    const data = await adminRequest<AreaGuide>(props.context.id, '/jurisdictions/' + item.jurisdiction!.id + '/guide')
+    if (selected.value === item && form.value === 'guide') guide.value = data
+  } catch (cause) { if (selected.value === item) failure(cause) }
+}
 const fields = reactive({ name: '', organizationId: '', effectiveFrom: '', validUntil: '', basis: '', reason: '' })
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 let controller: AbortController | undefined
@@ -96,7 +108,13 @@ async function save() {
   busy.value = true; emit('busy', true); error.value = ''; reauthenticate.value = false; success.value = ''
   try {
     const item = selected.value
-    if (form.value === 'create') {
+    if (form.value === 'guide' && item?.jurisdiction && guide.value) {
+      const { latitude, longitude } = guide.value
+      await adminRequest(props.context.id, '/jurisdictions/' + item.jurisdiction.id + '/guide', 'PUT', {
+        guide: { ...guide.value, latitude: typeof latitude === 'number' ? latitude : null, longitude: typeof longitude === 'number' ? longitude : null },
+        reason: fields.reason,
+      })
+    } else if (form.value === 'create') {
       await adminRequest(props.context.id, '/areas', 'POST', { name: fields.name, reason: fields.reason })
     } else if (form.value === 'rename' && item) {
       await adminRequest(props.context.id, '/areas/' + item.id, 'PUT', { version: item.version, name: fields.name, reason: fields.reason })
@@ -142,12 +160,35 @@ onBeforeUnmount(() => controller?.abort())
         <p v-if="history.length === 0 && !error">Nema evidentirane nadležnosti.</p>
         <button class="secondary compact" @click="form = ''">Zatvori</button>
       </template>
+      <div v-else-if="form === 'guide' && !guide">
+        <p v-if="!error" role="status">Učitavanje podataka za portal…</p>
+        <button type="button" class="secondary compact" @click="form = ''">Zatvori</button>
+      </div>
       <form v-else @submit.prevent="save">
         <fieldset :disabled="busy">
           <template v-if="form === 'create' || form === 'rename'">
             <h3>{{ form === 'create' ? 'Novo područje' : 'Uredi područje' }}</h3>
             <label>Naziv područja<input v-model="fields.name" required maxlength="240"></label>
             <p v-if="form === 'create'">Nadležnost udruženja dodjeljuje se nakon kreiranja područja.</p>
+          </template>
+          <template v-if="form === 'guide' && guide">
+            <h3>Javni portal · {{ selected?.name }}</h3>
+            <div class="form-columns">
+              <label>Naziv vode ili revira<input v-model="guide.title" required maxlength="160"></label>
+              <label>Vrsta<select v-model="guide.kind" aria-label="Vrsta" required>
+                <option disabled :value="null">Izaberite vrstu</option>
+                <option v-for="(label, key) in waterKinds" :key="key" :value="key">{{ label }}</option>
+              </select></label>
+            </div>
+            <p>Tačka pristupa na karti je opciona. Unesite obje koordinate u decimalnim stepenima ili ostavite oba polja prazna.</p>
+            <div class="form-columns">
+              <label>Geografska širina<input v-model.number="guide.latitude" type="number" min="-85" max="85" step="any"></label>
+              <label>Geografska dužina<input v-model.number="guide.longitude" type="number" min="-180" max="180" step="any"></label>
+            </div>
+            <label>Kako do vode<textarea v-model="guide.directions" rows="2" maxlength="1000"></textarea></label>
+            <label>Pravila ribolova<textarea v-model="guide.rules" rows="5" required maxlength="4000"></textarea></label>
+            <label class="checkbox"><input type="checkbox" v-model="guide.published"> Objavi na javnom portalu</label>
+            <p>Posjetioci bez prijave vidjet će ove podatke, kontakt udruženja, zabrane i ponudu dozvola. Isključite objavu da povučete vodu s portala.</p>
           </template>
           <template v-if="form === 'jurisdiction'">
             <h3>Dodjela nadležnosti · {{ selected?.name }}</h3>
@@ -198,6 +239,7 @@ onBeforeUnmount(() => controller?.abort())
           <td class="row-actions">
             <button v-if="isSystem" class="text-button" :disabled="busy" @click="open('rename', item)">Uredi</button>
             <button v-if="isSystem" class="text-button" :disabled="busy" @click="open('jurisdiction', item)">Dodijeli nadležnost</button>
+            <button v-if="isAssociation && current(item)" class="text-button" :disabled="busy" @click="editGuide(item)">Javni portal</button>
             <button v-if="isAssociation && assignable(item)" class="text-button" :disabled="busy" @click="wardenForm(item)">Dodaj ribočuvara</button>
             <button class="text-button" :disabled="busy" @click="showHistory(item)">Historija</button>
           </td></tr>

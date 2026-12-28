@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
 import AnglerRequests from '../AnglerRequests.vue'
 import AnglerMemberships from '../AnglerMemberships.vue'
+import { takeOffer } from '../../shared/api/waters'
 import type { SiteAction } from '../../shared/api/site'
 import AnglerProfileForm from '../AnglerProfileForm.vue'
 import SiteView from '../SiteView.vue'
@@ -143,9 +144,14 @@ async function profileOpened() {
   const action = profileFor.value
   await refresh()
   if (action && !error.value && angler.value) {
-    openAssociation(action.associationId)
-    resume.value = action
+    resumeAtAssociation(action)
   }
+}
+function resumeAtAssociation(action: SiteAction) {
+  openAssociation(action.associationId)
+  // A search can select another offer while this same association is already open.
+  visit.value++
+  resume.value = action
 }
 function openAssociation(id: string) {
   profileFor.value = undefined
@@ -171,6 +177,14 @@ const moderation = computed(() => personal.value ? {} : Object.fromEntries(conte
 // An emblem that fails to load falls back to the initials until another emblem or role is shown.
 const brokenEmblem = ref(false)
 watch(() => selected.value && emblemUrl(selected.value), () => { brokenEmblem.value = false })
+async function continueOffer(action: SiteAction) {
+  activeIdentity.value = ''
+  await nextTick()
+  if (!angler.value) requestProfile(action)
+  else {
+    resumeAtAssociation(action)
+  }
+}
 async function refresh() {
   if (busy.value) return
   loading.value = true
@@ -181,6 +195,8 @@ async function refresh() {
     const stored = storedIdentity()
     if (!administrative.value.some(c => c.id === activeIdentity.value))
       activeIdentity.value = administrative.value.find(c => c.id === stored)?.id ?? ''
+    const action = takeOffer()
+    if (action) await continueOffer(action)
   } catch (cause) {
     contexts.value = []
     activeIdentity.value = ''
@@ -243,13 +259,13 @@ onMounted(refresh)
     <p v-else-if="error" role="alert">{{ error }}</p>
     <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
     <ProfileView v-if="profileOpen && !loading && !error" :has-angler-role="!!angler" @memberships="openView('memberships')" />
-    <SearchView v-else-if="searchOpen && !loading && !error" @open-association="openAssociation" />
+    <SearchView v-else-if="searchOpen && !loading && !error" @open-association="openAssociation" @request="continueOffer" />
     <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
     <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen && !searchOpen" class="workspace-body">
       <HomeView v-if="shownView === 'home'" :key="selected?.id ?? angler?.id ?? 'none'" :user-name="userName" :angler="selected ? undefined : angler"
         :requesting="!selected && (!!angler || !contexts.length)" :moderation="moderation" :link-associations="siteAllowed || !!angler"
         @open-association="openAssociation" @permits="openView('own')" @requests="showRequests" @memberships="openView('memberships')" @profile="goProfile" @search="goSearch" />
-      <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation"
+      <SiteView v-else-if="shownView === 'site'" :key="(roleAssociation ?? 'none') + visit" :preferred-id="siteAssociation" :moderation="moderation"
         :requesting="!selected" :angler="angler" :resume="resume" @resumed="resume = undefined"
         @open-profile="requestProfile" @requests="openView('requests')" @memberships="openView('memberships')" />
       <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId" @requests="openView('requests')" @search="goSearch" />

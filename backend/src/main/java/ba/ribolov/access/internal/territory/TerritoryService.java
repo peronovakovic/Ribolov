@@ -87,6 +87,23 @@ public class TerritoryService {
         var context = authorization.require(caller, contextId, false);
         return areas.history(areaId, scope(context));
     }
+    @Transactional(readOnly = true)
+    public AreaManagement.Guide guide(AdminCaller caller, UUID contextId, UUID jurisdiction) {
+        var context = authorization.require(caller, contextId, false);
+        authorization.association(context);
+        return areas.guide(scope(context), jurisdiction, now());
+    }
+
+    public AreaManagement.Guide saveGuide(AdminCaller caller, UUID contextId, UUID jurisdiction,
+            AreaManagement.Guide guide, String reason) {
+        var context = authorization.require(caller, contextId, true);
+        authorization.association(context);
+        var change = areas.saveGuide(scope(context), jurisdiction, guide, now());
+        record(context, context.getOrganization(), null, AREA_UPDATED, reason,
+                event -> event.linkArea(change.jurisdiction().getArea(), change.jurisdiction()));
+        return change.guide();
+    }
+
     public AreaManagement.View createArea(AdminCaller caller, UUID contextId, AreaManagement.Create request, String reason) {
         var context = authorization.require(caller, contextId, true); authorization.system(context);
         var result = areas.create(request, now());
