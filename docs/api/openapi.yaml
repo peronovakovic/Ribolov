@@ -5001,6 +5001,55 @@ paths:
         '403': {description: Potreban je vlastiti profil ribolovca i CSRF token}
         '404': {description: Ulov nije u vlastitom dnevniku}
         '409': {description: Zapis je u međuvremenu izmijenjen}
+  /api/v1/portal/favorite-waters:
+    get:
+      operationId: listFavoriteWaters
+      summary: Omiljene vode prijavljenog ribolovca
+      description: Vraća samo identifikatore područja, počevši od posljednjeg dodatog. Za objavljene podatke i zabrane otvorite javni vodič. Odgovor se ne kešira.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      responses:
+        '200':
+          description: Privatna lista koja može sadržavati i područja povučena iz vodiča
+          content:
+            application/json:
+              schema:
+                type: array
+                uniqueItems: true
+                items: {type: string, format: uuid}
+        '400': {description: Nedostaje kontekst}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potreban je vlastiti aktivni profil ribolovca}
+        '404': {description: Neispravan format konteksta}
+  /api/v1/portal/favorite-waters/{id}:
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    - $ref: '#/components/parameters/AnglerContext'
+    - $ref: '#/components/parameters/CsrfToken'
+    put:
+      operationId: saveFavoriteWater
+      summary: Dodavanje javno dostupne vode u omiljene
+      security:
+      - webSession: []
+      responses:
+        '204': {description: Voda je dodana ili je već bila među omiljenim vodama}
+        '400': {description: Nedostaje kontekst}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potreban je vlastiti aktivni profil ribolovca i CSRF token}
+        '404': {description: Voda nije dostupna u javnom vodiču ili je neispravan format identifikatora ili konteksta}
+    delete:
+      operationId: removeFavoriteWater
+      summary: Uklanjanje vode iz vlastite liste, uključujući vodu povučenu iz vodiča
+      security:
+      - webSession: []
+      responses:
+        '204': {description: Voda je uklonjena ili nije bila na listi}
+        '400': {description: Nedostaje kontekst}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potreban je vlastiti aktivni profil ribolovca i CSRF token}
+        '404': {description: Neispravan format identifikatora područja ili konteksta}
   /api/v1/portal/catches:
     get:
       operationId: listOwnCatches

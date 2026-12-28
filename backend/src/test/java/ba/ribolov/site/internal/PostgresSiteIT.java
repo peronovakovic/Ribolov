@@ -11,11 +11,15 @@ import java.sql.*;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.test.context.ActiveProfiles;
 import static org.assertj.core.api.Assertions.*;
 
@@ -33,6 +37,8 @@ class PostgresSiteIT {
     private static final LocalDate TODAY = LocalDate.now(ZoneId.of("Europe/Sarajevo"));
     @Autowired AssociationSite site;
     @Autowired PublicWaters waters;
+    @Autowired FavoriteWaters favorites;
+    @Autowired FavoriteWatersController favoritesController;
     @Autowired FishingCalendar calendar;
     @Autowired TerritoryService territory;
     @Autowired DataSource runtime;
@@ -126,6 +132,57 @@ class PostgresSiteIT {
                 .isInstanceOf(jakarta.persistence.OptimisticLockException.class);
         territory.withdrawEvent(manager, adminA, period, event.id(), event.version(), "Odgođeno");
         assertThat(calendar.calendar(caller(reader), month).items()).extracting(FishingCalendar.Entry::id).doesNotContain(event.id());
+    }
+
+    @Test
+    void favoritesArePrivateToTheActiveAccountLinkAndRequireAPublicGuide() throws Exception {
+        var role = role(reader, null, "ANGLER");
+        var manager = new AdminCaller(ISSUER, subjectOf(adminA).toString(), Instant.now());
+        var jurisdiction = territory.jurisdictions(manager, adminA, river).getFirst().id();
+        var person = UUID.randomUUID();
+        var account = UUID.randomUUID();
+        execute("INSERT INTO people.person(id,first_name,last_name,normalized_name,birth_date,identity_status)"
+                + " VALUES (?,'Marko','Test','marko test','1990-01-01','UNVERIFIED')", person);
+        try {
+            execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP - interval '1 hour')",
+                    account, person, reader);
+            var live = territory.saveGuide(manager, adminA, jurisdiction, new Guide(null, "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", true), "Objava");
+            var token = OidcIdToken.withTokenValue("test").issuer(ISSUER).subject(reader.toString()).build();
+            var login = new DefaultOidcUser(List.of(), token);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var first = pool.submit(() -> favoritesController.add(login, role, river));
+                var second = pool.submit(() -> favoritesController.add(login, role, river));
+                assertThat(first.get(15, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(204);
+                assertThat(second.get(15, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(204);
+            }
+            assertThat(favorites.list(caller(reader), role)).containsExactly(river);
+            try (var c = runtime.getConnection(); var sql = c.createStatement()) {
+                c.setAutoCommit(false);
+                identity(c, null, true);
+                assertThat(count(c, "SELECT count(*) FROM site.favorite_water")).isZero();
+                assertThat(sql.executeUpdate("DELETE FROM site.favorite_water WHERE account_id = '" + account + "'")).isZero();
+                identity(c, role, false);
+                assertThat(count(c, "SELECT count(*) FROM site.favorite_water")).isOne();
+                assertThatThrownBy(() -> sql.executeUpdate("INSERT INTO site.favorite_water(id,account_id,area_id,saved_at)"
+                        + " VALUES (gen_random_uuid(),'" + account + "','" + lake + "',CURRENT_TIMESTAMP)"))
+                        .isInstanceOf(SQLException.class).extracting("SQLState").isEqualTo("42501");
+                c.rollback();
+            }
+            var hidden = territory.saveGuide(manager, adminA, jurisdiction, new Guide(live.version(), "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", false), "Povlačenje");
+            favorites.remove(caller(reader), role, river);
+            assertThat(favorites.list(caller(reader), role)).isEmpty();
+            territory.saveGuide(manager, adminA, jurisdiction, new Guide(hidden.version(), "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", true), "Objava");
+            favorites.add(caller(reader), role, waters.location(river));
+            execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE id = ?", account);
+            assertThatThrownBy(() -> favorites.list(caller(reader), role)).isInstanceOf(AccessDeniedException.class);
+        } finally {
+            execute("DELETE FROM site.favorite_water WHERE account_id = ?", account);
+            execute("DELETE FROM people.person_account WHERE id = ?", account);
+            execute("DELETE FROM people.person WHERE id = ?", person);
+        }
     }
 
     @Test

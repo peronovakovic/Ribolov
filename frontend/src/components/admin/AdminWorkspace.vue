@@ -124,7 +124,13 @@ function goIdentity() {
   if (actingAssociation.value) openAssociation(actingAssociation.value.organization!.id)
   else goProfile()
 }
+const waterTarget = ref<string>()
+function goWaters(area?: string) {
+  goSearch()
+  waterTarget.value = area ?? ''
+}
 function goSearch() {
+  waterTarget.value = undefined
   profileOpen.value = false
   authorOpen.value = null
   searchOpen.value = true
@@ -262,12 +268,14 @@ onMounted(refresh)
     <p v-else-if="error" role="alert">{{ error }}</p>
     <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
     <ProfileView v-if="profileOpen && !loading && !error" :has-angler-role="!!angler" @memberships="openView('memberships')" />
-    <SearchView v-else-if="searchOpen && !loading && !error" @open-association="openAssociation" @request="continueOffer" />
+    <SearchView v-else-if="searchOpen && !loading && !error" :key="waterTarget ?? 'search'"
+      :angler-context="selected ? undefined : angler?.id" :water-target="waterTarget"
+      @open-association="openAssociation" @request="continueOffer" />
     <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
     <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen && !searchOpen" class="workspace-body">
-      <HomeView v-if="shownView === 'home'" :key="selected?.id ?? angler?.id ?? 'none'" :user-name="userName" :angler="selected ? undefined : angler"
+      <HomeView v-if="shownView === 'home'" :active="atView('home')" :key="selected?.id ?? angler?.id ?? 'none'" :user-name="userName" :angler="selected ? undefined : angler"
         :requesting="!selected && (!!angler || !contexts.length)" :moderation="moderation" :link-associations="siteAllowed || !!angler"
-        @open-association="openAssociation" @permits="openView('own')" @requests="showRequests" @memberships="openView('memberships')" @profile="goProfile" @search="goSearch" />
+        @open-association="openAssociation" @permits="openView('own')" @requests="showRequests" @memberships="openView('memberships')" @profile="goProfile" @search="goSearch" @open-water="goWaters" />
       <SiteView v-else-if="shownView === 'site'" :key="(roleAssociation ?? 'none') + visit" :preferred-id="siteAssociation" :moderation="moderation"
         :requesting="!selected" :angler="angler" :resume="resume" @resumed="resume = undefined"
         @open-profile="requestProfile" @requests="openView('requests')" @memberships="openView('memberships')" />

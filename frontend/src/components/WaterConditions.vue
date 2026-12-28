@@ -4,7 +4,7 @@ import { publicWaters } from '../shared/api/waters'
 import type { Conditions, Gauge, Water } from '../shared/api/waters'
 import { calendarDate } from '../shared/api/people'
 
-const props = defineProps<{ water: Water }>()
+const props = defineProps<{ water: Water; compact?: boolean }>()
 const sources = {
   RHMZ: { name: 'RHMZ RS', url: 'https://www.rhmzrs.com/page/hidrologija-mapa-stanica' },
   SAVA: { name: 'AVP Sava', url: 'https://voda.ba/vodostaji' },
@@ -51,13 +51,43 @@ onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
-  <section class="conditions" aria-label="Vrijeme i vodostaj">
-    <div class="top">
+  <section class="conditions" :class="{ compact }" aria-label="Vrijeme i vodostaj">
+    <div v-if="!compact" class="top">
       <h3>Vrijeme i vodostaj</h3>
       <button type="button" class="text-button" :disabled="busy" @click="read">Osvježi</button>
     </div>
     <p v-if="busy" role="status">Učitavanje prognoze i mjerenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
+    <div v-else-if="data && compact" class="brief">
+      <div>
+        <b>Danas</b>
+        <template v-if="weather">
+          <strong>{{ unit(weather.temperature, ' °C') }}</strong>
+          <span>Vjetar {{ unit(weather.wind, ' km/h') }} {{ direction(weather.direction) }}</span>
+          <span>Padavine {{ unit(weather.days[0].rainMm, ' mm') }}</span>
+          <small>{{ stamp(weather.at) }}</small>
+          <small><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+            · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></small>
+        </template>
+        <span v-else>{{ located ? 'Prognoza nije dostupna.' : 'Nema koordinata za prognozu.' }}</span>
+      </div>
+      <div>
+        <b>Vodostaj</b>
+        <template v-if="gauge">
+          <strong>{{ unit(gauge.levelCm, ' cm') }}</strong>
+          <span>{{ gauge.river }} · {{ gauge.name }}</span>
+          <span v-if="gauge.previousAt">{{ change(gauge) }}</span>
+          <span v-if="gauge.delayed" class="delay">Starije od tri sata</span>
+          <small>{{ stamp(gauge.at) }}</small>
+          <small><a :href="sources[gauge.source].url" target="_blank" rel="noopener noreferrer">{{ sources[gauge.source].name }}</a>{{ distance(gauge.distanceKm) }}</small>
+        </template>
+        <span v-else-if="!data.stations.length">Nema svježih mjerenja.</span>
+        <select v-if="data.stations.length" v-model="selected" aria-label="Vodomjerna stanica">
+          <option :value="-1">Izaberite stanicu</option>
+          <option v-for="(s, i) in data.stations" :key="i" :value="i">{{ s.river }} · {{ s.name }}{{ distance(s.distanceKm) }}</option>
+        </select>
+      </div>
+    </div>
     <template v-else-if="data">
       <div v-if="weather" class="forecast">
         <div class="current">
@@ -122,6 +152,18 @@ onBeforeUnmount(() => controller.abort())
 
 <style scoped>
 .conditions{margin-top:20px;min-width:0;container-type:inline-size}
+.conditions.compact{margin:10px 0}
+.brief{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.brief>div{display:flex;flex-direction:column;align-items:stretch;gap:4px;background:#e8f1e7;color:#19513d;font-size:13px;line-height:1.4;padding:12px;border-radius:12px}
+.brief>div+div{background:#e6f1f3;color:#1b5058}
+.brief strong{font:700 26px Georgia,serif;margin:3px 0}
+.brief small{font-size:12px;color:#455f54}
+.brief select{width:100%;border:1px solid #a8c5c8;border-radius:8px;padding:4px;color:#214d52;background:white;font-size:13px;min-height:36px;margin-top:4px}
+@container(max-width:340px){
+  .brief>div{padding:9px;font-size:12px}
+  .brief strong{font-size:22px}
+  .brief select{font-size:12px}
+}
 .top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:10px}
 .top h3{font-size:19px;letter-spacing:-.4px;margin:0}
 .top button{font-size:13px;color:#205c47;padding:8px 0}

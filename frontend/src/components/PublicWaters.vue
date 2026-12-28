@@ -9,9 +9,10 @@ import { calendarDate } from '../shared/api/people'
 import { portalTime } from '../shared/api/portal'
 import WatersLandscape from './WatersLandscape.vue'
 import WaterConditions from './WaterConditions.vue'
+import FavoriteWaterButton from './FavoriteWaterButton.vue'
 
 const WaterMap = defineAsyncComponent(() => import('./WaterMap.vue'))
-const props = defineProps<{ signedIn?: boolean }>()
+const props = defineProps<{ signedIn?: boolean; anglerContext?: string; initialArea?: string }>()
 const emit = defineEmits<{ request: [action: SiteAction] }>()
 const kinds: Record<WaterKind, string> = { RIVER: 'Rijeke', LAKE: 'Jezera', REVIR: 'Reviri', OTHER: 'Ostalo' }
 const text = ref('')
@@ -69,11 +70,12 @@ watch(text, schedule, { flush: 'sync' })
 function choose(value: WaterKind | '') { kind.value = value; void search() }
 function clear() { text.value = ''; choose('') }
 function back() {
+  if (!result.value) { void search(); return }
   controller?.abort(); error.value = ''; pending.value = false
   detail.value = undefined
   void nextTick(() => (lastSelected.value?.isConnected ? lastSelected.value : listHeading.value)?.focus())
 }
-async function select(water: Water, target?: EventTarget | null) {
+async function select(water: Pick<Water, 'id'>, target?: EventTarget | null) {
   if (detail.value?.water.id === water.id) return
   if (target instanceof HTMLElement) lastSelected.value = target
   const signal = begin()
@@ -101,7 +103,10 @@ function request(offer: SiteOffer) {
     signinError.value = 'Odabir nije sačuvan. Prijavite se i pronađite vodu u pretrazi.'
   }
 }
-onMounted(() => void search())
+onMounted(() => {
+  if (props.initialArea) void select({ id: props.initialArea })
+  else void search()
+})
 onBeforeUnmount(() => { controller?.abort(); clearTimeout(timer) })
 </script>
 
@@ -133,8 +138,8 @@ onBeforeUnmount(() => { controller?.abort(); clearTimeout(timer) })
       <button v-if="text.trim() || kind" class="text-button" @click="clear">Prikaži sve vode</button>
       <p v-else>Ovdje će se prikazati lokacije, pravila i cijene dozvola koje objave udruženja.</p>
     </div>
-    <div v-else-if="result" class="water-grid" :class="{ 'with-map': hasMap, 'show-map': mapMode, 'show-detail': !!detail }">
-      <div v-show="!detail" class="water-results">
+    <div v-else-if="result || detail" class="water-grid" :class="{ 'with-map': hasMap, 'show-map': mapMode, 'show-detail': !!detail }">
+      <div v-if="result" v-show="!detail" class="water-results">
         <h2 ref="listHeading" tabindex="-1">Ribolovne vode</h2>
         <div class="water-list">
           <button v-for="(water, index) in result.items" :key="water.id" class="water-row" @click="select(water, $event.currentTarget)">
@@ -154,6 +159,7 @@ onBeforeUnmount(() => { controller?.abort(); clearTimeout(timer) })
         <button class="text-button" @click="back">← Nazad na rezultate</button>
         <h2 ref="heading" tabindex="-1">{{ detail.water.title }}</h2>
         <p class="area-line">{{ waterKinds[detail.water.kind] }} · {{ detail.water.area }} · {{ detail.water.association }}</p>
+        <FavoriteWaterButton v-if="anglerContext" :key="anglerContext + detail.water.id" :context="anglerContext" :area="detail.water.id" />
         <div v-for="ban in detail.bans" :key="ban.from" class="water-ban">
           <strong>{{ active(ban.from) ? 'Zabrana ribolova je na snazi' : 'Najavljena zabrana ribolova' }}</strong>
           <p>{{ ban.reason }}</p>

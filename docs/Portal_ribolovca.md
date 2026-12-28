@@ -14,6 +14,16 @@ Detalji prikazuju objavljena pravila, tekuće i najavljene potpune zabrane, kont
 
 „Prijavi se za dozvolu” pamti izbor udruženja i proizvoda u istoj kartici preglednika do 30 minuta. Poslije prijave, a po potrebi i otvaranja profila, portal ponovo učitava ponudu. Ribolovac bira datum, provjerava iznos i sam potvrđuje slanje. Prijavljeni korisnik vodič nalazi u pretrazi pod „Pretraži ribolovne vode i revire”.
 
+<a id="omiljene-vode"></a>
+
+### Omiljene vode
+
+Prijavite se kao ribolovac. Na početnoj stranici u odjeljku **Omiljene vode** izaberite **Pronađi vodu**. Otvorite vodu u vodiču i pritisnite **Dodaj u omiljene**. Lista je privatna i dostupna na svim uređajima na kojima koristite isti profil. Ako se prekine veza računa s osobom, novi profil ne nasljeđuje njen izbor.
+
+Na početnoj stranici vidite po tri vode, počevši od posljednje dodane. Uz svaku vodu prikazuju se tekuće i najavljene potpune zabrane, vrijeme provjere, današnja prognoza i vodostaj kada su podaci dostupni. Ako portal ne predloži stanicu, izaberite je iz spiska dostupnih stanica. Ručni izbor vrijedi za trenutni prikaz.
+
+Pritisnite naziv vode za pravila, trodnevnu prognozu i dozvole. **Osvježi podatke** ponovo provjerava objavu, zabrane i dostupna mjerenja. Ako udruženje povuče objavu, pri sljedećoj provjeri prikazuje se obavijest o nedostupnosti. Vodu i dalje možete ukloniti dugmetom **Ukloni iz omiljenih**.
+
 <a id="vrijeme-i-vodostaj"></a>
 
 ### Vrijeme i vodostaj

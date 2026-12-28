@@ -11,7 +11,9 @@ import { openAuthor } from '../shared/api/author'
 // The search behind the magnifier of the floating panel: associations open their web site and users their profile.
 // Every active user can be found.
 const emit = defineEmits<{ 'open-association': [associationId: string]; request: [action: SiteAction] }>()
-const waters = ref(false)
+const props = defineProps<{ anglerContext?: string; waterTarget?: string }>()
+const waters = ref(props.waterTarget != null)
+const initialArea = ref(props.waterTarget)
 const text = ref('')
 const associations = ref<SiteAssociation[]>([])
 const users = ref<Author[]>([])
@@ -54,8 +56,8 @@ onBeforeUnmount(() => { request?.abort(); clearTimeout(timer) })
 
 <template>
   <div v-if="waters">
-    <button class="text-button" style="margin-bottom: 18px" @click="waters = false">← Udruženja i korisnici</button>
-    <PublicWaters signed-in @request="emit('request', $event)" />
+    <button class="text-button" style="margin-bottom: 18px" @click="waters = false; initialArea = undefined">← Udruženja i korisnici</button>
+    <PublicWaters signed-in :angler-context="anglerContext" :initial-area="initialArea" @request="emit('request', $event)" />
   </div>
   <section v-else class="search-view" aria-labelledby="search-heading">
     <h2 id="search-heading" class="sr-only">Pretraga</h2>

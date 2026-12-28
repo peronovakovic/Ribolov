@@ -12,11 +12,12 @@ import { permitQrSvg } from '../shared/permitQr'
 import PostFeed from './PostFeed.vue'
 import CatchRanking from './CatchRanking.vue'
 import FishingCalendar from './FishingCalendar.vue'
+import FavoriteWaters from './FavoriteWaters.vue'
 
 // The home page is laid out as on a social network: shortcuts on the left, the posts in the middle, and on the right what
 // matters on the water today. A card without data is left out, so the page serves staff and guests as well as anglers.
-const props = defineProps<{ userName?: string | null; angler?: AccessContext; moderation?: Record<string, string>; linkAssociations?: boolean; requesting: boolean }>()
-const emit = defineEmits<{ 'open-association': [associationId: string]; permits: []; requests: [id?: string]; memberships: []; profile: []; search: [] }>()
+const props = defineProps<{ active: boolean; userName?: string | null; angler?: AccessContext; moderation?: Record<string, string>; linkAssociations?: boolean; requesting: boolean }>()
+const emit = defineEmits<{ 'open-association': [associationId: string]; permits: []; requests: [id?: string]; memberships: []; profile: []; search: []; 'open-water': [area?: string] }>()
 
 const brokenPhoto = ref(false)
 const photo = computed(() => ownProfile.value && !brokenPhoto.value ? ownPhotoUrl(ownProfile.value) : null)
@@ -132,6 +133,7 @@ onBeforeUnmount(() => { request?.abort(); deadlineRequest.abort() })
         </div>
       </section>
       <div class="home-tools"><FishingCalendar /><CatchRanking /></div>
+      <FavoriteWaters v-if="active && angler" :key="angler.id" :context="angler.id" @open="emit('open-water', $event)" />
       <PostFeed :moderation="moderation" :link-associations="linkAssociations" @open-association="emit('open-association', $event)" />
     </div>
 

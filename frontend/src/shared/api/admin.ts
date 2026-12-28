@@ -44,6 +44,7 @@ export async function apiRequest<T>(base: string, context: string | null, path: 
       : response.status === 403 ? 'Pristup je odbijen. Osvježite ovlaštenja ili obnovite prijavu.'
       : 'Zahtjev nije uspio. Provjerite podatke i pokušajte ponovo.', response.status, problem.reauthenticate === true || response.status === 401, problem)
   }
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 /** A request that never got a response says so in the user's language; a cancelled one stays cancelled. */

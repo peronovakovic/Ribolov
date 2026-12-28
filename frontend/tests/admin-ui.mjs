@@ -109,6 +109,8 @@ const obligationDetails = item => ({ obligation: obligationView(item), createdAt
   decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
 let ownPhoto = null, ownMember = false
 const journalRows = [], catchPhotos = new Map(), catchUploads = []
+const favoriteIds = []
+let favoriteUnavailable = false, failFavoriteRemoval = false
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 let sitePosts = null
 const postComments = {}
@@ -286,6 +288,26 @@ try {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
     if (path === '/api/v1/session' && contextMode === 'visitor') return respond({}, 401)
+    if (path.startsWith('/api/v1/portal/favorite-waters')) {
+      assert.equal(req.headers()['x-access-context'], anglerRole)
+      if (req.method() === 'GET') return respond(favoriteIds)
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const id = path.split('/').at(-1)
+      assert.ok([uuid(31), uuid(34)].includes(id))
+      if (req.method() === 'PUT') {
+        assert.equal(id, uuid(31))
+        if (!favoriteIds.includes(id)) favoriteIds.unshift(id)
+      } else {
+        assert.equal(req.method(), 'DELETE')
+        if (failFavoriteRemoval) {
+          failFavoriteRemoval = false
+          return respond({ detail: 'Uklanjanje nije uspjelo.' }, 409)
+        }
+        const index = favoriteIds.indexOf(id)
+        if (index >= 0) favoriteIds.splice(index, 1)
+      }
+      return route.fulfill({ status: 204 })
+    }
     if (path.startsWith('/api/v1/public/waters')) {
       assert.equal(req.method(), 'GET')
       assert.ok(!req.headers()['x-access-context'])
@@ -319,6 +341,7 @@ try {
           suggested: item.latitude == null ? null : 0, unavailable: [] })
       }
       const water = waters.find(item => path.endsWith(item.id))
+      if (!water || (favoriteUnavailable && water.id === uuid(31))) return respond({}, 404)
       return respond({ water, associationId: orgId, contactEmail: org.contactEmail, contactPhone: '051 123 456', checkedAt: date,
         directions: 'Pristup sa lijeve obale.', rules: 'Dozvoljen je ribolov jednim štapom.',
         bans: [{ from: date, until: null, reason: 'Mrijest' }],
@@ -1358,6 +1381,7 @@ try {
   console.log('PASS: three-day forecast, gauge selection, trends, missing coordinates and unavailable data')
   await page.screenshot({ path: '../.cache/public-water-detail.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.equal(await publicGuide.getByText('Dodaj u omiljene').count(), 0)
   await publicGuide.getByText('Prijavi se za dozvolu').click()
   await page.getByRole('heading', { name: 'Zahtjev za dozvolu: Dnevna dozvola' }).waitFor()
   assert.equal(calls.filter(call => call.method === 'POST').length, 0, 'No submission on login')
@@ -1367,6 +1391,69 @@ try {
   await page.getByText('Pretraži ribolovne vode i revire', { exact: false }).click()
   await publicGuide.getByText('Vrbas', { exact: true }).click()
   await checkText(conditions, '173 cm')
+  const openFavoriteHome = () => page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' }).click()
+  const savedPanel = page.locator('.favorites')
+  await publicGuide.getByText('Dodaj u omiljene').click()
+  await checkText(publicGuide, 'Ukloni iz omiljenih')
+  await openFavoriteHome()
+  await checkText(savedPanel, 'Zabrana na snazi')
+  await checkText(savedPanel, '9,4 °C')
+  await checkText(savedPanel, '173 cm')
+  assert.ok(await savedPanel.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.mouse.move(2, 2)
+  await savedPanel.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await savedPanel.screenshot({ path: '../.cache/favorites-mobile.png' })
+  await page.setViewportSize({ width: 1340, height: 940 })
+  await savedPanel.screenshot({ path: '../.cache/favorites-desktop.png' })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await savedPanel.locator('button.open').click()
+  await checkText(publicGuide, 'Ukloni iz omiljenih')
+  await publicGuide.getByText('← Nazad na rezultate').click()
+  await checkText(publicGuide, 'Vrbas')
+  // Other devices can save more areas, one of which is no longer published.
+  favoriteIds.push(uuid(32), uuid(33), uuid(34))
+  await openFavoriteHome()
+  await checkText(savedPanel, '1 / 2')
+  await checkText(savedPanel, '173 cm')
+  await checkText(savedPanel, 'Nema svježih mjerenja.')
+  await checkText(savedPanel, 'Nema koordinata za prognozu.')
+  assert.equal(await savedPanel.locator('.favorite').count(), 3)
+  await savedPanel.getByText('Sljedeća').click()
+  await checkText(savedPanel, '2 / 2')
+  await checkText(savedPanel, 'Ova voda više nije dostupna u javnom pregledu.')
+  await savedPanel.getByText('Ukloni iz omiljenih').click()
+  await checkText(savedPanel, '173 cm')
+  assert.equal(await savedPanel.locator('.pagination').count(), 0)
+  assert.deepEqual(favoriteIds, [uuid(31), uuid(32), uuid(33)])
+  await savedPanel.getByRole('button', { name: 'Vrbas', exact: true }).click()
+  await checkText(publicGuide, 'Ukloni iz omiljenih')
+  favoriteIds.splice(1)
+  await openFavoriteHome()
+  await checkText(savedPanel, '173 cm')
+  failFavoriteRemoval = true
+  await savedPanel.getByText('Ukloni iz omiljenih').click()
+  await checkText(savedPanel, 'Uklanjanje nije uspjelo.')
+  assert.deepEqual(favoriteIds, [uuid(31)])
+  favoriteUnavailable = true
+  await savedPanel.getByText('Osvježi podatke').click()
+  await checkText(savedPanel, 'Ova voda više nije dostupna u javnom pregledu.')
+  assert.equal(await savedPanel.locator('.brief').count(), 0)
+  await savedPanel.getByText('Ukloni iz omiljenih').click()
+  await checkText(savedPanel, 'Dodajte vodu iz vodiča za brzi pregled prognoze, vodostaja i zabrana.')
+  favoriteUnavailable = false
+  await savedPanel.getByText('Pronađi vodu').click()
+  await publicGuide.getByText('Vrbas', { exact: true }).click()
+  await checkText(publicGuide, 'Dodaj u omiljene')
+  // Search overlays the still-mounted home feed. A change in the guide must be visible on return.
+  await publicGuide.getByText('Dodaj u omiljene').click()
+  await checkText(publicGuide, 'Ukloni iz omiljenih')
+  await openFavoriteHome()
+  await checkText(savedPanel, '173 cm')
+  await savedPanel.locator('button.open').click()
+  await publicGuide.getByText('Ukloni iz omiljenih').click()
+  await checkText(publicGuide, 'Dodaj u omiljene')
+  assert.deepEqual(favoriteIds, [])
+  console.log('PASS: private favorites, pagination, home conditions and bans, detail, removal failure and withdrawn water')
   await publicGuide.getByText('Zatraži dozvolu', { exact: true }).click()
   await page.getByRole('heading', { name: 'Zahtjev za dozvolu: Dnevna dozvola' }).waitFor()
   assert.equal(calls.filter(call => call.method === 'POST').length, 0, 'Opening an offer again only shows the form')
