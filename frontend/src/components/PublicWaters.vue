@@ -8,6 +8,7 @@ import { durations } from '../shared/api/permits'
 import { calendarDate } from '../shared/api/people'
 import { portalTime } from '../shared/api/portal'
 import WatersLandscape from './WatersLandscape.vue'
+import WaterConditions from './WaterConditions.vue'
 
 const WaterMap = defineAsyncComponent(() => import('./WaterMap.vue'))
 const props = defineProps<{ signedIn?: boolean }>()
@@ -161,6 +162,7 @@ onBeforeUnmount(() => { controller?.abort(); clearTimeout(timer) })
         <h3>Pravila ribolova</h3><p>{{ detail.rules }}</p>
         <p v-if="!detail.bans.length">Nema objavljenih potpunih zabrana za ovo područje.</p>
         <small>Provjereno {{ formatTime(detail.checkedAt) }} (Sarajevo)</small>
+        <WaterConditions :key="detail.water.id" :water="detail.water" />
         <template v-if="detail.directions || hasMap">
           <h3>Kako do vode</h3><p v-if="detail.directions">{{ detail.directions }}</p>
           <p v-if="hasMap">Tačka pristupa · {{ detail.water.latitude }}, {{ detail.water.longitude }}</p>

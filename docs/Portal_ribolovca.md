@@ -14,6 +14,24 @@ Detalji prikazuju objavljena pravila, tekuće i najavljene potpune zabrane, kont
 
 „Prijavi se za dozvolu” pamti izbor udruženja i proizvoda u istoj kartici preglednika do 30 minuta. Poslije prijave, a po potrebi i otvaranja profila, portal ponovo učitava ponudu. Ribolovac bira datum, provjerava iznos i sam potvrđuje slanje. Prijavljeni korisnik vodič nalazi u pretrazi pod „Pretraži ribolovne vode i revire”.
 
+<a id="vrijeme-i-vodostaj"></a>
+
+### Vrijeme i vodostaj
+
+Otvorite vodu s liste ili karte. Ispod pravila ribolova prikazane su prognoza i mjerne stanice. Dostupne su prije i nakon prijave. **Osvježi** ponovo traži podatke za odabranu vodu. Kvar vanjskog izvora ne zaustavlja pregled zabrana i dozvola.
+
+**Prognoza** za javnu tačku pristupa vodi prikazuje trenutnu temperaturu zraka, brzinu i smjer vjetra. Za danas i naredna dva dana vidite minimalnu i maksimalnu temperaturu, najveću brzinu vjetra, zbir padavina te izlazak i zalazak sunca po vremenu u Sarajevu. Crtica znači da nedostaje podatak. Ako udruženje nije navelo koordinate, nema prognoze. Koriste se zaokruženi podaci [Open-Meteo](https://open-meteo.com/en/docs) pod licencom [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+**Vodostaj** dolazi sa stanica [RHMZ RS](https://www.rhmzrs.com/page/hidrologija-mapa-stanica) i [AVP Sava](https://voda.ba/vodostaji). Prikaz u centimetrima odnosi se na vodomjernu stanicu. Iz njega se ne može zaključiti kolika je dubina na vašem mjestu ribolova. Uz posljednje mjerenje vidite vrijeme, izvor i udaljenost zračne linije od javnog pristupa ako su poznate obje tačke. Kada izvor nudi prethodno mjerenje, prikazuje se i promjena u odnosu na njega. Neke stanice daju i temperaturu vode.
+
+Za rijeku s koordinatama portal predlaže najbližu stanicu unutar 50 km čiji se naziv vodotoka pojavljuje u nazivu vode, uz mjerenje staro najviše tri sata. Provjerite naziv vodotoka i lokaciju stanice. Spisak uključuje i druge rijeke. Stanicu možete izabrati ručno i bez koordinata. Starija mjerenja nose upozorenje, a ona starija od 24 sata se izostavljaju. Ovim pregledom nisu pokrivene sve vode.
+
+#### Postavke izvora
+
+Poziv `GET /api/v1/public/waters/{id}/conditions` prihvata samo identifikator objavljenog područja. Zahtjev za prognozu koristi javne koordinate iz vodiča. Server preuzima zajedničke podatke stanica, bez slanja identiteta korisnika, lokacije uređaja ili zapisa dnevnika. Prognozu čuva do 20 minuta, očitanja do 10 minuta, a katalog stanica AVP Sava do šest sati. Nakon neuspjelog poziva prema izvoru čeka do minutu prije ponovnog pokušaja.
+
+Bez ključa koristi se besplatni servis za nekomercijalnu upotrebu. Za komercijalni portal postavite `OPEN_METEO_API_KEY` na serveru prema [uslovima pružaoca](https://open-meteo.com/en/terms). Ključ se ne šalje pregledniku. Postavka `WATER_CONDITIONS_ENABLED=false` isključuje sve vanjske pozive za ovaj prikaz.
+
 ### Objava iz udruženja
 
 Administrator udruženja otvara **Administracija → Područja → Javni portal** uz područje kojim trenutno upravlja. Unosi naziv, vrstu i pravila, a po želji i opis pristupa te obje koordinate u decimalnim stepenima. Za nacrt ostavlja „Objavi na javnom portalu” isključeno. Uključivanjem i čuvanjem objavljuje podatke, a isključivanjem ih povlači. Za upis su potrebni svježa prijava i razlog koji se čuva u historiji administracije.

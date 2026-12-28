@@ -69,6 +69,13 @@ public class PublicWaters {
         return new Page(rows.stream().limit(SIZE).map(this::water).toList(), page, rows.size() > SIZE);
     }
 
+    public Water location(UUID areaId) {
+        var guide = em.createQuery("select g " + PUBLISHED + " and a.id = :area", AreaGuide.class)
+                .setParameter("now", start()).setParameter("area", areaId).getResultStream().findFirst()
+                .orElseThrow(EntityNotFoundException::new);
+        return water(guide);
+    }
+
     public Details details(UUID areaId) {
         var now = start();
         var guide = em.createQuery("select g " + PUBLISHED + " and a.id = :area", AreaGuide.class)

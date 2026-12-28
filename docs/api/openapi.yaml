@@ -5972,6 +5972,22 @@ paths:
                   bans: {type: array, items: {$ref: '#/components/schemas/SiteBan'}}
                   permits: {type: array, items: {$ref: '#/components/schemas/SiteOffer'}}
         '404': {description: Voda nije objavljena ili nije dostupna}
+  /api/v1/public/waters/{id}/conditions:
+    get:
+      operationId: publicWaterConditions
+      summary: Prognoza za tačku pristupa i dostupna očitanja vodomjernih stanica
+      description: Vremenske oznake mjerenja i prognoze su lokalne za Europe/Sarajevo. Nedostupnost jednog izvora ne skriva rezultate ostalih.
+      security: []
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Podaci za objavljenu vodu s vremenom mjerenja
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaterConditions'
+        '404': {description: Voda nije objavljena ili nije dostupna}
   /api/v1/site/calendar:
     get:
       operationId: readFishingCalendar
@@ -10382,6 +10398,54 @@ components:
     WaterKind:
       type: string
       enum: [RIVER, LAKE, REVIR, OTHER]
+    WaterConditions:
+      type: object
+      required: [weather, stations, suggested, unavailable]
+      properties:
+        weather:
+          type: [object, 'null']
+          description: Bez javnih koordinata ili dostupne prognoze vrijednost je null
+          required: [at, temperature, wind, direction, days]
+          properties:
+            at: {type: string, example: '2026-06-20T15:00:00'}
+            temperature: {type: number, description: Temperatura zraka u °C}
+            wind: {type: [number, 'null'], description: Brzina vjetra u km/h}
+            direction: {type: [number, 'null'], description: Smjer vjetra u stepenima}
+            days:
+              type: array
+              minItems: 3
+              maxItems: 3
+              items:
+                type: object
+                required: [day, low, high, windMax, rainMm, sunrise, sunset]
+                properties:
+                  day: {type: string, format: date}
+                  low: {type: [number, 'null'], description: Minimalna temperatura u °C}
+                  high: {type: [number, 'null'], description: Maksimalna temperatura u °C}
+                  windMax: {type: [number, 'null'], description: Najveća brzina vjetra u km/h}
+                  rainMm: {type: [number, 'null'], description: Ukupne padavine u mm}
+                  sunrise: {type: [string, 'null'], example: '05:04'}
+                  sunset: {type: [string, 'null'], example: '20:36'}
+        suggested: {type: [integer, 'null'], minimum: 0, description: Indeks predložene stanice od nule ili null za ručni izbor}
+        unavailable:
+          type: array
+          items: {type: string, enum: [RHMZ, SAVA]}
+        stations:
+          type: array
+          items:
+            type: object
+            required: [source, river, name, distanceKm, at, levelCm, previousAt, previousCm, waterC, delayed]
+            properties:
+              source: {type: string, enum: [RHMZ, SAVA]}
+              river: {type: string}
+              name: {type: string}
+              distanceKm: {type: [number, 'null'], minimum: 0}
+              at: {type: string, example: '2026-06-20T14:00:00'}
+              levelCm: {type: number}
+              previousAt: {type: [string, 'null']}
+              previousCm: {type: [number, 'null']}
+              waterC: {type: [number, 'null']}
+              delayed: {type: boolean, description: Mjerenje starije od tri sata}
     PublicWater:
       type: object
       required: [id, title, kind, area, association, latitude, longitude]

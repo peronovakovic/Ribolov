@@ -13,6 +13,19 @@ export interface WaterDetail {
   contactPhone: string | null; checkedAt: string; bans: SiteBan[]; permits: SiteOffer[]
 }
 
+export interface ForecastDay {
+  day: string; low: number | null; high: number | null; windMax: number | null
+  rainMm: number | null; sunrise: string | null; sunset: string | null
+}
+export interface Gauge {
+  source: 'RHMZ' | 'SAVA'; river: string; name: string; distanceKm: number | null
+  at: string; levelCm: number; previousAt: string | null; previousCm: number | null; waterC: number | null; delayed: boolean
+}
+export interface Conditions {
+  weather: { at: string; temperature: number; wind: number | null; direction: number | null; days: ForecastDay[] } | null
+  stations: Gauge[]; suggested: number | null; unavailable: Gauge['source'][]
+}
+
 export async function publicWaters<T>(suffix: string, signal: AbortSignal): Promise<T> {
   const response = await fetch('/api/v1/public/waters' + suffix, { signal, cache: 'no-store', credentials: 'omit' })
   if (response.status === 404) throw new Error('Ova voda više nije dostupna u javnom pregledu.')

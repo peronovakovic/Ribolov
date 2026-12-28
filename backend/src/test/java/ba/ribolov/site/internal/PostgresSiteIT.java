@@ -143,6 +143,7 @@ class PostgresSiteIT {
         assertThat(territory.guide(manager, adminA, period)).isEqualTo(saved);
         assertThat(waters.search(tag, null, 0).items()).isEmpty();
         assertThatThrownBy(() -> waters.details(river)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> waters.location(river)).isInstanceOf(EntityNotFoundException.class);
         var live = territory.saveGuide(manager, adminA, period, new Guide(saved.version(), saved.title(), Kind.RIVER,
                 44.1, 17.2, saved.directions(), saved.rules(), true), "Objava");
         assertThat(waters.search("trebisnjica " + tag, Kind.RIVER, 0).items()).singleElement().satisfies(item -> {
@@ -154,6 +155,7 @@ class PostgresSiteIT {
         assertThat(waters.search("%" + tag, null, 0).items()).isEmpty();
         assertThatThrownBy(() -> waters.details(lake)).isInstanceOf(EntityNotFoundException.class);
         var detail = waters.details(river);
+        assertThat(waters.location(river)).isEqualTo(detail.water());
         assertThat(detail.rules()).isEqualTo("Samo s obale");
         assertThat(detail.contactEmail()).isEqualTo("a@example.test");
         assertThat(detail.permits()).singleElement().satisfies(o -> assertThat(o.price()).isEqualTo("15.00"));
@@ -172,6 +174,7 @@ class PostgresSiteIT {
         territory.saveGuide(manager, adminA, period, new Guide(live.version(), live.title(), Kind.RIVER,
                 null, null, null, live.rules(), false), "Povlačenje");
         assertThatThrownBy(() -> waters.details(river)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> waters.location(river)).isInstanceOf(EntityNotFoundException.class);
     }
 
     @Test

@@ -301,6 +301,23 @@ try {
           (!kind || water.kind === kind) && water.title.toLowerCase().includes(term)) })
       }
       const day = businessToday
+      if (path.endsWith('/conditions')) {
+        assert.equal(url.search, '', 'Only a published area ID is needed')
+        const item = waters.find(w => path === '/api/v1/public/waters/' + w.id + '/conditions')
+        if (item.kind === 'LAKE') return respond({ weather: null, stations: [], suggested: null, unavailable: ['SAVA', 'RHMZ'] })
+        const weather = { at: day + 'T13:15:00', temperature: 9.4, wind: 8, direction: 135,
+          days: [0, 1, 2].map(i => ({ day: shiftDay(day, i), sunrise: '07:2' + i, sunset: '16:1' + i,
+            low: 1 - i, high: 10 + i, windMax: 17 + i, rainMm: [0, 3.5, null][i] })) }
+        const stations = [
+          { source: 'RHMZ', name: 'Banja Luka', river: 'Vrbas', levelCm: 173, at: day + 'T13:00:00',
+            distanceKm: 4.8, delayed: false, waterC: 10.3, previousAt: null, previousCm: null },
+          { source: 'SAVA', name: 'HS Bugojno na Vrbasu', river: 'Vrbas', levelCm: 42.7, at: day + 'T08:00:00',
+            distanceKm: 88.3, delayed: true, waterC: null, previousAt: day + 'T07:00:00', previousCm: 41.5 },
+        ]
+        return respond({ weather: item.latitude == null ? null : weather,
+          stations: item.latitude == null ? stations.map(s => ({ ...s, distanceKm: null })) : stations,
+          suggested: item.latitude == null ? null : 0, unavailable: [] })
+      }
       const water = waters.find(item => path.endsWith(item.id))
       return respond({ water, associationId: orgId, contactEmail: org.contactEmail, contactPhone: '051 123 456', checkedAt: date,
         directions: 'Pristup sa lijeve obale.', rules: 'Dozvoljen je ribolov jednim štapom.',
@@ -1295,12 +1312,22 @@ try {
   await publicGuide.getByRole('button', { name: 'Jezera' }).click()
   await publicGuide.getByText('Jezero Bočac', { exact: true }).waitFor()
   assert.equal(await publicGuide.locator('.water-row').count(), 1)
+  const conditions = publicGuide.getByRole('region', { name: 'Vrijeme i vodostaj' })
+  await publicGuide.locator('.water-row').first().click()
+  await checkText(conditions, 'Prognoza trenutno nije dostupna.')
+  await checkText(conditions, 'Trenutno nema dostupnih mjerenja u posljednja 24 sata.')
+  await checkText(publicGuide, 'Mrijest')
+  await publicGuide.getByText('← Nazad na rezultate').click()
   await publicGuide.getByRole('searchbox').fill('nepoznata')
   await checkText(publicGuide, 'Nema voda za ovu pretragu')
   await publicGuide.getByText('Prikaži sve vode').click()
   await publicGuide.getByText('Vrbas', { exact: true }).waitFor()
   await page.setViewportSize({ width: 360, height: 800 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await publicGuide.getByText('Revir Pliva', { exact: true }).click()
+  await checkText(conditions, 'Za prognozu nedostaju koordinate pristupa vodi.')
+  assert.equal(await conditions.getByRole('combobox').inputValue(), '-1')
+  await publicGuide.getByText('← Nazad na rezultate').click()
   await page.screenshot({ path: '../.cache/public-waters-mobile.png', fullPage: true })
   await publicGuide.getByText('Prikaži kartu').click()
   await publicGuide.locator('.water-pin').first().click()
@@ -1308,6 +1335,27 @@ try {
   await checkText(publicGuide, 'Mrijest')
   await checkText(publicGuide, '15,00 KM')
   await checkText(publicGuide, '051 123 456')
+  await checkText(conditions, '9,4 °C')
+  await checkText(conditions, '8 km/h JI')
+  await checkText(conditions, '173 cm')
+  await checkText(conditions, '07:20')
+  await checkText(conditions, '16:12')
+  assert.equal(await conditions.locator('tbody tr').count(), 5)
+  assert.deepEqual(await conditions.locator('tbody tr').nth(2).locator('td').allTextContents(), ['0', '3,5', '—'])
+  await conditions.screenshot({ path: '../.cache/conditions-mobile.png' })
+  await conditions.getByRole('combobox').selectOption('1')
+  await checkText(conditions, '42,7 cm')
+  await checkText(conditions, 'Mjerenje je starije od tri sata.')
+  assert.match(await conditions.innerText(), /Porast za 1,2 cm/)
+  await conditions.getByRole('button', { name: 'Osvježi' }).click()
+  await checkText(conditions, '42,7 cm')
+  await page.setViewportSize({ width: 320, height: 780 })
+  assert.ok(await conditions.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.setViewportSize({ width: 1350, height: 1000 })
+  await conditions.getByRole('combobox').selectOption('0')
+  await conditions.screenshot({ path: '../.cache/conditions-desktop.png' })
+  await page.setViewportSize({ width: 360, height: 800 })
+  console.log('PASS: three-day forecast, gauge selection, trends, missing coordinates and unavailable data')
   await page.screenshot({ path: '../.cache/public-water-detail.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await publicGuide.getByText('Prijavi se za dozvolu').click()
@@ -1318,6 +1366,7 @@ try {
   await page.getByRole('button', { name: 'Pretraga', exact: true }).click()
   await page.getByText('Pretraži ribolovne vode i revire', { exact: false }).click()
   await publicGuide.getByText('Vrbas', { exact: true }).click()
+  await checkText(conditions, '173 cm')
   await publicGuide.getByText('Zatraži dozvolu', { exact: true }).click()
   await page.getByRole('heading', { name: 'Zahtjev za dozvolu: Dnevna dozvola' }).waitFor()
   assert.equal(calls.filter(call => call.method === 'POST').length, 0, 'Opening an offer again only shows the form')

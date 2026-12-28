@@ -108,6 +108,7 @@ class SecurityTests {
                 .andExpect(jsonPath("$.items").isArray()).andExpect(jsonPath("$.page").value(0));
         mvc.perform(get("/api/v1/public/waters").param("page", "-1")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/public/waters/" + java.util.UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/public/waters/" + java.util.UUID.randomUUID() + "/conditions")).andExpect(status().isNotFound());
         mvc.perform(post("/api/v1/public/waters")).andExpect(status().isForbidden());
         for (String path : java.util.List.of("site/associations", "portal/permits", "portal/permit-requests",
                 "admin/areas", "people", "posts", "me/profile"))

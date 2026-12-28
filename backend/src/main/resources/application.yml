@@ -51,6 +51,9 @@ ribolov:
     # The photos and videos of posts; one directory, kept with the backups of the database.
     directory: ${MEDIA_DIRECTORY:.cache/media}
   web-url: ${WEB_URL}
+  conditions:
+    enabled: ${WATER_CONDITIONS_ENABLED:true}
+    open-meteo-key: ${OPEN_METEO_API_KEY:}
   security:
     issuer: ${OIDC_ISSUER}
     # Where the backend itself calls the identity provider; the issuer unless it is reachable over a private network.
