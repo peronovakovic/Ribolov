@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { AccessContext } from '../shared/api/access'
-import { ApiError, dateLabel } from '../shared/api/admin'
+import { ApiError } from '../shared/api/admin'
 import { permitStates } from '../shared/api/issuedPermits'
 import type { PermitBan } from '../shared/api/issuedPermits'
 import { calendarDate } from '../shared/api/people'
 import { durations } from '../shared/api/permits'
-import { loadOwnPermits } from '../shared/api/portal'
+import { loadOwnPermits, portalTime as dateLabel } from '../shared/api/portal'
 import type { OwnPermit, OwnPermits } from '../shared/api/portal'
 import { permitQrSvg } from '../shared/permitQr'
+import AnglerProfileForm from './AnglerProfileForm.vue'
 import PermitDocument from './PermitDocument.vue'
 
 // DOZ-13 in the portal: the angler shows the QR of a current permit to a warden from the phone, or prints its document.
 // The state is the server's at the time shown; the warden's check decides on the water.
 const props = defineProps<{ context: AccessContext }>()
+const emit = defineEmits<{ requests: []; search: [] }>()
 const overview = ref<OwnPermits>()
 const loading = ref(true)
 const error = ref('')
@@ -21,19 +23,22 @@ const reauthenticate = ref(false)
 const printing = ref<OwnPermit>()
 let request: AbortController | undefined
 
-const current = computed(() => overview.value?.permits.filter(own => own.permit.state === 'VALID' || own.permit.state === 'UPCOMING') ?? [])
+const current = computed(() => (overview.value?.permits ?? []).filter(own => own.permit.state === 'VALID' || own.permit.state === 'UPCOMING')
+  .sort((a, b) => Number(b.permit.state === 'VALID') - Number(a.permit.state === 'VALID')))
 const past = computed(() => overview.value?.permits.filter(own => own.permit.state === 'EXPIRED' || own.permit.state === 'REVOKED') ?? [])
 
 async function refresh() {
   request?.abort()
   request = new AbortController()
   loading.value = true; error.value = ''; reauthenticate.value = false
-  try { overview.value = await loadOwnPermits(props.context.id, request.signal) }
-  catch (cause) {
-    if (request.signal.aborted) return
+  const signal = request.signal
+  try {
+    overview.value = await loadOwnPermits(props.context.id, signal)
+  } catch (cause) {
+    if (signal.aborted) return
     error.value = cause instanceof Error ? cause.message : 'Dozvole trenutno nisu dostupne.'
     reauthenticate.value = cause instanceof ApiError && cause.reauthenticate
-  } finally { loading.value = false }
+  } finally { if (!signal.aborted) loading.value = false }
 }
 async function print(own: OwnPermit) {
   printing.value = own
@@ -61,13 +66,17 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
       <button v-else class="secondary" @click="refresh">Pokušaj ponovo</button></div>
 
     <template v-if="overview">
-      <div v-if="!overview.holder" class="admin-notice">
-        <p>Vaš nalog još nije povezan s evidencijom ribolovca. Udruženje koje vas je evidentiralo šalje poziv za povezivanje
-          na vašu adresu e-pošte; poslije povezivanja ovdje vidite svoje dozvole.</p>
-      </div>
+      <template v-if="!overview.holder">
+        <div class="admin-notice"><p>Vaš nalog još nije povezan s evidencijom ribolovca.</p></div>
+        <AnglerProfileForm @opened="refresh" />
+      </template>
       <template v-else>
         <p class="scope-label">{{ overview.holder.firstName }} {{ overview.holder.lastName }} · rođen/a {{ calendarDate(overview.holder.birthDate) }}</p>
-        <p v-if="!current.length" class="admin-notice">Trenutno nemate važeću ni buduću dozvolu. Dozvolu izdaje udruženje.</p>
+        <p v-if="!current.length" class="admin-notice">Trenutno nemate važeću ni buduću dozvolu. Dozvolu zatražite na stranici udruženja.</p>
+        <div class="editor-actions angler-actions">
+          <button type="button" class="secondary compact" @click="emit('search')">Zatraži dozvolu</button>
+          <button type="button" class="text-button" @click="emit('requests')">Prati zahtjeve</button>
+        </div>
 
         <article v-for="own in current" :key="own.permit.id" class="angler-permit" :class="own.permit.state === 'VALID' ? 'valid' : 'upcoming'"
           :aria-label="'Dozvola broj ' + own.permit.number">
@@ -107,7 +116,7 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
           </ul>
         </details>
         <small class="angler-note">Pokažite QR kod ribočuvaru; kod sadrži samo broj dozvole, a ribočuvar važenje provjerava u sistemu.
-          Podaci servera od {{ dateLabel(overview.checkedAt) }}.</small>
+          Podaci servera od {{ dateLabel(overview.checkedAt) }}. Sva vremena su po vremenu u Sarajevu.</small>
       </template>
     </template>
     <Teleport to="body"><div v-if="printing" class="print-sheet">

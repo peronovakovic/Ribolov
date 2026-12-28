@@ -22,13 +22,19 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 async function search(value: string) {
   request?.abort()
-  if (!value) { associations.value = []; users.value = []; searched.value = ''; searching.value = false; return }
+  if (!value) { associations.value = []; users.value = []; searched.value = ''; error.value = ''; searching.value = false; return }
   request = new AbortController()
   const signal = request.signal
   searching.value = true; error.value = ''
   try {
-    const [foundAssociations, foundUsers] = await Promise.all([loadSiteAssociations(value, signal), searchAuthors(value, signal)])
-    associations.value = foundAssociations.slice(0, 20); users.value = foundUsers; searched.value = value
+    const [foundAssociations, foundUsers] = await Promise.allSettled([loadSiteAssociations(value, signal), searchAuthors(value, signal)])
+    if (signal.aborted) return
+    associations.value = foundAssociations.status === 'fulfilled' ? foundAssociations.value.slice(0, 20) : []
+    users.value = foundUsers.status === 'fulfilled' ? foundUsers.value : []
+    searched.value = value
+    if (foundAssociations.status === 'rejected' && foundUsers.status === 'rejected') throw foundAssociations.reason
+    if (foundAssociations.status === 'rejected') error.value = 'Pretraga udruženja trenutno nije dostupna.'
+    if (foundUsers.status === 'rejected') error.value = 'Pretraga korisnika trenutno nije dostupna.'
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') return
     error.value = cause instanceof Error ? cause.message : 'Pretraga nije uspjela.'
@@ -53,7 +59,7 @@ onBeforeUnmount(() => { request?.abort(); clearTimeout(timer) })
     <p v-if="searching" role="status" class="scope-label">Pretraga…</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <template v-if="searched && !searching">
-      <p v-if="!associations.length && !users.length" class="scope-label">Nema rezultata za „{{ searched }}”.</p>
+      <p v-if="!error && !associations.length && !users.length" class="scope-label">Nema rezultata za „{{ searched }}”.</p>
       <section v-if="associations.length" class="search-group" aria-label="Udruženja">
         <h3>Udruženja</h3>
         <ul>

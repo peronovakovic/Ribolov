@@ -76,7 +76,7 @@ class AdministrationTests {
         em.flush();
         assertThat(service.organizations(caller("admin"), context.getId(), "", 0).items()).extracting(OrganizationManagement.View::id).containsExactly(mine.getId());
         assertThatThrownBy(() -> service.updateOrganization(caller("admin"), context.getId(), foreign.getId(),
-                new OrganizationManagement.Update(foreign.getVersion(), "Neovlašteno", null, null), "Test")).isInstanceOf(AccessDeniedException.class);
+                new OrganizationManagement.Update(foreign.getVersion(), "Neovlašteno", null, null, null), "Test")).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.grant(caller("admin"), context.getId(),
                 new AdminViews.Grant(target.getId(), mine.getId(), Role.ASSOCIATION_ADMIN, null, null, "Test")))
                 .isInstanceOf(AccessDeniedException.class);
@@ -136,7 +136,7 @@ class AdministrationTests {
         var org = organization("A", OrganizationType.ASSOCIATION);
         em.flush();
         assertThatThrownBy(() -> service.updateOrganization(caller("system"), context.getId(), org.getId(),
-                new OrganizationManagement.Update(-1L, "Novo", null, null), "Test")).isInstanceOf(jakarta.persistence.OptimisticLockException.class);
+                new OrganizationManagement.Update(-1L, "Novo", null, null, null), "Test")).isInstanceOf(jakarta.persistence.OptimisticLockException.class);
         assertThatThrownBy(() -> service.updateUser(caller("system"), context.getId(), context.getUser().getId(),
                 new AdminViews.UpdateUser(context.getUser().getVersion(), "Admin", false, "Test"))).isInstanceOf(IllegalArgumentException.class);
     }

@@ -37,6 +37,11 @@ class PermitRequestController {
             @RequestBody PermitRequests.Submit request) {
         return response(HttpStatus.CREATED, requests.create(OperationalAccess.Caller.from(user), context, request));
     }
+    @GetMapping("/unissued")
+    ResponseEntity<java.util.List<PermitRequests.Unissued>> unissued(@AuthenticationPrincipal OidcUser user,
+            @RequestHeader("X-Access-Context") UUID context) {
+        return response(HttpStatus.OK, requests.unissued(OperationalAccess.Caller.from(user), context));
+    }
     @GetMapping("/{id}")
     ResponseEntity<PermitRequests.Details> get(@AuthenticationPrincipal OidcUser user, @RequestHeader("X-Access-Context") UUID context,
             @PathVariable UUID id) {

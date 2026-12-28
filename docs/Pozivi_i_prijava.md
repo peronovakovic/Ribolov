@@ -49,6 +49,7 @@ $invitationKeyBytes = New-Object byte[] 32
 
 Razvojne postavke su:
 - `INVITATION_DELIVERY_ENABLED=true`;
+- `PERMIT_REQUEST_EXPIRY_ENABLED=true` ako treba isprobati [istek neplaćenih zahtjeva](Zahtjevi_za_dozvole.md#istek);
 - `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_FROM=noreply@ribolov.local`, `SMTP_STARTTLS=false`;
 - prazni SMTP username/password samo za lokalni Mailpit.
 

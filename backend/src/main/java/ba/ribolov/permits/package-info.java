@@ -5,6 +5,6 @@
  * {@code billing}, the fishing bans with {@code rules}. Replacement of a permit and refunds follow.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Dozvole",
-        allowedDependencies = {"access :: api", "access :: model", "organizations :: model", "waters :: model", "people :: model",
+        allowedDependencies = {"access :: api", "access :: model", "organizations :: model", "waters :: model", "people :: api", "people :: model",
                 "billing :: api", "billing :: model", "rules :: api"})
 package ba.ribolov.permits;

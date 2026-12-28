@@ -3922,6 +3922,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno administratoru i operateru udruženja. Svježa prijava unutar 5 minuta se ne traži. Ništa ne upisuje; provjerava iste uslove kao unos zahtjeva i vraća period, cijenu, osnov oslobađanja i uslove korištenja.
+  /api/v1/permit-requests/unissued:
+    get:
+      operationId: listUnissuedPaidRequests
+      summary: Plaćeni zahtjevi za koje dozvola nije izdata
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/StaffContext'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UnissuedPermitRequest'
+        '400':
+          description: Uloga nije izabrana
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Nedozvoljena uloga
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Dostupno administratoru i operateru udruženja (UPL-05). Zahtjevi s evidentiranom uplatom bez izdate dozvole i bez završenog povrata, s razlozima koji sprečavaju izdavanje. Ništa ne upisuje.
   /api/v1/permit-requests/{id}:
     get:
       operationId: getPermitRequest
@@ -4674,6 +4711,163 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno administratoru, operateru i ribočuvaru udruženja, za dozvole koje je izdalo njihovo udruženje (PRO-01, PRO-02, API-02). Ribočuvar provjerava samo na području koje mu je sada dodijeljeno i samo za trenutak provjere, a u odgovoru ne dobija ko je opozvao dozvolu. Svježa prijava unutar 5 minuta se ne traži. Ništa ne upisuje. Dozvola drugog udruženja prijavljuje se isto kao nepostojeća. Odgovor odvaja dokument, nosioca, obuhvat, zabrane i vrijeme podataka; presuda je za izabrano područje i trenutak.
+  /api/v1/portal/memberships:
+    get:
+      operationId: listOwnMemberships
+      summary: Vlastita članstva i stanje članarina
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      responses:
+        '200':
+          description: Uspješno
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnMemberships'
+        '400': {description: Neispravni podaci ili nedostaje kontekst}
+        '401': {description: Prijava je potrebna}
+        '403': {description: Potrebna je vlastita važeća uloga ribolovca}
+    post:
+      operationId: sendOwnMembershipRequest
+      summary: Zahtjev za članstvo po potvrđenoj cijeni
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendOwnMembershipRequest'
+      responses:
+        '201':
+          description: Zahtjev je poslan
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnMembershipResult'
+        '400': {description: Neispravni podaci ili nedostaje kontekst}
+        '401': {description: Prijava je potrebna}
+        '403': {description: Potrebna je vlastita važeća uloga ribolovca i CSRF token}
+        '404': {description: Kategorija nije dostupna}
+        '409':
+          description: Nedostaje profil ili cijena, članstvo se preklapa s postojećim ili se cjenovnik promijenio
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/portal/memberships/{id}/card:
+    get:
+      operationId: getOwnMembershipCard
+      summary: Digitalna članska kartica za jednu sezonu
+      description: Vlastita kartica za sezonu koja je dobila odobrenje. Aktivnost se provjerava pri svakom čitanju. Za ribolov je potrebna zasebna dozvola.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - name: id
+        in: path
+        required: true
+        description: Identifikator članstva za izabranu sezonu
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Kartica sa stanjem i vremenom provjere
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnMembershipCard'
+        '400': {description: Neispravan identifikator ili nedostaje kontekst}
+        '401': {description: Prijava je potrebna}
+        '403': {description: Potrebna je vlastita važeća uloga ribolovca}
+        '404': {description: Članstvo nije dostupno ili nikada nije odobreno}
+  /api/v1/portal/memberships/preview:
+    post:
+      operationId: previewOwnMembership
+      summary: Provjera perioda i cijene članstva bez upisa
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnMembershipSelection'
+      responses:
+        '200':
+          description: Uspješno
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnMembershipQuote'
+        '400': {description: Neispravni podaci ili nedostaje kontekst}
+        '401': {description: Prijava je potrebna}
+        '403': {description: Potrebna je vlastita važeća uloga ribolovca i CSRF token}
+        '404': {description: Kategorija nije dostupna}
+        '409':
+          description: Nedostaje profil ili cijena, članstvo se preklapa s postojećim ili se cjenovnik promijenio
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/portal/memberships/{id}/withdraw:
+    post:
+      operationId: withdrawOwnMembershipRequest
+      summary: Povlačenje vlastitog zahtjeva iz portala prije odluke
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawOwnMembershipRequest'
+      responses:
+        '200':
+          description: Uspješno
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnMembershipResult'
+        '400': {description: Neispravni podaci ili nedostaje kontekst}
+        '401': {description: Prijava je potrebna}
+        '403': {description: Potrebna je vlastita važeća uloga ribolovca i CSRF token}
+        '404': {description: Zahtjev ne postoji ili nije dostupan ovom ribolovcu}
+        '409':
+          description: Odluka je već donesena ili je verzija zahtjeva zastarjela
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/portal/permits:
     get:
       operationId: listOwnPermits
@@ -4709,6 +4903,301 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Dostupno samo u vlastitoj ulozi ribolovca (DOZ-13). Vraća osobu koju nalog predstavlja (OSO-07) i njene dozvole svih udruženja, najnovije prvo, najviše 100. Bez povezane osobe holder je null, a lista prazna. Važeća ili buduća dozvola nosi zabrane na svom obuhvatu od sada, odnosno od početka, do kraja važenja; ostale nemaju zabrana. Ribolovac ne dobija ko je dozvolu izdao ili opozvao, ni zahtjev i uplatu. Ništa ne upisuje; svježa prijava se ne traži. QR kod dokumenta sadrži samo broj dozvole, a ribočuvar važenje provjerava u sistemu.
+  /api/v1/portal/profile:
+    post:
+      operationId: openAnglerProfile
+      summary: Otvaranje vlastitog profila ribolovca
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenAnglerProfile'
+      responses:
+        '201':
+          description: Profil je otvoren, nalog ima ulogu ribolovca
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnglerProfile'
+        '400':
+          description: Neispravni podaci
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Nalog već ima profil, ili je udruženje prekinulo njegovu vezu s osobom
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Prijavljeni korisnik bez poziva udruženja upisuje svoje podatke (OSO-02). Uloga se ne šalje jer je nalog još nema. Nastaje osoba nepotvrđenog identiteta, povezana s nalogom; email se uzima iz naloga. Identitet potvrđuje udruženje. Mogući dupli upis se ne otkriva podnosiocu.
+  /api/v1/portal/permit-requests:
+    get:
+      operationId: listOwnPermitRequests
+      summary: Vlastiti zahtjevi za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnPermitRequests'
+        '400':
+          description: Uloga nije izabrana
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Izabrana uloga nije vlastita važeća uloga ribolovca
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Zahtjevi osobe koju nalog predstavlja, kod svih udruženja, najnoviji prvo, najviše 100, i oni koje je unio službenik. Bez povezane osobe identityStatus je null, a lista prazna. Ribolovac ne dobija ko je zahtjev obradio.
+    post:
+      operationId: sendOwnPermitRequest
+      summary: Slanje vlastitog zahtjeva za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendOwnPermitRequest'
+      responses:
+        '201':
+          description: Zahtjev je poslan
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnPermitRequest'
+        '400':
+          description: Neispravan zahtjev, prvi dan u prošlosti ili period koji ne odgovara trajanju dozvole
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Izabrana uloga nije vlastita važeća uloga ribolovca, ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Dozvola nije dostupna
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Nalog nema profil ribolovca, uslovi dozvole nisu ispunjeni ili već postoji zahtjev ili dozvola za isti period
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Ribolovac šalje zahtjev samo za sebe (DOZ-04). Period i cijenu računa server; važe isti uslovi kao kada zahtjev unosi službenik. Nepotvrđen identitet ne sprečava slanje, ali sprečava odobravanje.
+  /api/v1/portal/permit-requests/preview:
+    post:
+      operationId: previewOwnPermitRequest
+      summary: Izračun perioda i cijene prije slanja
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendOwnPermitRequest'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnPermitQuote'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Izabrana uloga nije vlastita važeća uloga ribolovca, ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Dozvola nije dostupna
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Isti razlozi kao pri slanju
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Ništa ne upisuje; provjerava iste uslove kao slanje.
+  /api/v1/portal/permit-requests/{id}:
+    get:
+      operationId: getOwnPermitRequest
+      summary: Vlastiti zahtjev za dozvolu
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnPermitRequest'
+        '400':
+          description: Uloga nije izabrana
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Izabrana uloga nije vlastita važeća uloga ribolovca
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili pripada drugoj osobi
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/portal/permit-requests/{id}/withdraw:
+    post:
+      operationId: withdrawOwnPermitRequest
+      summary: Povlačenje vlastitog zahtjeva
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawOwnPermitRequest'
+      responses:
+        '200':
+          description: Uspješno; DTO, bez keširanja
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OwnPermitRequest'
+        '400':
+          description: Neispravan zahtjev
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Prijava je potrebna
+        '403':
+          description: Izabrana uloga nije vlastita važeća uloga ribolovca, ili CSRF
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Zahtjev ne postoji ili pripada drugoj osobi
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Udruženje je već odlučilo, zahtjev nije poslan preko portala ili je u međuvremenu promijenjen
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      description: Samo zahtjev poslan preko portala o kojem udruženje još nije odlučilo; prelazi u CANCELLED.
   /api/v1/me/profile:
     get:
       operationId: getOwnProfile
@@ -5864,6 +6353,7 @@ components:
       - status
       - contactEmail
       - contactPhone
+      - paymentInstructions
       - parent
       - emblemUpdatedAt
       properties:
@@ -5895,6 +6385,12 @@ components:
           - string
           - 'null'
           maxLength: 50
+        paymentInstructions:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+          description: Uputstvo za uplatu udruženja; ribolovac ga vidi uz odobren neplaćen zahtjev. Null kada nije uneseno.
         parent:
           anyOf:
           - $ref: '#/components/schemas/OrganizationSummary'
@@ -6204,6 +6700,12 @@ components:
           - string
           - 'null'
           maxLength: 50
+        paymentInstructions:
+          type:
+          - string
+          - 'null'
+          maxLength: 1000
+          description: Samo za udruženje; null ili izostavljeno polje briše uputstvo.
         reason:
           type: string
           minLength: 1
@@ -6803,6 +7305,9 @@ components:
           enum:
           - UNVERIFIED
           - VERIFIED
+    IdentityStatus:
+      type: string
+      enum: [UNVERIFIED, VERIFIED]
     IdentityCheck:
       type: object
       required:
@@ -7443,9 +7948,12 @@ components:
       - history
       - nationalId
       - identityCardNumber
+      - memberNumber
       properties:
         membership:
           $ref: '#/components/schemas/Membership'
+        memberNumber:
+          $ref: '#/components/schemas/MemberNumberOrNull'
         nationalId:
           type:
           - string
@@ -8282,7 +8790,8 @@ components:
       - REJECTED
       - CANCELLED
       - CLOSED_WITHOUT_ISSUE
-      description: SUBMITTED prelazi u APPROVED, REJECTED ili CANCELLED; APPROVED u ISSUED, bez uplate u CANCELLED, a poslije izvršenog povrata uplate u CLOSED_WITHOUT_ISSUE. Zahtjev ne ističe sam; rok plaćanja je informativan.
+      - EXPIRED
+      description: SUBMITTED prelazi u APPROVED, REJECTED ili CANCELLED; APPROVED u ISSUED, bez uplate u CANCELLED, a poslije izvršenog povrata uplate u CLOSED_WITHOUT_ISSUE. Odobren zahtjev bez evidentirane uplate poslije roka sam prelazi u EXPIRED. Iz EXPIRED prelazi u ISSUED samo kada se evidentira uplata primljena do roka, u CANCELLED bez uplate, ili u CLOSED_WITHOUT_ISSUE poslije povrata.
     PermitRefundStatus:
       type: string
       enum:
@@ -8364,7 +8873,17 @@ components:
       - permitRevoked
       - refund
       - submittedAt
+      - channel
+      - expiredAt
       properties:
+        channel:
+          type: string
+          enum: [STAFF, PORTAL]
+          description: STAFF je unio službenik, PORTAL je poslao ribolovac.
+        expiredAt:
+          type: [string, 'null']
+          format: date-time
+          description: Kada je zahtjev istekao zbog neplaćanja; ostaje i poslije kasnijeg izdavanja ili zatvaranja.
         id:
           type: string
           format: uuid
@@ -8404,7 +8923,7 @@ components:
           - string
           - 'null'
           format: date-time
-          description: Rok za uplatu, postavljen pri odobravanju; informativan.
+          description: Rok za uplatu, postavljen pri odobravanju; poslije njega neplaćen zahtjev ističe.
         permitNumber:
           type:
           - string
@@ -8672,7 +9191,22 @@ components:
       - permit
       - earlierPermits
       - blockers
+      - identityStatus
+      - possibleDuplicates
       properties:
+        identityStatus:
+          $ref: '#/components/schemas/IdentityStatus'
+        possibleDuplicates:
+          type: array
+          description: Druge osobe koje udruženje vidi s istim imenom i datumom rođenja; samo upozorenje, ne sprečava odluku.
+          items:
+            type: object
+            required: [id, firstName, lastName, birthDate]
+            properties:
+              id: {type: string, format: uuid}
+              firstName: {type: string}
+              lastName: {type: string}
+              birthDate: {type: string, format: date}
         request:
           $ref: '#/components/schemas/PermitRequest'
         submittedBy:
@@ -9471,6 +10005,216 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SiteMembershipPrice'
+    UnissuedPermitRequest:
+      type: object
+      required: [request, paidOn, daysWaiting, blockers]
+      properties:
+        request:
+          $ref: '#/components/schemas/PermitRequest'
+        paidOn: {type: string, format: date, description: Dan prijema uplate}
+        daysWaiting: {type: integer, minimum: 0}
+        blockers:
+          type: array
+          description: Razlozi zbog kojih se dozvola sada ne može izdati; prazno kada može.
+          items: {type: string}
+    OpenAnglerProfile:
+      type: object
+      required: [firstName, lastName, birthDate, residenceCountry]
+      properties:
+        firstName: {type: string, minLength: 1, maxLength: 100}
+        lastName: {type: string, minLength: 1, maxLength: 100}
+        birthDate: {type: string, format: date}
+        residenceCountry: {type: string, pattern: '^[A-Z]{2}$'}
+        phone: {type: [string, 'null'], maxLength: 50}
+    AnglerProfile:
+      type: object
+      required: [firstName, lastName, birthDate, residenceCountry, email, phone, identityStatus]
+      properties:
+        firstName: {type: string}
+        lastName: {type: string}
+        birthDate: {type: string, format: date}
+        residenceCountry: {type: string}
+        email: {type: [string, 'null']}
+        phone: {type: [string, 'null']}
+        identityStatus:
+          $ref: '#/components/schemas/IdentityStatus'
+    OwnMembershipSelection:
+      type: object
+      required: [categoryId, year]
+      properties:
+        categoryId: {type: string, format: uuid}
+        year: {type: integer, description: Tekuća ili sljedeća kalendarska godina po vremenu u Sarajevu}
+    OwnMembershipQuote:
+      type: object
+      required: [organizationName, category, startDate, endDate, feeId, feeVersion, amount]
+      properties:
+        organizationName: {type: string}
+        category: {type: string}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date, description: Prvi dan nakon isteka članstva}
+        feeId: {type: string, format: uuid}
+        feeVersion: {type: integer, format: int64, minimum: 0}
+        amount: {type: string, description: Godišnja članarina u KM s dvije decimale}
+    SendOwnMembershipRequest:
+      allOf:
+      - $ref: '#/components/schemas/OwnMembershipSelection'
+      - type: object
+        required: [feeId, feeVersion]
+        properties:
+          feeId: {type: string, format: uuid, description: Cijena iz pregleda}
+          feeVersion: {type: integer, format: int64, minimum: 0}
+          note: {type: [string, 'null'], maxLength: 1000}
+    WithdrawOwnMembershipRequest:
+      type: object
+      required: [version]
+      properties:
+        version: {type: integer, format: int64, minimum: 0}
+    OwnMembershipResult:
+      type: object
+      required: [id, version, status]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer, format: int64, minimum: 0}
+        status:
+          $ref: '#/components/schemas/MembershipStatus'
+    MemberNumberOrNull:
+      type: [string, 'null']
+      pattern: '^[0-9]{8,}$'
+      description: Stalni članski broj osobe u udruženju. Za sezonu koja nikada nije odobrena vraća se null.
+    OwnMembershipCard:
+      type: object
+      required: [holder, organizationName, memberNumber, category, startDate, endDate, status, generatedAt]
+      properties:
+        holder: {type: string, description: Ime i prezime iz evidencije osoba}
+        organizationName: {type: string}
+        memberNumber: {type: string, pattern: '^[0-9]{8,}$', example: '00003741'}
+        category: {type: string}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date, description: Prvi dan nakon isteka članstva}
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, UPCOMING, EXPIRED, SUSPENDED, TERMINATED]
+          description: Samo ACTIVE označava aktivno članstvo. INACTIVE označava odobreno članstvo u tekućem periodu bez izmirene članarine ili oslobađanja.
+        generatedAt: {type: string, format: date-time, description: Vrijeme provjere na serveru}
+    OwnMembership:
+      allOf:
+      - $ref: '#/components/schemas/OwnMembershipResult'
+      - type: object
+        required: [organizationId, organizationName, category, startDate, endDate, active, amount, payment, dueDate, paidOn, contactEmail, contactPhone, canVisit, withdrawable, memberNumber]
+        properties:
+          memberNumber:
+            $ref: '#/components/schemas/MemberNumberOrNull'
+          organizationId: {type: string, format: uuid}
+          organizationName: {type: string}
+          category: {type: string}
+          startDate: {type: string, format: date}
+          endDate: {type: string, format: date, description: Prvi dan nakon isteka članstva}
+          active: {type: boolean, description: Odobreno u tekućem periodu uz izmirenu članarinu ili oslobađanje}
+          amount: {type: string, description: Članarina u KM s dvije decimale}
+          payment:
+            oneOf:
+            - $ref: '#/components/schemas/ObligationState'
+            - type: 'null'
+          dueDate: {type: [string, 'null'], format: date, description: Rok samo za neizmirenu obavezu}
+          paidOn: {type: [string, 'null'], format: date, description: Datum važeće uplate}
+          contactEmail: {type: [string, 'null']}
+          contactPhone: {type: [string, 'null']}
+          canVisit: {type: boolean, description: Stranica udruženja je dostupna}
+          withdrawable: {type: boolean, description: Vlastiti zahtjev iz portala čeka odluku}
+    OwnMemberships:
+      type: object
+      required: [hasProfile, today, memberships]
+      properties:
+        hasProfile: {type: boolean, description: Postoji aktivna veza naloga s osobom}
+        today: {type: string, format: date, description: Datum u zoni Europe/Sarajevo}
+        memberships:
+          type: array
+          description: Vlastiti zahtjevi i članstva svih udruženja od najnovije sezone. Bez profila lista je prazna.
+          items:
+            $ref: '#/components/schemas/OwnMembership'
+    SendOwnPermitRequest:
+      type: object
+      required: [productId, firstDay]
+      properties:
+        productId: {type: string, format: uuid}
+        productVersionId: {type: string, format: uuid, description: Portal pri slanju prenosi product.versionId iz pregleda. Promjena ponude vraća 409.}
+        firstDay: {type: string, format: date}
+        lastDay: {type: [string, 'null'], format: date, description: Samo za dozvolu za raspon dana}
+    WithdrawOwnPermitRequest:
+      type: object
+      required: [version]
+      properties:
+        version: {type: integer, format: int64, minimum: 0}
+    OwnPermitQuote:
+      type: object
+      required: [organizationId, organizationName, product, startMode, firstDay, lastDay, endsAt, amount, exemptionBasis, terms, identityStatus]
+      properties:
+        organizationId: {type: string, format: uuid}
+        organizationName: {type: string}
+        product:
+          $ref: '#/components/schemas/PermitRequestProduct'
+        startMode:
+          $ref: '#/components/schemas/PermitStartMode'
+        firstDay: {type: string, format: date}
+        lastDay: {type: string, format: date}
+        endsAt: {type: string, format: date-time}
+        amount: {type: string, description: Iznos u KM s dvije decimale}
+        exemptionBasis: {type: [string, 'null']}
+        terms: {type: [string, 'null']}
+        identityStatus:
+          $ref: '#/components/schemas/IdentityStatus'
+    OwnPermitRequest:
+      type: object
+      required: [id, version, organizationId, organizationName, product, status, startMode, firstDay, lastDay, endsAt, amount, payment, paymentDueAt, paymentInstructions, contactEmail, contactPhone, permitNumber, refund, submittedAt, approvedAt, expiredAt, closedAt, closeReason, terms, withdrawable]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer, format: int64}
+        organizationId: {type: string, format: uuid}
+        organizationName: {type: string}
+        product:
+          $ref: '#/components/schemas/PermitRequestProduct'
+        status:
+          $ref: '#/components/schemas/PermitRequestStatus'
+        startMode:
+          $ref: '#/components/schemas/PermitStartMode'
+        firstDay: {type: string, format: date}
+        lastDay: {type: string, format: date}
+        endsAt: {type: string, format: date-time}
+        amount: {type: string, description: Iznos u KM s dvije decimale}
+        payment:
+          oneOf:
+          - $ref: '#/components/schemas/ObligationState'
+          - type: 'null'
+        paymentDueAt: {type: [string, 'null'], format: date-time}
+        paymentInstructions: {type: [string, 'null'], description: Samo dok odobren zahtjev čeka uplatu}
+        contactEmail: {type: [string, 'null']}
+        contactPhone: {type: [string, 'null']}
+        permitNumber: {type: [string, 'null']}
+        refund:
+          oneOf:
+          - $ref: '#/components/schemas/PermitRefundStatus'
+          - type: 'null'
+        submittedAt: {type: string, format: date-time}
+        approvedAt: {type: [string, 'null'], format: date-time}
+        expiredAt: {type: [string, 'null'], format: date-time}
+        closedAt: {type: [string, 'null'], format: date-time}
+        closeReason: {type: [string, 'null']}
+        terms: {type: [string, 'null']}
+        withdrawable: {type: boolean, description: Zahtjev se još može povući}
+    OwnPermitRequests:
+      type: object
+      required: [identityStatus, requests]
+      properties:
+        identityStatus:
+          oneOf:
+          - $ref: '#/components/schemas/IdentityStatus'
+          - type: 'null'
+          description: Null dok nalog nema profil ribolovca.
+        requests:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OwnPermitRequest'
     OwnPermits:
       type: object
       required:

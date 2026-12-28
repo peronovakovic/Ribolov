@@ -17,7 +17,7 @@ function postsLabel(count: number) {
       <h2 :id="headingId">{{ name }}</h2>
       <p class="profile-posts">{{ posts === null ? '…' : postsLabel(posts) }}</p>
       <ul v-if="memberOf?.length" class="profile-membership">
-        <li v-for="association in memberOf" :key="association.id">Član udruženja {{ association.name }}</li>
+        <li v-for="association in memberOf" :key="association.id">Odobreno članstvo · {{ association.name }}</li>
       </ul>
       <p v-else-if="memberOf" class="profile-membership">Gost</p>
     </div>

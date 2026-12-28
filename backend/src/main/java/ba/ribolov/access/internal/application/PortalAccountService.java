@@ -58,6 +58,15 @@ class PortalAccountService implements PortalAccounts {
         return email;
     }
 
+    public String requireSelfRegistration(Caller caller) {
+        String email = requireVerified(caller);
+        if (databaseContext) em.createNativeQuery("""
+                select set_config('ribolov.self_registration', 'on', true), set_config('ribolov.own_account', '', true),
+                       set_config('ribolov.site_reader', '', true), set_config('ribolov.account_invitation_hash', '', true)
+                """).getSingleResult();
+        return email;
+    }
+
     public void requireSiteReader(Caller caller) {
         if (caller == null || caller.issuer() == null || caller.issuer().isBlank() || caller.subject() == null || caller.subject().isBlank())
             throw new AccessDeniedException("Identitet nije potvrđen.");
@@ -95,7 +104,12 @@ class PortalAccountService implements PortalAccounts {
                         + " and r.validFrom <= :now and (r.validUntil is null or r.validUntil > :now) order by r.validFrom", RoleAssignment.class)
                 .setParameter("user", user).setParameter("role", Role.ANGLER).setParameter("now", now).getResultList();
         if (!existing.isEmpty()) return existing.getFirst();
-        var assignment = new RoleAssignment(user, Role.ANGLER, null, now, null);
+        // PostgreSQL checks valid_from against its own transaction start. A JVM clock can lag that
+        // timestamp by a few milliseconds, especially when registering immediately after sign-in.
+        var validFrom = databaseContext
+                ? (Instant) em.createNativeQuery("select clock_timestamp()", Instant.class).getSingleResult()
+                : now;
+        var assignment = new RoleAssignment(user, Role.ANGLER, null, validFrom, null);
         em.persist(assignment);
         em.flush();
         return assignment;

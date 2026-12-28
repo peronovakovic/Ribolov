@@ -7,6 +7,9 @@ import PostFeed from './PostFeed.vue'
 import ProfileHeader from './ProfileHeader.vue'
 import { loadOwnPostCount } from '../shared/api/posts'
 
+defineProps<{ hasAnglerRole: boolean }>()
+const emit = defineEmits<{ memberships: [] }>()
+
 // The personal profile: the photo, the name and the associations whose member the user is now, or "Gost". The name and
 // the membership are kept by the associations; only the photo is changed here.
 const profile = ref<OwnProfile>()
@@ -63,6 +66,7 @@ onMounted(load)
       <ProfileHeader heading-id="profile-heading" :name="profile.name" :photo="photo" :posts="posts" :member-of="profile.memberOf"
         @photo-error="brokenPhoto = true" />
       <div class="editor-actions">
+        <button v-if="hasAnglerRole" type="button" class="primary compact" @click="emit('memberships')">Moja članstva i članarine</button>
         <button type="button" class="secondary compact" :disabled="saving" @click="file?.click()">{{ profile.photoUpdatedAt ? 'Promijeni sliku' : 'Dodaj sliku' }}</button>
         <button v-if="profile.photoUpdatedAt" type="button" class="text-button" :disabled="saving" @click="save(null)">Ukloni sliku</button>
         <input ref="file" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Slika profila" tabindex="-1" @change="choose">

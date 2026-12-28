@@ -194,6 +194,10 @@ BEGIN
                                       requested_by_id, requested_at, national_id, identity_card_number)
     VALUES (joined, holder, organization, fee.category_id, fee.id, first_day, (first_day + interval '1 year')::date, 'APPROVED',
             operator, now(), jmbg, card);
+    INSERT INTO membership.association_member(id, registration_id)
+    SELECT gen_random_uuid(), g.id FROM people.person_registration g
+    WHERE g.person_id = holder AND g.organization_id = organization
+    ON CONFLICT (registration_id) DO NOTHING;
     INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, membership_id, action, new_status)
     VALUES (gen_random_uuid(), now(), operator, organization, joined, 'MEMBERSHIP_REQUESTED', 'REQUESTED');
     INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, membership_id, action,

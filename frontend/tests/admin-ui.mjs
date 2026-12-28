@@ -27,7 +27,14 @@ const wardenPermit = { id: uuid(700), number: '2026-000777', state: 'VALID', hol
 const anglerRole = uuid(710)
 const anglerContexts = [{ id: anglerRole, role: 'ANGLER', organization: null, validFrom: date, validUntil: null, areas: [] }]
 let anglerLinked = false
-const ownPermits = () => anglerLinked ? {
+// A newcomer has an account without any role until they open the angler profile themselves.
+let ownProfile = null
+const portalPersonId = uuid(1800)
+const portalMemberships = []
+let cardUnavailable = false
+let cardReads = 0
+const ownPermits = () => contextMode === 'newcomer' ? { holder: ownProfile && (({ firstName, lastName, birthDate }) => ({ firstName, lastName, birthDate,
+  identityStatus: people.find(person => person.id === portalPersonId).identityStatus }))(ownProfile), permits: [], checkedAt: date } : anglerLinked ? {
   holder: { firstName: 'Jelena', lastName: 'Kovačević', birthDate: '1992-01-27', identityStatus: 'VERIFIED' },
   permits: [
     { permit: wardenPermit, issuer: org.name, terms: 'Ribolov s obale.', revocationReason: null, replaces: { id: uuid(711), number: '2026-000700' },
@@ -141,7 +148,19 @@ const requestQuote = body => {
 const requestView = item => ({ id: item.id, version: item.version, person: item.person, product: item.product, status: item.status, startMode: item.startMode,
   firstDay: item.firstDay, lastDay: item.lastDay, endsAt: item.endsAt, amount: item.amount, payment: item.payment, paymentDueAt: item.paymentDueAt,
   permitNumber: item.permit?.number ?? null, permitRevoked: Boolean(item.permit?.revokedAt), refund: item.refunds.at(-1)?.status ?? null,
-  submittedAt: item.submittedAt })
+  submittedAt: item.submittedAt, channel: item.channel ?? 'STAFF', expiredAt: item.expiredAt ?? null })
+// The angler sees the same request without the staff who worked on it, and the payment instructions only while it waits for a payment.
+const ownRequestView = item => ({ id: item.id, version: item.version, organizationId: orgId, organizationName: org.name, product: item.product, status: item.status,
+  startMode: item.startMode, firstDay: item.firstDay, lastDay: item.lastDay, endsAt: item.endsAt, amount: item.amount, payment: item.payment,
+  paymentDueAt: item.paymentDueAt, paymentInstructions: item.status === 'APPROVED' && item.payment !== 'SETTLED' ? org.paymentInstructions ?? null : null,
+  contactEmail: org.contactEmail, contactPhone: org.contactPhone ?? null, permitNumber: item.permit?.number ?? null, refund: item.refunds.at(-1)?.status ?? null,
+  submittedAt: item.submittedAt, approvedAt: item.approvedAt, expiredAt: item.expiredAt ?? null, closedAt: item.closedAt, closeReason: item.closeReason,
+  terms: item.terms, withdrawable: item.status === 'SUBMITTED' && item.channel === 'PORTAL' })
+// DOZ-06: only a payment received by the due day lets an expired request end in a permit.
+const paidLate = item => item.payments.some(payment => payment.collectedOn > item.paymentDueAt.slice(0, 10))
+// The payment term passes on the server, which closes the request by itself.
+const expireRequest = item => Object.assign(item, { status: 'EXPIRED', version: item.version + 1, expiredAt: new Date().toISOString(),
+  paymentDueAt: shiftDay(businessToday, -1) + 'T10:00:00Z' })
 // Issued permits are those of the requests above, each request with its latest permit and the ones it replaced; their state at
 // a moment follows the period, and a revocation takes precedence.
 const issued = () => permitRequests.flatMap(item => item.permit ? [item.permit, ...item.earlier].map(permit => ({ ...item, permit })) : [])
@@ -167,9 +186,13 @@ const requestDetails = item => ({ request: requestView(item), submittedBy: item.
   settlement: item.payment ? { state: item.payment, dueDate: item.paymentDueAt.slice(0, 10), decisionReason: item.payment === 'EXEMPTED' ? item.exemptionBasis : item.closeReason,
     payments: item.payments.map(({ key, ...payment }) => payment), refunds: item.refunds } : null,
   permit: item.permit && requestPermit(item.permit), earlierPermits: item.earlier.map(requestPermit),
-  blockers: [...['SUBMITTED', 'APPROVED'].includes(item.status) && people.find(person => person.id === item.person.id).identityStatus !== 'VERIFIED'
+  identityStatus: people.find(person => person.id === item.person.id).identityStatus, possibleDuplicates: item.possibleDuplicates ?? [],
+  blockers: [...['SUBMITTED', 'APPROVED', 'EXPIRED'].includes(item.status) && people.find(person => person.id === item.person.id).identityStatus !== 'VERIFIED'
     ? ['Identitet osobe nije provjeren. Provjerite ga u podacima o osobi.'] : [],
-    ...item.status === 'APPROVED' && openRefund(item) ? ['Za uplatu je zatražen ili izvršen povrat, pa se dozvola ne izdaje.'] : []] })
+    ...item.status === 'EXPIRED' && item.payment === 'SETTLED' && paidLate(item) ? ['Uplata je primljena poslije roka. Dozvola se ne izdaje, nego se uplata vraća.'] : [],
+    ...item.status === 'EXPIRED' && item.payment === 'UNSETTLED'
+      ? ['Rok za uplatu je istekao. Dozvola se može izdati samo ako je uplata primljena do ' + dayLabel(item.paymentDueAt) + '.'] : [],
+    ...['APPROVED', 'EXPIRED'].includes(item.status) && openRefund(item) ? ['Za uplatu je zatražen ili izvršen povrat, pa se dozvola ne izdaje.'] : []] })
 // Published versions with their state and the day the next one takes over, then the draft for the administrator, as the server does.
 const permitView = (item, staff) => {
   const published = item.versions.filter(version => version.publishedAt).sort((a, b) => a.validFrom.localeCompare(b.validFrom))
@@ -257,13 +280,97 @@ try {
       return respond(path.split('/')[4] === uuid(1600) ? [{ id: orgId, name: org.name }] : [])
     }
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
-    if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts : contexts)
+    if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts
+      : contextMode === 'newcomer' ? ownProfile ? anglerContexts : [] : contexts)
     if (path === '/api/v1/portal/permits') {
       // DOZ-13: the angler reads their own permits in their own angler role, and changes nothing.
       assert.equal(req.method(), 'GET')
       assert.equal(req.headers()['x-access-context'], anglerRole, 'The portal acts in the angler role')
       calls.push({ method: 'GET', resource: 'portal/permits', context: anglerRole })
       return respond(ownPermits())
+    }
+    if (path === '/api/v1/portal/profile') {
+      // OSO-02: the account opens its own profile; it has no role to name yet.
+      assert.equal(req.method(), 'POST'); assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      assert.ok(!req.headers()['x-access-context'], 'A profile is opened without a role')
+      const body = req.postDataJSON()
+      calls.push({ method: 'POST', resource: 'portal/profile', context: '', body })
+      if (ownProfile) return respond({ detail: 'Vaš profil ribolovca već postoji.' }, 409)
+      ownProfile = body
+      people.push({ id: portalPersonId, version: 0, ...body, email: 'novi@example.test', identityStatus: 'UNVERIFIED', checks: [], account: null, invitation: null })
+      return respond({ ...body, email: 'novi@example.test', identityStatus: 'UNVERIFIED' }, 201)
+    }
+    if (path === '/api/v1/portal/memberships' || path.startsWith('/api/v1/portal/memberships/')) {
+      assert.equal(req.headers()['x-access-context'], anglerRole)
+      const rest = path.slice('/api/v1/portal/memberships'.length)
+      if (req.method() === 'GET') {
+        if (rest.endsWith('/card')) {
+          const season = portalMemberships.find(item => rest === '/' + item.id + '/card')
+          assert.ok(season?.memberNumber)
+          cardReads++
+          if (cardUnavailable) return respond({ detail: 'Kartica trenutno nije dostupna.' }, 503)
+          return respond({ memberNumber: season.memberNumber, holder: ownProfile.firstName + ' ' + ownProfile.lastName,
+            organizationName: season.organizationName, category: season.category, startDate: season.startDate, endDate: season.endDate,
+            status: season.status === 'SUSPENDED' ? 'SUSPENDED' : season.active ? 'ACTIVE' : 'INACTIVE', generatedAt: new Date().toISOString() })
+        }
+        assert.equal(rest, '')
+        return respond({ hasProfile: !!ownProfile, today: businessToday, memberships: portalMemberships })
+      }
+      assert.equal(req.method(), 'POST')
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON()
+      calls.push({ method: req.method(), resource: 'portal/memberships' + rest, context: anglerRole, body })
+      if (rest.endsWith('/withdraw')) {
+        const item = portalMemberships.find(candidate => rest === '/' + candidate.id + '/withdraw')
+        assert.deepEqual(body, { version: item.version })
+        assert.equal(item.withdrawable, true)
+        Object.assign(item, { version: item.version + 1, status: 'CANCELLED', withdrawable: false })
+        return respond({ id: item.id, version: item.version, status: item.status })
+      }
+      assert.equal(body.categoryId, uuid(400))
+      assert.ok(Number.isInteger(body.year))
+      const quote = { organizationName: org.name, category: 'Redovni član', startDate: body.year + '-01-01',
+        endDate: (body.year + 1) + '-01-01', feeId: uuid(402), feeVersion: 2, amount: '50.00' }
+      if (rest === '/preview') return respond(quote)
+      assert.equal(rest, '')
+      assert.deepEqual(body, { categoryId: uuid(400), year: body.year, feeId: quote.feeId, feeVersion: quote.feeVersion, note: 'Prvo članstvo' })
+      const result = { id: uuid(1810), version: 0, status: 'REQUESTED' }
+      portalMemberships.push({ ...result, ...quote, organizationId: org.id, active: false, payment: null, dueDate: null, paidOn: null,
+        contactEmail: null, contactPhone: null, canVisit: true, withdrawable: true })
+      return respond(result, 201)
+    }
+    if (path === '/api/v1/portal/permit-requests' || path.startsWith('/api/v1/portal/permit-requests/')) {
+      assert.equal(req.headers()['x-access-context'], anglerRole, 'The portal acts in the angler role')
+      const rest = path.slice('/api/v1/portal/permit-requests'.length), own = permitRequests.filter(item => item.person.id === portalPersonId)
+      if (req.method() === 'GET') {
+        if (contextMode === 'angler') return respond({ detail: 'Zahtjevi privremeno nedostupni.' }, 503)
+        if (rest) {
+          const item = own.find(candidate => '/' + candidate.id === rest)
+          assert.ok(item)
+          return respond(ownRequestView(item))
+        }
+        return respond(contextMode === 'newcomer' ? { identityStatus: people.find(person => person.id === portalPersonId).identityStatus, requests: own.map(ownRequestView).reverse() }
+          : { identityStatus: anglerLinked ? 'VERIFIED' : null, requests: [] })
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const body = req.postDataJSON()
+      calls.push({ method: req.method(), resource: 'portal/permit-requests' + rest, context: anglerRole, body })
+      if (rest.endsWith('/withdraw')) {
+        const item = own.find(candidate => rest === '/' + candidate.id + '/withdraw')
+        assert.equal(body.version, item.version, 'A withdrawal carries the version of the request that was shown')
+        assert.equal(item.status, 'SUBMITTED', 'Only an undecided request is withdrawn')
+        Object.assign(item, { status: 'CANCELLED', version: item.version + 1, closedBy: 'Test administrator', closedAt: new Date().toISOString(), closeReason: 'Zahtjev je povukao podnosilac.' })
+        return respond(ownRequestView(item))
+      }
+      const { person, ...quote } = requestQuote({ ...body, personId: portalPersonId })
+      if (rest === '/preview') return respond({ organizationId: orgId, organizationName: org.name, ...quote, identityStatus: people.find(item => item.id === portalPersonId).identityStatus })
+      assert.equal(rest, '')
+      const item = { id: uuid(280 + permitRequests.length), version: 0, person, ...quote, status: 'SUBMITTED', channel: 'PORTAL', payment: null, paymentDueAt: null,
+        submittedAt: new Date().toISOString(), submittedBy: person.firstName + ' ' + person.lastName, approvedBy: null, approvedAt: null, closedBy: null, closedAt: null,
+        closeReason: null, payments: [], permit: null, earlier: [], refunds: [],
+        possibleDuplicates: [{ id: uuid(1801), firstName: person.firstName, lastName: person.lastName, birthDate: person.birthDate }] }
+      permitRequests.push(item)
+      return respond(ownRequestView(item), 201)
     }
     if (path === '/api/v1/posts' || path.startsWith('/api/v1/posts/')) {
       // Posts are read and published without a role; the association administrator removes one in their role.
@@ -665,6 +772,10 @@ try {
           return respond({ items: permitRequests.filter(item => (!status || item.status === status)
             && (item.person.firstName + ' ' + item.person.lastName).toLowerCase().includes(search)).map(requestView).reverse(), page: 0, hasNext: false })
         }
+        // UPL-05: paid requests without a permit, the longest waiting first.
+        if (rest === '/unissued') return respond(permitRequests.filter(item => ['APPROVED', 'EXPIRED'].includes(item.status) && item.payment === 'SETTLED')
+          .map(item => ({ request: requestView(item), paidOn: item.payments.at(-1).collectedOn,
+            daysWaiting: Math.round((Date.parse(businessToday) - Date.parse(item.payments.at(-1).collectedOn)) / 86400000), blockers: requestDetails(item).blockers })))
         const item = permitRequests.find(candidate => '/' + candidate.id === rest)
         return item ? respond(requestDetails(item)) : respond({ detail: 'Zahtjev nije dostupan.' }, 404)
       }
@@ -701,7 +812,7 @@ try {
         if (rest.endsWith('/refunds')) {
           assert.equal(body.version, item.version, 'A refund request carries the version of the request that was shown')
           assert.ok(body.reason?.trim(), 'A refund states a reason')
-          assert.ok(['APPROVED', 'ISSUED'].includes(item.status) && item.payment === 'SETTLED' && !openRefund(item), 'A paid request is refunded once')
+          assert.ok(['APPROVED', 'EXPIRED', 'ISSUED'].includes(item.status) && item.payment === 'SETTLED' && !openRefund(item), 'A paid request is refunded once')
           item.refunds.push({ id: uuid(350 + item.refunds.length), version: 0, paymentId: item.payments.at(-1).id, amount: item.amount, status: 'REQUESTED',
             reason: body.reason.trim(), requestedBy: actor, requestedAt: now, decidedBy: null, decidedAt: null, rejectionReason: null, method: null,
             paidOn: null, reference: null, executedBy: null, executedAt: null })
@@ -726,7 +837,7 @@ try {
         Object.assign(refund, { status: 'EXECUTED', version: refund.version + 1, method: body.method, paidOn: body.paidOn, reference: body.reference.trim(),
           executedBy: actor, executedAt: now })
         // The obligation closes; a request without a permit is closed without issue.
-        Object.assign(item, { payment: 'CLOSED' }, item.status === 'APPROVED'
+        Object.assign(item, { payment: 'CLOSED' }, ['APPROVED', 'EXPIRED'].includes(item.status)
           ? { status: 'CLOSED_WITHOUT_ISSUE', version: item.version + 1, closedBy: actor, closedAt: now, closeReason: refund.reason } : {})
         return respond(requestDetails(item))
       }
@@ -747,7 +858,8 @@ try {
       if (rest.endsWith('/permit')) {
         // Issuing again returns the permit already issued.
         if (item.status !== 'ISSUED') {
-          assert.ok(item.status === 'APPROVED' && ['SETTLED', 'EXEMPTED'].includes(item.payment) && !openRefund(item), 'A permit is issued once it is paid')
+          assert.ok((item.status === 'APPROVED' || (item.status === 'EXPIRED' && !paidLate(item))) && ['SETTLED', 'EXEMPTED'].includes(item.payment) && !openRefund(item),
+            'A permit is issued once it is paid, and paid on time')
           issue()
         }
         return respond(requestDetails(item))
@@ -765,7 +877,7 @@ try {
       }
       assert.ok(body.reason?.trim(), 'Rejecting and cancelling state a reason')
       if (rest.endsWith('/rejection')) assert.equal(item.status, 'SUBMITTED', 'Only a submitted request is rejected')
-      else assert.ok(item.status === 'SUBMITTED' || (item.status === 'APPROVED' && item.payment === 'UNSETTLED'), 'Only an unpaid request is cancelled')
+      else assert.ok(item.status === 'SUBMITTED' || (['APPROVED', 'EXPIRED'].includes(item.status) && item.payment === 'UNSETTLED'), 'Only an unpaid request is cancelled')
       Object.assign(item, { status: rest.endsWith('/rejection') ? 'REJECTED' : 'CANCELLED', version: item.version + 1, closedBy: actor, closedAt: now,
         closeReason: body.reason.trim(), payment: item.payment && 'CLOSED' })
       return respond(requestDetails(item))
@@ -958,6 +1070,11 @@ try {
         assignments[0] = { ...assignments[0], version: 1, revokedAt: date }
         return respond(assignments[0])
       }
+      if (resource === 'organizations/' + orgId && req.method() === 'PUT') {
+        assert.equal(body.version, org.version, 'An edit carries the version that was shown')
+        const { reason, ...data } = body
+        return respond(Object.assign(org, data, { version: org.version + 1 }))
+      }
       return respond({ ...org, ...body, version: 1 })
     }
     if (/^areas\/[^/]+\/jurisdictions$/.test(resource)) return respond(areas[0].jurisdiction ? [areas[0].jurisdiction] : [])
@@ -986,7 +1103,7 @@ try {
   const authorPage = page.locator('.author-profile')
   await authorPage.getByRole('heading', { name: 'Ana Marić' }).waitFor()
   await checkText(authorPage.locator('.profile-posts'), '1 objava')
-  await checkText(authorPage.locator('.profile-membership'), 'Član udruženja ' + org.name)
+  await checkText(authorPage.locator('.profile-membership'), 'Odobreno članstvo · ' + org.name)
   assert.deepEqual(await authorPage.locator('.profile-head > *').evaluateAll(items => items.map(item => item.className)), ['profile-photo', 'profile-facts'])
   assert.deepEqual(await authorPage.locator('.profile-facts > *').evaluateAll(items => items.map(item => item.tagName + '.' + item.className)),
     ['H2.', 'P.profile-posts', 'UL.profile-membership'])
@@ -1076,13 +1193,13 @@ try {
   await home.getByText('Klen sa Vrbasa').waitFor()
   assert.equal(await page.locator('.profile-card').count(), 0)
   await toWork(page)
-  // Permit requests and the change history are hidden for now; the permit catalogue is called a price list.
+  // The change history is hidden for now; the permit catalogue is called a price list.
   for (const role of [sys, association]) {
     await chooseIdentity(page, role)
     await checkText(page, org.name)
-    for (const name of ['Zahtjevi za dozvole', 'Historija promjena'])
-      assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, name + ' is hidden')
+    assert.equal(await page.getByRole('button', { name: 'Historija promjena', exact: true }).count(), 0, 'The change history is hidden')
   }
+  await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Cjenovnik dozvola', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Katalog dozvola', exact: true }).count(), 0)
   // The administration and the web site are the two parts of the application. The site of the chosen association is read
@@ -1280,7 +1397,7 @@ try {
   await page.getByRole('button', { name: 'Ukloni sliku', exact: true }).click()
   await checkText(page, 'Slika je uklonjena.')
   assert.deepEqual(calls.at(-1).body, { image: null })
-  await checkText(page, 'Član udruženja ' + org.name)
+  await checkText(page, 'Odobreno članstvo · ' + org.name)
   // The profile lists the user's own posts, and only theirs.
   const mine = page.locator('.posts.mine')
   await mine.getByRole('heading', { name: 'Moje objave' }).waitFor()
@@ -1290,7 +1407,7 @@ try {
   await page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Početna' }).click()
   await toWork(page)
   await page.locator('.admin-tabs').waitFor()
-  // The hidden tabs stay in the code; a development build shows them on request, so the rest of the scenario still covers them.
+  // The hidden tab stays in the code; a development build shows it on request, so the rest of the scenario still covers them.
   await page.evaluate(() => localStorage.setItem('ribolov.deferred-tabs', 'show'))
   await page.reload()
   await toWork(page)
@@ -1332,6 +1449,16 @@ try {
   assert.equal(await admins.getByLabel('Adresa e-pošte novog administratora').inputValue(), '')
   await page.locator('.editor').getByRole('button', { name: 'Odustani', exact: true }).click()
   assert.equal(await admins.count(), 0)
+  // UPL-02: the association's payment instructions are part of its record; anglers read them on an approved request.
+  const instructions = 'Primalac: ' + org.name + '\nRačun: 000-000-00000000-00\nSvrha: dozvola, ime i prezime'
+  await page.locator('tr').filter({ hasText: org.name }).getByRole('button', { name: 'Uredi', exact: true }).click()
+  await page.getByLabel('Uputstvo za uplatu').fill(instructions)
+  await page.getByLabel('Razlog promjene').fill('Uputstvo za ribolovce')
+  await page.getByRole('button', { name: 'Sačuvaj', exact: true }).click()
+  await checkText(page, 'Promjena je sačuvana.')
+  assert.equal(calls.at(-1).method, 'PUT')
+  assert.equal(calls.at(-1).body.paymentInstructions, instructions)
+  assert.equal(org.paymentInstructions, instructions)
 
   await page.getByRole('button', { name: 'Područja', exact: true }).click()
   await page.getByRole('button', { name: 'Novo područje', exact: true }).click()
@@ -2321,17 +2448,20 @@ try {
   await toWork(page)
   await checkText(page, 'Moje dozvole')
   await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
+  await page.getByRole('form', { name: 'Profil ribolovca' }).waitFor()
   assert.deepEqual(await identityChoices(page), [], 'An angler has no role of an association to choose')
   assert.equal(await page.getByRole('button', { name: 'Administracija', exact: true }).count(), 0, 'An angler has no administration')
-  // The web site of associations is for association administrators; an angler has the home page and their permits.
-  assert.deepEqual(await page.locator('.workspace-tabs button').allInnerTexts(), ['Početna', 'Moje dozvole'])
+  assert.deepEqual(await page.locator('.workspace-tabs button').allTextContents(), ['Početna', 'Moje dozvole', 'Moji zahtjevi', 'Moja članstva'])
+  assert.ok(await page.locator('.workspace-tabs').evaluate(nav => nav.scrollWidth <= nav.clientWidth), 'All four tabs fit on a phone')
   await page.locator('.workspace-tabs button').first().click()
   await page.locator('.posts.home .post').first().waitFor()
-  assert.equal(await page.locator('.posts.home .post-association button').count(), 0, 'Without the web site an association is no link')
+  assert.ok(await page.locator('.posts.home .post-association button').count() > 0, 'An angler opens an association to ask it for a permit')
   await page.locator('.workspace-tabs button').nth(1).click()
   // Once linked, a current permit shows its QR for the warden, the bans in its coverage and the earlier permits apart.
   anglerLinked = true
-  await page.getByRole('button', { name: 'Osvježi', exact: true }).click()
+  await page.locator('.workspace-tabs').getByText('Moji zahtjevi', { exact: true }).click()
+  await page.locator('.own-requests [role="alert"]').waitFor()
+  await page.locator('.own-requests').getByRole('button', { name: 'Prikaži dozvole' }).click()
   const own = page.getByRole('article', { name: 'Dozvola broj ' + wardenPermit.number })
   await own.waitFor()
   assert.equal(await readQr(page, '.angler-qr svg'), 'RIBOLOV:DOZ:1:' + wardenPermit.number, 'The QR on the phone is the one a warden scans')
@@ -2370,8 +2500,258 @@ try {
   assert.ok(calls.filter(call => call.resource === 'portal/permits').every(call => call.context === anglerRole))
   await page.screenshot({ path: '../.cache/angler-permits-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The angler portal fits a phone')
+
+  // DOZ-04 on a phone: a user without any role finds an association, opens the angler profile and asks for a permit.
+  contextMode = 'newcomer'
+  await page.reload()
+  await page.locator('.posts.home .post').first().waitFor()
+  assert.deepEqual(await page.locator('.workspace-tabs button').allInnerTexts(), ['Početna', 'Profil ribolovca'])
+  const openAssociation = async () => {
+    await page.getByRole('navigation', { name: 'Brza navigacija' }).getByRole('button', { name: 'Pretraga' }).click()
+    await page.locator('.search-view').getByLabel('Pretraga').fill(org.name)
+    await page.getByRole('region', { name: 'Udruženja' }).getByRole('button').filter({ hasText: org.name }).click()
+  }
+  const askDayPermit = page.getByRole('button', { name: 'Zatraži dozvolu: Dnevna dozvola', exact: true })
+  await openAssociation()
+  await page.getByText('Za zahtjev je potreban profil ribolovca; otvarate ga pri prvom zahtjevu.', { exact: true }).waitFor()
+  await askDayPermit.click()
+  const profileForm = page.getByRole('form', { name: 'Profil ribolovca' })
+  await profileForm.getByLabel('Ime', { exact: true }).fill('Petra')
+  await profileForm.getByLabel('Prezime').fill('Novak')
+  await profileForm.getByLabel('Datum rođenja').fill('1990-05-17')
+  await page.screenshot({ path: '../.cache/angler-profile-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The profile form fits a phone')
+  await profileForm.getByRole('button', { name: 'Otvori profil', exact: true }).click()
+  // The new profile leads back to the association the user came from.
+  await askDayPermit.waitFor()
+  assert.deepEqual(calls.filter(call => call.resource === 'portal/profile').map(call => call.body),
+    [{ firstName: 'Petra', lastName: 'Novak', birthDate: '1990-05-17', residenceCountry: 'BA', phone: null }])
+  const requestForm = page.getByRole('region', { name: 'Zahtjev za dozvolu' }), requestsBefore = permitRequests.length
+  await requestForm.waitFor()
+  assert.ok(await requestForm.evaluate(form => document.activeElement === form), 'The selected offer resumes after registration')
+  const askFor = async day => {
+    await askDayPermit.click()
+    await requestForm.getByLabel('Dan ribolova').fill(day)
+    await requestForm.getByRole('button', { name: 'Prikaži cijenu i period', exact: true }).click()
+    await requestForm.locator('.own-quote').waitFor()
+  }
+  const fishingDay = shiftDay(businessToday, 5), laterDay = shiftDay(businessToday, 6)
+  await askFor(laterDay)
+  await requestForm.getByText('Vaš identitet još nije potvrđen.', { exact: false }).waitFor()
+  assert.ok((await requestForm.locator('.own-quote').innerText()).includes('15,00 KM'), 'The price is shown before the request is sent')
+  // Another day makes the shown price stale; nothing is sent until it is shown again.
+  await requestForm.getByLabel('Dan ribolova').fill(fishingDay)
+  await requestForm.locator('.own-quote').waitFor({ state: 'detached' })
+  await requestForm.getByRole('button', { name: 'Prikaži cijenu i period', exact: true }).click()
+  await requestForm.locator('.own-quote').waitFor()
+  assert.equal(permitRequests.length, requestsBefore, 'The preview enters nothing')
+  await page.screenshot({ path: '../.cache/angler-request-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The request form fits a phone')
+  await requestForm.getByRole('button', { name: 'Pošalji zahtjev', exact: true }).click()
+  await checkText(requestForm, 'Zahtjev je poslan')
+  assert.deepEqual(calls.at(-1).body, { productId: uuid(270), firstDay: fishingDay, lastDay: null, productVersionId: permitRequests.at(-1).product.versionId })
+  await requestForm.getByRole('button', { name: 'Prati zahtjev', exact: true }).click()
+  // An undecided request is taken back after a confirmation, and another one is sent.
+  const ownRequest = page.getByRole('article', { name: 'Zahtjev: Dnevna dozvola' })
+  await checkText(ownRequest, 'Čeka odluku udruženja')
+  await ownRequest.getByRole('button', { name: 'Povuci zahtjev', exact: true }).click()
+  await ownRequest.getByRole('button', { name: 'Da, povuci', exact: true }).click()
+  await page.getByText('Raniji zahtjevi (1)', { exact: true }).click()
+  await page.getByText('Razlog: Zahtjev je povukao podnosilac.', { exact: false }).waitFor()
+  assert.equal(await ownRequest.count(), 0)
+  for (const day of [fishingDay, laterDay]) {
+    await openAssociation()
+    await askFor(day)
+    await requestForm.getByRole('button', { name: 'Pošalji zahtjev', exact: true }).click()
+    await checkText(requestForm, 'Zahtjev je poslan')
+  }
+  const [paidInTime, paidTooLate] = permitRequests.slice(-2)
+
+  // The association sees where the request came from and a possible duplicate, and checks the identity before it approves.
+  const asStaff = async () => {
+    contextMode = 'admin'
+    await page.setViewportSize({ width: 1440, height: 1100 })
+    await page.reload()
+    await toWork(page)
+    await chooseIdentity(page, association)
+    await page.getByRole('button', { name: 'Zahtjevi za dozvole', exact: true }).click()
+    await page.locator('.table-scroll tbody tr').first().waitFor()
+  }
+  const asAngler = async () => {
+    contextMode = 'newcomer'
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.reload()
+    await page.locator('.posts.home .post').first().waitFor()
+    await page.locator('.workspace-tabs').getByText('Moji zahtjevi', { exact: true }).click()
+    await page.locator('.own-requests').waitFor()
+  }
+  const openRequest = async item => {
+    await page.locator('.table-scroll tbody tr').nth(permitRequests.length - 1 - permitRequests.indexOf(item)).getByRole('button', { name: 'Otvori', exact: true }).click()
+  }
+  await asStaff()
+  await openRequest(paidInTime)
+  await page.getByText('Moguć dupli upis.', { exact: true }).waitFor()
+  await page.getByText('· preko portala', { exact: false }).waitFor()
+  assert.ok(await page.getByRole('button', { name: 'Odobri', exact: true }).isDisabled(), 'The identity is confirmed first')
+  await page.screenshot({ path: '../.cache/portal-request-admin.png', fullPage: true })
+  await page.getByRole('button', { name: 'Podaci o osobi', exact: true }).click()
+  await page.getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await page.getByLabel('Način provjere').selectOption('ID_CARD')
+  await page.locator('.editor form').getByRole('button', { name: 'Potvrdi identitet', exact: true }).click()
+  await checkText(page, 'Identitet: Potvrđen')
+  await page.getByRole('button', { name: 'Nazad na zahtjev', exact: true }).click()
+  for (const item of [paidInTime, paidTooLate]) {
+    if (item === paidTooLate) { await page.getByRole('button', { name: 'Zatvori', exact: true }).click(); await openRequest(item) }
+    await page.getByRole('button', { name: 'Odobri', exact: true }).click()
+    await page.getByRole('button', { name: 'Potvrdi odobravanje', exact: true }).click()
+    await checkText(page, 'Plaćanje: Čeka uplatu')
+    assert.equal(item.status, 'APPROVED')
+  }
+
+  // The angler reads the amount, the term and how to pay.
+  await asAngler()
+  const due = ownRequest.first()
+  await checkText(due, 'Odobren, čeka uplatu')
+  const dueText = (await due.innerText()).toLowerCase()
+  for (const text of ['15,00 KM', 'Rok uplate', 'Uputstvo za uplatu', 'Račun: 000-000-00000000-00']) assert.ok(dueText.includes(text.toLowerCase()), 'An approved request shows ' + text)
+  assert.equal(await page.getByRole('button', { name: 'Povuci zahtjev', exact: true }).count(), 0, 'A decided request is not withdrawn')
+  await page.screenshot({ path: '../.cache/angler-payment-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Payment instructions fit a phone')
+  await page.locator('.workspace-tabs button').first().click()
+  await checkText(page.locator('.home-deadline'), 'Za uplatu · 15,00 KM')
+  await page.getByRole('button', { name: 'Pogledaj zahtjev i uplatu' }).click()
+  const ownDialog = page.getByRole('dialog', { name: 'Detalji zahtjeva' })
+  await checkText(ownDialog, 'Dnevna dozvola')
+  await ownDialog.getByText('Račun: 000-000-00000000-00', { exact: false }).waitFor()
+  await ownDialog.getByRole('button', { name: 'Zatvori' }).click()
+
+  // DOZ-06: unpaid requests expire. Money received in time but recorded later still ends in a permit; late money does not.
+  expireRequest(paidInTime); expireRequest(paidTooLate)
+  await page.getByRole('button', { name: 'Osvježi', exact: true }).click()
+  await page.getByText('Raniji zahtjevi (3)', { exact: true }).click()
+  await page.getByText('Uplata nije evidentirana do roka', { exact: false }).first().waitFor()
+  assert.equal(await ownRequest.count(), 0)
+  await asStaff()
+  assert.equal(await page.locator('.unissued').count(), 0, 'Nothing is paid and waiting')
+  const recordPayment = async (item, day, reference) => {
+    await openRequest(item)
+    await page.getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+    await page.getByText('Zahtjev je istekao. Ako je uplata primljena do roka', { exact: false }).waitFor()
+    await page.getByLabel('Datum naplate').fill(day)
+    await page.getByLabel('Broj blagajničke potvrde').fill(reference)
+    await page.locator('.editor form').getByRole('button', { name: 'Evidentiraj uplatu', exact: true }).click()
+    await page.getByText('Uplata je evidentirana.', { exact: false }).first().waitFor()
+  }
+  await recordPayment(paidInTime, shiftDay(businessToday, -1), 'B-90/2026')
+  await page.getByRole('button', { name: 'Izdaj dozvolu', exact: true }).click()
+  await page.getByText(/^Dozvola \d{4}-\d{6} je izdata\.$/).first().waitFor()
+  assert.equal(paidInTime.status, 'ISSUED')
+  await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
+  await recordPayment(paidTooLate, businessToday, 'B-91/2026')
+  await page.getByText('Uplata je primljena poslije roka. Dozvola se ne izdaje, nego se uplata vraća.', { exact: false }).first().waitFor()
+  assert.ok(await page.getByRole('button', { name: 'Izdaj dozvolu', exact: true }).isDisabled(), 'A late payment buys no permit')
+  await page.getByRole('button', { name: 'Zatvori', exact: true }).click()
+  // UPL-05: the staff sees the money that waits, and opens the request from there.
+  const unissued = page.getByRole('region', { name: /^Plaćeno, a dozvola nije izdata/ })
+  await unissued.getByText('Novak Petra · Dnevna dozvola').waitFor()
+  await unissued.getByText('čeka od danas', { exact: false }).waitFor()
+  await page.screenshot({ path: '../.cache/unissued-admin.png', fullPage: true })
+  await unissued.getByRole('button', { name: 'Otvori zahtjev', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Zatraži povrat', exact: true }).waitFor()
+  await asAngler()
+  await checkText(ownRequest, 'Uplata evidentirana poslije isteka zahtjeva')
+  await page.getByText('Raniji zahtjevi (2)', { exact: true }).click()
+  await page.getByText('Dozvola ' + paidInTime.permit.number, { exact: true }).waitFor()
+  assert.ok(calls.filter(call => call.resource.startsWith('portal/permit-requests')).every(call => call.context === anglerRole))
+  // CLA-01/02. Preview a season, change the year, send and withdraw the request.
+  await page.locator('.workspace-tabs').getByText('Moja članstva', { exact: true }).click()
+  const seasons = page.locator('.own-memberships')
+  await checkText(seasons, 'Još nemate članstava ni zahtjeva.')
+  await seasons.getByRole('button', { name: 'Pronađi udruženje' }).click()
+  await page.locator('.search-view').getByLabel('Pretraga').fill(org.name)
+  await page.getByRole('region', { name: 'Udruženja' }).getByRole('button').filter({ hasText: org.name }).click()
+  await page.getByRole('button', { name: 'Članstvo i članarina', exact: true }).click()
+  await page.getByRole('button', { name: 'Zatraži članstvo u kategoriji Redovni član' }).click()
+  const joinForm = page.getByRole('region', { name: 'Zahtjev za članstvo' })
+  const thisYear = Number(businessToday.slice(0, 4))
+  await joinForm.getByRole('button', { name: 'Provjeri iznos članarine' }).click()
+  await checkText(joinForm, '50,00 KM')
+  await joinForm.getByLabel('Godina članstva').selectOption(String(thisYear + 1))
+  await joinForm.locator('.own-quote').waitFor({ state: 'detached' })
+  await joinForm.getByLabel('Napomena udruženju').fill('Prvo članstvo')
+  await joinForm.getByRole('button', { name: 'Provjeri iznos članarine' }).click()
+  await checkText(joinForm, '01.01.' + (thisYear + 1) + '. – 31.12.' + (thisYear + 1) + '.')
+  assert.ok(await joinForm.locator('.editor-actions').evaluate(el => el.getBoundingClientRect().bottom <=
+    document.querySelector('.floating-nav').getBoundingClientRect().top), 'The bottom navigation does not cover the submit button')
+  await page.screenshot({ path: '../.cache/angler-join-mobile.png' })
+  await joinForm.getByRole('button', { name: 'Pošalji zahtjev' }).click()
+  await joinForm.getByRole('button', { name: 'Moja članstva' }).click()
+  await checkText(seasons, 'Čeka odluku udruženja')
+  assert.equal(await seasons.locator('.show-member-card').count(), 0, 'Pending applications have no membership card')
+  await seasons.getByRole('button', { name: 'Povuci zahtjev' }).click()
+  await seasons.getByRole('button', { name: 'Da, povuci zahtjev' }).click()
+  await checkText(seasons, 'Zahtjev za članstvo je povučen.')
+  await checkText(seasons, 'Ranija članstva i zahtjevi (1)')
+  const approved = { ...portalMemberships[0], id: uuid(1811), memberNumber: '00003741', status: 'APPROVED', payment: 'UNSETTLED', dueDate: shiftDay(businessToday, -1),
+    startDate: thisYear + '-01-01', endDate: (thisYear + 1) + '-01-01', contactEmail: org.contactEmail }
+  portalMemberships.unshift(approved)
+  await seasons.getByRole('button', { name: 'Osvježi' }).click()
+  await checkText(seasons, 'Odobreno · čeka uplatu')
+  await seasons.getByText('Rok za uplatu je istekao', { exact: false }).waitFor()
+  assert.equal(await seasons.getByRole('button', { name: 'Povuci zahtjev' }).count(), 0)
+  await page.screenshot({ path: '../.cache/angler-memberships-mobile.png', fullPage: true })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Memberships fit a phone')
+  const openCard = seasons.getByRole('button', { name: 'Članska kartica', exact: true })
+  const memberDialog = page.getByRole('dialog', { name: 'Članska kartica' })
+  await openCard.click()
+  await checkText(memberDialog, 'Neaktivno')
+  await checkText(memberDialog, 'Petra Novak')
+  await checkText(memberDialog, '00003741')
+  await checkText(memberDialog, 'Za ribolov je potrebna zasebna dozvola.')
+  assert.equal(await memberDialog.locator('.angler-qr,.permit-qr').count(), 0)
+  assert.ok(!(await memberDialog.innerText()).includes('50,00 KM'))
+  await page.keyboard.press('Escape')
+  await memberDialog.waitFor({ state: 'detached' })
+  Object.assign(approved, { active: true, payment: 'SETTLED', paidOn: businessToday, dueDate: null })
+  await seasons.getByRole('button', { name: 'Osvježi' }).click()
+  await checkText(seasons, 'Aktivno članstvo')
+  await checkText(seasons, 'Izmirena')
+  await checkText(seasons, 'Uplaćeno')
+  assert.equal(await seasons.locator('.own-payment').count(), 0)
+  await openCard.click()
+  await checkText(memberDialog, 'Aktivno')
+  assert.ok(await memberDialog.evaluate(el => el.scrollWidth <= el.clientWidth), 'Card fits a phone')
+  await page.screenshot({ path: '../.cache/member-card-mobile.png' })
+  await page.evaluate(() => { window.print = () => { window.cardPrinted = true } })
+  const readsBeforePrint = cardReads
+  await memberDialog.getByRole('button', { name: 'Štampaj karticu' }).click()
+  await page.waitForFunction(() => window.cardPrinted)
+  assert.ok(cardReads > readsBeforePrint, 'Printing verifies the latest status with the server')
+  await page.emulateMedia({ media: 'print' })
+  assert.equal(await page.locator('#app').isVisible(), false)
+  await checkText(page.locator('.print-sheet .member-card'), 'Aktivno')
+  await checkText(page.locator('.print-sheet .member-card'), '00003741')
+  assert.equal(await page.locator('.member-card:visible').count(), 1)
+  await page.emulateMedia({ media: 'screen' })
+  Object.assign(approved, { status: 'SUSPENDED', active: false })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await checkText(memberDialog, 'Suspendovano')
+  cardUnavailable = true
+  await memberDialog.getByRole('button', { name: 'Osvježi' }).click()
+  await checkText(memberDialog, 'Kartica trenutno nije dostupna.')
+  assert.equal(await memberDialog.locator('.member-card').count(), 0)
+  assert.equal(await page.locator('.print-sheet .member-card').count(), 0)
+  cardUnavailable = false
+  await memberDialog.getByRole('button', { name: 'Pokušaj ponovo' }).click()
+  await checkText(memberDialog, 'Suspendovano')
+  await memberDialog.getByRole('button', { name: 'Zatvori' }).click()
+  await checkText(seasons, 'Suspendovano članstvo')
+  console.log('PASS: private membership card, current status on focus and print, no cached copy after a failed check')
+  await seasons.getByRole('button', { name: 'Otvori udruženje' }).click()
+  await askDayPermit.waitFor()
+  console.log('PASS: angler membership preview, withdrawal, unpaid and paid seasons on a phone')
   assert.deepEqual(errors, [])
-  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a printable permit document with a QR of its number alone, a warden check on a phone by a typed number and by the camera, inspections saved once with their findings and supplements, own permits of an angler with their QR, bans and earlier permits on a phone, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection,scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
+  console.log('PASS: context isolation, organization creation, areas and jurisdiction, warden territories, people registry with duplicate candidates and identity checks, account linking by one-time invitation and e-mail code, membership categories with a price list, membership requests and status changes by role, membership fees with a repeated payment, reversal and exemption, permit catalog with drafts, publication within jurisdiction, new versions and retirement, fishing bans with review, jurisdiction check, lifting and withdrawal, permit requests checked before entry and approved after the identity check, with a repeated payment, issue, a free permit, cancellation and rejection, issued permits checked by number, area, moment and bans and revoked by the administrator only, a printable permit document with a QR of its number alone, a warden check on a phone by a typed number and by the camera, inspections saved once with their findings and supplements, own permits of an angler with their QR, bans and earlier permits on a phone, a permit replaced under a corrected name, refunds of an issued and of an unissued paid request with a rejection, a profile opened by the angler, their own permit request with a withdrawal, payment instructions and expiry, paid requests without a permit, scoped invitations, role revocation, explicit invitation acceptance, CSRF, conflict refresh, login renewal, mobile layout')
 } finally {
   await browser?.close()
   server.kill()

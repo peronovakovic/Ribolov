@@ -6,12 +6,27 @@ Ovo nastavlja [dokument dozvole i provjeru na terenu](Dokument_dozvole_i_provjer
 
 ## Ko dolazi do portala
 
-Do portala dolazi osoba koja je svoj nalog povezala s evidencijom udruženja jednokratnim pozivom (OSO-07). Povezivanje opisuje [evidencija osoba](Osobe.md#povezivanje-naloga).
+Do portala se dolazi na dva načina:
 
-- Povezivanje nalogu dodjeljuje ulogu ribolovca. Ta uloga ne pripada nijednom udruženju.
-- Ribolovac ne bira ulogu. Portal mu odmah prikazuje „Moje dozvole”, bez evidencija udruženja.
-- Ako nalog ima i ulogu u udruženju, „Moje dozvole” stoje iznad izbora uloge i radnog prostora.
-- Nalog s ulogom ribolovca koji ne predstavlja nijednu osobu dobija poruku da ga udruženje povezuje pozivom. Isto vidi i poslije prekida veze.
+- udruženje jednokratnim pozivom povezuje nalog s osobom iz svoje evidencije (OSO-07); vidi [evidenciju osoba](Osobe.md#povezivanje-naloga);
+- od 24.12.2026. ribolovac bez poziva [sam otvara profil](#profil) (OSO-02).
+
+Za oba načina važi:
+
+- Povezivanje ili otvaranje profila nalogu dodjeljuje ulogu ribolovca. Ta uloga ne pripada nijednom udruženju.
+- Ribolovac se prijavljuje na „Početnu”. U navigaciji su „Moje dozvole”, „Moji zahtjevi” i „Moja članstva”. Svaki ekran učitava podatke zasebno, pa greška pri čitanju zahtjeva ne sakriva važeću dozvolu.
+- Na početnoj su QR važeće dozvole, zabrane, prečica za novi zahtjev i najbliži rok uplate među učitanim zahtjevima za dozvole. Za slanje zahtjeva s ulogom u udruženju korisnik u meniju bira privatni profil.
+- Nalog s ulogom ribolovca koji ne predstavlja nijednu osobu može sam otvoriti profil ribolovca. Poslije prekida veze to nije moguće; za novo povezivanje javlja se udruženju.
+
+<a id="profil"></a>
+
+## Profil ribolovca
+
+1. Prijavljen korisnik unosi ime, prezime, datum rođenja, državu prebivališta i, po želji, telefon. Adresa e-pošte je potvrđena adresa naloga i ne unosi se.
+2. Važe ista pravila unosa kao u [evidenciji osoba](Osobe.md), pa i najmanje 18 godina (ODL-12).
+3. Profil ništa ne dokazuje o identitetu: osoba počinje kao neprovjerena. Identitet lično provjerava udruženje, prije odobravanja prvog zahtjeva.
+4. Udruženje dobija pristup novom profilu tek kad mu ribolovac pošalje zahtjev za [dozvolu](Zahtjevi_za_dozvole.md#zahtjev-ribolovca) ili [članstvo](#moja-clanstva). Pregled cijene ne uvodi osobu u evidenciju udruženja.
+5. Nalog otvara najviše jedan profil. Osoba koju je već evidentiralo udruženje ne preuzima se ovim putem, nego samo pozivom.
 
 ## Moje dozvole
 
@@ -29,9 +44,33 @@ Do portala dolazi osoba koja je svoj nalog povezala s evidencijom udruženja jed
 5. „Štampaj dokument” štampa isti [dokument dozvole](Dokument_dozvole_i_provjera_na_terenu.md#dokument-dozvole) koji štampa službenik.
 6. Ispod dozvola piše da QR sadrži samo broj, da važenje provjerava ribočuvar u sistemu i od kada su podaci servera. „Osvježi” ih ponovo učitava.
 
-Ribolovac vidi dozvole svih udruženja koja su mu ih izdala, najnovije prvo, najviše 100.
+Ribolovac vidi do 100 posljednjih dozvola svih udruženja. Ekran prvo prikazuje važeće dozvole pa buduće, a ranije dozvole su sklopljene. Vrijeme na portalu i štampanom dokumentu je u zoni Europe/Sarajevo.
 
-Ko šta vidi:
+## Moji zahtjevi
+
+Poseban ekran prikazuje do 100 posljednjih zahtjeva za dozvolu. „Detalji zahtjeva” učitavaju pojedinačni zahtjev s periodom, područjima, uslovima i datumima odluka. Odobren zahtjev koji čeka uplatu prikazuje iznos, rok i uputstvo ili kontakt. Ribolovac može povući zahtjev koji je sam poslao dok čeka odluku. Završeni zahtjevi su sklopljeni pod „Raniji zahtjevi”. Cijeli tok opisuju [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md#zahtjev-ribolovca).
+
+<a id="moja-clanstva"></a>
+
+## Moja članstva
+
+1. Na stranici udruženja ribolovac bira „Članstvo i članarina” i kategoriju. Ako prvo otvara profil, po povratku na stranicu otvara se izabrana ponuda.
+2. Bira tekuću ili narednu kalendarsku godinu, po želji upisuje napomenu i provjerava iznos. Članstvo počinje 1. januara. Portal prikazuje posljednji uključeni dan, a API vraća prvi dan nakon isteka. Promjena cijene ili njene verzije zahtijeva novu provjeru.
+3. Ribolovac može povući samo zahtjev koji je poslao svojom ulogom dok čeka odluku. Službenik odlučuje o zahtjevu i evidentira uplatu. Za period koji se preklapa s postojećim zahtjevom, odobrenim ili suspendovanim članstvom u istom udruženju portal ne prima novi zahtjev.
+4. Pregled razdvaja odluku, iznos, stanje obaveze i [aktivnost članstva](Clanarina.md). Uz dug prikazuje rok i kontakt udruženja. Uz važeću uplatu prikazuje datum prijema. Storno uklanja taj datum. Dug ostaje vidljiv i nakon isteka sezone. Ranija članstva i zaključeni zahtjevi su sklopljeni.
+5. Dugme „Otvori udruženje” vodi do ponude istog udruženja. Ako zahtjev za člansku dozvolu ne prođe provjeru, obrazac nudi prečice do članarine tog udruženja i vlastitih članstava.
+
+<a id="clanska-kartica"></a>
+
+## Članska kartica
+
+U „Moja članstva” izaberite udruženje i sezonu pa „Članska kartica”. Odobrene sezone istog udruženja dijele [stalni članski broj](Clanstvo.md#odluke). Zahtjev koji čeka odluku, odbijen je ili otkazan nema karticu, čak i ako osoba ima broj iz prethodne sezone.
+
+Kartica prikazuje ime i prezime iz evidencije osoba, udruženje, broj, kategoriju, period, status i vrijeme provjere u Sarajevu. Aktivno članstvo zahtijeva odobrenje, tekući period i izmirenu članarinu ili oslobađanje. Kartica razlikuje i neaktivno, buduće, isteklo, suspendovano i prekinuto članstvo. Na kartici nema iznosa, podataka za uplatu, datuma rođenja ni brojeva ličnih dokumenata.
+
+Portal provjerava status pri otvaranju, povratku u prozor, svakih 10 sekundi dok je kartica vidljiva te prije štampe dugmetom „Štampaj karticu”. Ako provjera ne uspije, kartica se skloni do uspješne provjere. Štampa prikazuje samo karticu s vremenom generisanja. Za ribolov je potrebna zasebna dozvola. Kartica nema QR kod.
+
+## Pristup podacima
 
 | Podatak | Ribolovac | Ribočuvar u provjeri | Službenik udruženja |
 | --- | --- | --- | --- |
@@ -39,7 +78,9 @@ Ko šta vidi:
 | QR i dokument dozvole | Da, za važeće i buduće | Ne | Da |
 | Datum rođenja i stanje provjere identiteta | Vlastite | Nosioca provjerene dozvole | Osoba udruženja |
 | Ko je izdao ili opozvao dozvolu | Ne, samo udruženje, trenutak i razlog | Ne | Da |
-| Zahtjev, obaveza i uplata | Ne | Ne | Da |
+| Zahtjev, iznos, rok i stanje uplate | Vlastiti (od V034) | Ne | Da, svog udruženja |
+| Članstva i stanje članarine | Vlastiti (od V035) | Ne | Da, svog udruženja |
+| Stalni članski broj | Vlastiti (od V036) | Ne | Da, u detaljima članstva svog udruženja |
 
 <a id="odluke"></a>
 
@@ -49,8 +90,8 @@ Ko šta vidi:
 - **QR bez potpisa, kao na papiru.** Snimak ekrana vodi na istu dozvolu i istog nosioca. Autentičnost potvrđuje provjera ribočuvara, a ne QR (OFF-03).
 - **Stanje se ne ažurira samo.** Stanje je ono iz vremena prikazanog ispod dozvola. Opoziv poslije učitavanja vidi tek „Osvježi”, a ribočuvar ga vidi odmah.
 - **Bez obavještenja.** Portal ne javlja kada dozvola počne, istekne ili bude opozvana (DOZ-11).
-- **Ribolovac samo gleda.** Ne podnosi zahtjeve, ne plaća i ne mijenja podatke u portalu (OSO-09, DOZ-01).
-- **Svježa prijava se ne traži.** Pregled ništa ne mijenja, a ribolovac ga otvara na vodi.
+- **Bez plaćanja u portalu.** Ribolovac otvara profil, šalje i povlači zahtjeve, a plaća po uputstvu udruženja. Podatke iz profila zasad ne mijenja sam (OSO-09).
+- **Svježa prijava se ne traži** za pregled dozvola, koji ribolovac otvara na vodi.
 
 ## Model i granice modula
 
@@ -60,7 +101,7 @@ Ko šta vidi:
   2. čita njene dozvole s verzijama proizvoda, područjima i udruženjem;
   3. čita zamjene i zabrane kroz `rules :: api`.
 - Prikaz dozvole, područja i veze zamjene isti je kao u listi izdatih dozvola.
-- Nema novih entiteta ni zavisnosti među modulima.
+- Modul `membership` obrađuje pregled cijene, slanje i povlačenje. Za upis osobe u evidenciju poziva `people :: api`. Modul `billing` vraća članstva i članarine kroz isti izračun aktivnosti koji koristi evidencija udruženja.
 
 ## Baza i RLS
 
@@ -73,21 +114,35 @@ Migracija V017 dodaje kontekst ribolovca i politike samo za čitanje.
   - verzije proizvoda tih dozvola i njihova područja;
   - udruženja koja su ih izdala;
   - zabrane i nadležnost tih udruženja na područjima njegovih dozvola.
-- **Šta ostaje skriveno.** Ribolovac ne vidi tuđe osobe i dozvole, zahtjeve, proizvode, brojače, obaveze, uplate, povrate, registracije, provjere identiteta, događaje osobe, članstva ni ovlaštenja ribočuvara.
-- **Bez upisa.** Izmjena dozvole ili osobe ne pogađa nijedan red, a upis se odbija.
+- **Šta ostaje skriveno.** Ribolovac ne vidi tuđe osobe, dozvole, zahtjeve, obaveze ni uplate, a ni brojače, provjere identiteta, događaje osobe i ovlaštenja ribočuvara.
+- V034 uvodi [zahtjev za dozvolu](Zahtjevi_za_dozvole.md#baza-i-rls). V035 označava porijeklo zahtjeva za članstvo kolonom `from_portal`. RLS ograničava upis na vlastiti zahtjev i povlačenje, uz događaje u historiji. Jedinstveni indeks sprečava dva otvorena portalna zahtjeva iste osobe za istu godinu i udruženje. Službenik vidi podnosioca za svoje udruženje.
+- **Otvaranje profila.** V033 dodaje poseban način rada za jednu transakciju, bez izabrane uloge. Dopušta samo vlastiti nalog, ulogu ribolovca, neprovjerenu osobu s vlastitom potvrđenom adresom i njihovu vezu.
 - **Odvojenost.** Kontekst druge uloge, kao operatera, i prekinuta veza naloga ne daju nijednu dozvolu ni osobu.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
 ## API i web
 
-`GET /api/v1/portal/permits` traži zaglavlje `X-Access-Context` s ID-jem vlastite uloge ribolovca. Vraća osobu, dozvole i trenutak podataka, bez keširanja. Bez uloge odgovor je 400, a s drugom ulogom 403. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
+`GET /api/v1/portal/permits` traži zaglavlje `X-Access-Context` s ID-jem vlastite uloge ribolovca. Vraća osobu, dozvole i trenutak podataka, bez keširanja. Bez uloge odgovor je 400, a s drugom ulogom 403.
+
+Od 24.12.2026. postoje i:
+
+- `POST /api/v1/portal/profile` za otvaranje profila, bez zaglavlja `X-Access-Context`;
+- `GET /api/v1/portal/permit-requests` i `GET /{id}` za vlastite zahtjeve;
+- `POST /api/v1/portal/permit-requests/preview` za izračun bez upisa;
+- `POST /api/v1/portal/permit-requests` za slanje i `POST /{id}/withdraw` za povlačenje.
+
+Od 25.12.2026. pregled članstava je na `GET /api/v1/portal/memberships`. Na istoj putanji `POST /preview` računa iznos, `POST` šalje zahtjev s potvrđenom cijenom, a `POST /{id}/withdraw` prima verziju zahtjeva. Sve operacije koriste ulogu ribolovca. Za POST je potreban CSRF token.
+
+`GET /api/v1/portal/memberships/{id}/card` vraća karticu odabrane sezone u vlastitom kontekstu ribolovca, uz `Cache-Control: no-store`. Za tuđu, neodobrenu ili nepostojeću sezonu vraća 404. Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
 
 U webu:
 
 - `AnglerPermits` je ekran „Moje dozvole”, napravljen za širinu telefona;
 - `PermitDocument` je premješten iz administracije, jer ga koriste i službenik i ribolovac;
-- `shared/api/portal.ts` čita dozvole.
+- `shared/api/portal.ts` povezuje portal s API-jem za dozvole, zahtjeve i članstva.
+- `AnglerMemberships` prikazuje vlastita članstva i članarine. `MembershipRequestForm` obrađuje prijavu za članstvo.
+- `AnglerProfileForm` otvara profil, `PermitRequestForm` šalje zahtjev sa stranice udruženja, a `AnglerRequests` prikazuje „Moje zahtjeve”.
 
 ## Demo
 
@@ -100,9 +155,11 @@ Demo podaci prave nalog `demo.ribolovac@ribolov.local`, povezan s osobom Jelena 
 - Kopija dozvole za rad bez mreže (UI-02) i potpisani QR (OFF-01).
 - PDF dozvole za preuzimanje i slanje e-poštom (DOZ-13, KP-34).
 - Obavještenja o početku, isteku i opozivu dozvole (DOZ-11).
-- Članstvo, članska kartica, obaveze i uputstva za plaćanje u portalu.
-- Zahtjev za dozvolu i plaćanje iz portala (DOZ-01).
-- Izmjena vlastitih podataka i samostalna registracija (OSO-02, OSO-09).
+- Online plaćanje iz portala.
+- Izmjena vlastitih podataka (OSO-09).
+- Prihvatanje uslova korištenja pri otvaranju profila (OSO-02): tekst uslova još nije određen.
+
+Provjeru profila i zahtjeva od 24.12.2026. navode [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md#provjera).
 
 ## Provjera
 

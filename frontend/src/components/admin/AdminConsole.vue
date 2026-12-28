@@ -36,9 +36,8 @@ const allTabs: { id: Tab; name: string }[] = [{ id: 'organizations', name: 'Orga
   { id: 'fees', name: 'Članarine' }, { id: 'permits', name: 'Cjenovnik dozvola' },
   { id: 'requests', name: 'Zahtjevi za dozvole' }, { id: 'issued', name: 'Izdate dozvole' }, { id: 'bans', name: 'Zabrane ribolova' }, { id: 'inspections', name: 'Kontrole' }, { id: 'events', name: 'Historija promjena' }]
 // People, memberships, fees, permits and bans belong to association staff only; an operator has no administrative records.
-// Permit requests wait for the online purchase and the change history is not needed for now. They are hidden, not removed:
-// a development build shows them when localStorage holds ribolov.deferred-tabs=show, which the browser tests use.
-const deferredTabs: Tab[] = ['requests', 'events']
+// The change history is not needed for now. It is hidden, not removed: a development build shows it when localStorage holds ribolov.deferred-tabs=show, which the browser tests use.
+const deferredTabs: Tab[] = ['events']
 const showDeferred = import.meta.env.DEV && localStorage.getItem('ribolov.deferred-tabs') === 'show'
 const tabs = computed(() => (props.context.role === 'OPERATOR' ? allTabs.filter(item => staffTabs.includes(item.id))
   : props.context.role === 'SYSTEM_ADMIN' ? allTabs.filter(item => !staffTabs.includes(item.id) && !administratorTabs.includes(item.id))
@@ -63,7 +62,7 @@ const editUser = ref<User>()
 const editAssignment = ref<Assignment>()
 // The fee to open when the membership tab sends the user to the fees tab.
 const feeTarget = ref<string>()
-const fields = reactive({ name: '', type: 'ASSOCIATION' as OrganizationType, email: '', phone: '', parentId: '', subject: '', active: true,
+const fields = reactive({ name: '', type: 'ASSOCIATION' as OrganizationType, email: '', phone: '', paymentInstructions: '', parentId: '', subject: '', active: true,
   effectiveFrom: '', reason: '' })
 // The emblem in the organization form: the one already set, a newly chosen file, or its removal.
 const emblem = reactive({ current: '', preview: '', data: '', remove: false, error: '' })
@@ -137,12 +136,12 @@ function clearForm() {
   error.value = ''; success.value = ''; reauthenticate.value = false
   editOrganization.value = undefined; editUser.value = undefined; editAssignment.value = undefined
   resetEmblem()
-  Object.assign(fields, { name: '', type: 'ASSOCIATION', email: '', phone: '', parentId: '', subject: '', active: true, effectiveFrom: '', reason: '' })
+  Object.assign(fields, { name: '', type: 'ASSOCIATION', email: '', phone: '', paymentInstructions: '', parentId: '', subject: '', active: true, effectiveFrom: '', reason: '' })
 }
 function organizationForm(item?: Organization) {
   clearForm(); form.value = 'organization'; editOrganization.value = item
   if (item) {
-    Object.assign(fields, { name: item.name, type: item.type, email: item.contactEmail ?? '', phone: item.contactPhone ?? '', parentId: item.parent?.id ?? '' })
+    Object.assign(fields, { name: item.name, type: item.type, email: item.contactEmail ?? '', phone: item.contactPhone ?? '', paymentInstructions: item.paymentInstructions ?? '', parentId: item.parent?.id ?? '' })
     void loadEmblem(item)
   }
 }
@@ -175,7 +174,7 @@ async function save() {
     if (form.value === 'organization') {
       const item = editOrganization.value
       const saved = await adminRequest<Organization>(props.context.id, '/organizations' + (item ? '/' + item.id : ''), item ? 'PUT' : 'POST',
-        { ...(item ? { version: item.version } : { type: fields.type, parentId: fields.type === 'MINISTRY' ? null : fields.parentId }),
+        { ...(item ? { version: item.version, paymentInstructions: fields.paymentInstructions || null } : { type: fields.type, parentId: fields.type === 'MINISTRY' ? null : fields.parentId }),
           name: fields.name, contactEmail: fields.email || null, contactPhone: fields.phone || null, reason: fields.reason })
       organizationChanged = true
       if (item && emblemChanged.value) {
@@ -265,6 +264,8 @@ onBeforeUnmount(() => { requestNumber++; controller?.abort(); resetEmblem() })
             <label v-if="!editOrganization">Tip<select v-model="fields.type"><option v-for="(label, type) in organizationTypes" :key="type" :value="type">{{ label }}</option></select></label>
             <OrganizationLookup v-if="!editOrganization && fields.type !== 'MINISTRY'" v-model="fields.parentId" :context="context.id" :type="parentType" label="Nadređena organizacija" />
             <div class="form-columns"><label>Email<input v-model="fields.email" type="email" maxlength="254" autocomplete="email"></label><label>Telefon<input v-model="fields.phone" type="tel" maxlength="50" autocomplete="tel"></label></div>
+            <label v-if="editOrganization?.type === 'ASSOCIATION'">Uputstvo za uplatu<textarea v-model="fields.paymentInstructions" maxlength="1000" rows="4"></textarea>
+              <small>Vidi ga ribolovac kada mu odobrite zahtjev za dozvolu: broj računa, primalac, svrha uplate ili gdje se plaća gotovinom.</small></label>
             <div v-if="editOrganization" class="emblem-field" role="group" aria-labelledby="emblem-label">
               <span id="emblem-label" class="field-label">Grb</span>
               <div class="emblem-row">

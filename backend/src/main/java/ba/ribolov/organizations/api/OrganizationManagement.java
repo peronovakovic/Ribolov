@@ -11,12 +11,14 @@ import java.util.UUID;
 public interface OrganizationManagement {
     /** {@code emblemUpdatedAt} is when the emblem was last set, or null when the organization has none. */
     record View(UUID id, Long version, String name, OrganizationType type, OrganizationStatus status,
-                String contactEmail, String contactPhone, ParentView parent, Instant emblemUpdatedAt) {}
+                String contactEmail, String contactPhone, ParentView parent, Instant emblemUpdatedAt,
+                String paymentInstructions) {}
     record ParentView(UUID id, String name) {}
     record HistoryView(UUID id, ParentView parent, Instant validFrom, Instant validUntil) {}
     record Page(List<View> items, int page, boolean hasNext) {}
     record Create(String name, OrganizationType type, String contactEmail, String contactPhone, UUID parentId) {}
-    record Update(Long version, String name, String contactEmail, String contactPhone) {}
+    /** {@code paymentInstructions} belong to associations only; null removes them. */
+    record Update(Long version, String name, String contactEmail, String contactPhone, String paymentInstructions) {}
     record ChangeParent(Long version, UUID parentId, Instant effectiveFrom) {}
     /** A PNG, JPEG or WebP image of at most 256 KB; null removes the emblem. */
     record ChangeEmblem(Long version, byte[] image) {}

@@ -1,13 +1,16 @@
 import { apiRequest } from './admin'
 import type { ObligationState, PaymentMethod } from './billing'
-import { calendarDate } from './people'
+import { calendarDate, type IdentityStatus } from './people'
 import type { Duration, Purpose } from './permits'
 
 /**
  * SUBMITTED to APPROVED to ISSUED; a submitted request may be REJECTED, and a submitted or unpaid approved one CANCELLED.
- * A paid approved one whose money was returned is CLOSED_WITHOUT_ISSUE.
+ * An approved one that was not paid by its due time is EXPIRED: it is issued if the payment was made in time and only
+ * recorded later. One whose money was returned is CLOSED_WITHOUT_ISSUE.
  */
-export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'ISSUED' | 'REJECTED' | 'CANCELLED' | 'CLOSED_WITHOUT_ISSUE'
+export type RequestStatus = 'SUBMITTED' | 'APPROVED' | 'ISSUED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED' | 'CLOSED_WITHOUT_ISSUE'
+/** Who entered the request: the association's staff, or the angler in the portal. */
+export type RequestChannel = 'STAFF' | 'PORTAL'
 /** UPL-07: a refund is REQUESTED, then APPROVED and EXECUTED, or REJECTED. */
 export type RefundStatus = 'REQUESTED' | 'APPROVED' | 'EXECUTED' | 'REJECTED'
 /** ON_DATE starts at midnight of the first day; AT_ISSUE, for a permit from today, starts when it is issued. */
@@ -24,7 +27,8 @@ export interface RequestProduct { id: string; versionId: string; name: string; p
  */
 export interface PermitRequestView { id: string; version: number; person: RequestPerson; product: RequestProduct; status: RequestStatus
   startMode: StartMode; firstDay: string; lastDay: string; endsAt: string; amount: string; payment: ObligationState | null
-  paymentDueAt: string | null; permitNumber: string | null; permitRevoked: boolean; refund: RefundStatus | null; submittedAt: string }
+  paymentDueAt: string | null; permitNumber: string | null; permitRevoked: boolean; refund: RefundStatus | null; submittedAt: string
+  channel: RequestChannel; expiredAt: string | null }
 export interface PermitPayment { id: string; method: PaymentMethod; amount: string; collectedOn: string; reference: string; note: string | null
   recordedBy: string; recordedAt: string; reversedAt: string | null; reversedBy: string | null; reversalReason: string | null }
 /** The full refund of a payment; the decision and payout fields are null until that step. paidOn is a business date. */
@@ -37,17 +41,21 @@ export interface IssuedPermit { id: string; number: string; holder: string; star
   revokedAt: string | null; revokedBy: string | null; revocationReason: string | null }
 /**
  * `permit` is the latest permit of the request and `earlierPermits` the ones it replaced, newest first. `blockers` say why
- * a submitted request cannot be approved, or an approved one issued, right now.
+ * a submitted request cannot be approved, or an approved one issued, right now. `possibleDuplicates` are other people of
+ * the association with the same name and birth date as an applicant who opened the profile in the portal.
  */
 export interface PermitRequestDetails { request: PermitRequestView; submittedBy: string; approvedBy: string | null; approvedAt: string | null
   closedBy: string | null; closedAt: string | null; closeReason: string | null; exemptionBasis: string | null; terms: string | null
-  settlement: Settlement | null; permit: IssuedPermit | null; earlierPermits: IssuedPermit[]; blockers: string[] }
+  settlement: Settlement | null; permit: IssuedPermit | null; earlierPermits: IssuedPermit[]; blockers: string[]
+  identityStatus: IdentityStatus; possibleDuplicates: RequestPerson[] }
+/** A paid request without a permit; `paidOn` is the business date of the payment, null for a free one. */
+export interface Unissued { request: PermitRequestView; paidOn: string | null; daysWaiting: number; blockers: string[] }
 /** What a request would be before it is entered. */
 export interface Quote { person: RequestPerson; product: RequestProduct; startMode: StartMode; firstDay: string; lastDay: string; endsAt: string
   amount: string; exemptionBasis: string | null; terms: string | null }
 
 export const requestStatuses: Record<RequestStatus, string> = { SUBMITTED: 'Podnesen', APPROVED: 'Odobren', ISSUED: 'Dozvola izdata',
-  REJECTED: 'Odbijen', CANCELLED: 'Otkazan', CLOSED_WITHOUT_ISSUE: 'Zatvoren bez izdavanja' }
+  REJECTED: 'Odbijen', CANCELLED: 'Otkazan', EXPIRED: 'Istekao', CLOSED_WITHOUT_ISSUE: 'Zatvoren bez izdavanja' }
 export const refundStatuses: Record<RefundStatus, string> = { REQUESTED: 'Povrat zatražen', APPROVED: 'Povrat odobren',
   EXECUTED: 'Povrat izvršen', REJECTED: 'Povrat odbijen' }
 export const paymentStates: Record<ObligationState, string> = { UNSETTLED: 'Čeka uplatu', SETTLED: 'Plaćeno', EXEMPTED: 'Besplatna', CLOSED: 'Zatvoreno' }

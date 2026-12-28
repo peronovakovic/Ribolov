@@ -3,6 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
+import AnglerRequests from '../AnglerRequests.vue'
+import AnglerMemberships from '../AnglerMemberships.vue'
+import type { SiteAction } from '../../shared/api/site'
+import AnglerProfileForm from '../AnglerProfileForm.vue'
 import SiteView from '../SiteView.vue'
 import HomeView from '../HomeView.vue'
 import AccountMenu from '../AccountMenu.vue'
@@ -39,15 +43,22 @@ const personal = computed(() => !!administrative.value.length && !selected.value
 // Two parts of the application: the work of the chosen role, and the web site of associations that every signed-in user
 // sees and nobody changes there. Records are kept in the administration, which only the association's staff and the
 // system level have; a warden checks permits, an angler sees their own permits.
+// An account without an angler profile opens one under the same tab: always when it has no role, and a user with a role
+// when they ask for a permit on an association's page, to which they return.
 // The home page comes first: after signing in every user sees the posts of all users.
-type View = 'home' | 'work' | 'own' | 'site'
+type View = 'home' | 'work' | 'own' | 'requests' | 'memberships' | 'site'
 const view = ref<View>('home')
+const profileFor = ref<SiteAction>()
+const resume = ref<SiteAction>()
+const requestId = ref<string>()
 const siteAllowed = computed(() => contexts.value.some(c => c.role === 'ASSOCIATION_ADMIN'))
 const views = computed(() => {
   const shown: { id: View; name: string }[] = [{ id: 'home', name: 'Početna' }]
   if (selected.value) shown.push({ id: 'work', name: selected.value.role === 'WARDEN' ? 'Provjera dozvola' : 'Administracija' })
   else if (!administrative.value.length && others.value.length) shown.push({ id: 'work', name: 'Ovlaštenja' })
-  if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' })
+  if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' }, { id: 'requests', name: 'Moji zahtjevi' },
+    { id: 'memberships', name: 'Moja članstva' })
+  else if (!contexts.value.length || profileFor.value) shown.push({ id: 'own', name: 'Profil ribolovca' })
   // The web site of associations is for association administrators.
   if (siteAllowed.value && !personal.value) shown.push({ id: 'site', name: 'Web site' })
   return shown
@@ -64,14 +75,23 @@ const atHome = computed(() => !profileOpen.value && !authorOpen.value && !search
 // A profile or the search stands over the open part, so no part is marked then; choosing one leaves them.
 const atView = (id: View) => !profileOpen.value && !authorOpen.value && !searchOpen.value && shownView.value === id
 function openView(id: View) {
+  requestId.value = undefined
   profileOpen.value = false
   authorOpen.value = null
   searchOpen.value = false
   if (id !== 'site') siteTarget.value = null
+  profileFor.value = undefined
+  resume.value = undefined
   view.value = id
   window.scrollTo({ top: 0 })
 }
+function showRequests(id?: string) {
+  openView('requests')
+  requestId.value = id
+}
 function goHome() {
+  profileFor.value = undefined
+  resume.value = undefined
   profileOpen.value = false
   authorOpen.value = null
   searchOpen.value = false
@@ -106,7 +126,22 @@ function goProfile() {
   void ensureOwnProfile()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
+function requestProfile(action: SiteAction) {
+  openView('own')
+  profileFor.value = action
+}
+// The new profile brought the angler role; the user goes on to the association they came from.
+async function profileOpened() {
+  const action = profileFor.value
+  await refresh()
+  if (action && !error.value && angler.value) {
+    openAssociation(action.associationId)
+    resume.value = action
+  }
+}
 function openAssociation(id: string) {
+  profileFor.value = undefined
+  resume.value = undefined
   siteTarget.value = id; view.value = 'site'; authorOpen.value = null; searchOpen.value = false; profileOpen.value = false
   window.scrollTo({ top: 0 })
 }
@@ -180,7 +215,7 @@ onMounted(refresh)
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
           <span>Pretražite udruženja i korisnike</span>
         </button>
-        <nav class="workspace-tabs" aria-label="Dijelovi aplikacije">
+        <nav class="workspace-tabs" :class="{ 'portal-tabs': angler && views.length === 4 }" aria-label="Dijelovi aplikacije">
           <button v-for="item in views" :key="item.id" :class="{ active: atView(item.id) }" :aria-current="atView(item.id) ? 'page' : undefined"
             :disabled="busy" @click="openView(item.id)">{{ item.name }}</button>
         </nav>
@@ -191,21 +226,29 @@ onMounted(refresh)
     </header>
   </Teleport>
   <section class="workspace" :class="{ 'at-home': atHome }" aria-labelledby="workspace-heading">
-    <div v-if="!selected" class="section-heading" :class="{ 'sr-only': atHome || heading === 'Vaša ovlaštenja' || personal }">
+    <div v-if="!selected" class="section-heading" :class="{ 'sr-only': atHome || heading === 'Vaša ovlaštenja' || personal || !!angler }">
       <h2 id="workspace-heading">{{ personal ? 'Privatni profil' : heading }}</h2>
     </div>
     <PostComposer v-if="composerOpen" @published="published" @cancel="composerOpen = false" />
     <p v-if="loading" role="status">Provjera ovlaštenja…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <!-- The profile stands in for the work while it is open; the open records stay as they were. -->
-    <ProfileView v-if="profileOpen && !loading && !error" />
+    <ProfileView v-if="profileOpen && !loading && !error" :has-angler-role="!!angler" @memberships="openView('memberships')" />
     <SearchView v-else-if="searchOpen && !loading && !error" @open-association="openAssociation" />
     <AuthorView v-else-if="authorOpen && !loading && !error" :id="authorOpen.id" :name="authorOpen.name" :moderation="moderation" />
     <div v-if="!loading && !error" v-show="!profileOpen && !authorOpen && !searchOpen" class="workspace-body">
-      <HomeView v-if="shownView === 'home'" :key="angler?.id ?? 'none'" :user-name="userName" :angler="angler" :moderation="moderation" :link-associations="siteAllowed"
-        @open-association="openAssociation" @permits="openView('own')" @profile="goProfile" @search="goSearch" />
-      <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation" />
-      <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" />
+      <HomeView v-if="shownView === 'home'" :key="selected?.id ?? angler?.id ?? 'none'" :user-name="userName" :angler="selected ? undefined : angler"
+        :requesting="!selected && (!!angler || !contexts.length)" :moderation="moderation" :link-associations="siteAllowed || !!angler"
+        @open-association="openAssociation" @permits="openView('own')" @requests="showRequests" @memberships="openView('memberships')" @profile="goProfile" @search="goSearch" />
+      <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation"
+        :requesting="!selected" :angler="angler" :resume="resume" @resumed="resume = undefined"
+        @open-profile="requestProfile" @requests="openView('requests')" @memberships="openView('memberships')" />
+      <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" @requests="openView('requests')" @search="goSearch" />
+      <AnglerRequests v-else-if="shownView === 'requests' && angler" :key="angler.id" :context="angler" :initial-id="requestId"
+        @open-association="openAssociation" @permits="openView('own')" @search="goSearch" />
+      <AnglerMemberships v-else-if="shownView === 'memberships' && angler" :key="angler.id" :context="angler"
+        @open-association="openAssociation" @permits="openView('own')" @search="goSearch" />
+      <section v-else-if="shownView === 'own'" class="angler" aria-label="Profil ribolovca"><AnglerProfileForm @opened="profileOpened" /></section>
       <template v-else-if="administrative.length">
         <WardenCheck v-if="selected?.role === 'WARDEN'" :key="selected.id" :context="selected" @busy="busy = $event" />
         <AdminConsole v-else-if="selected" :key="selected.id" :context="selected" @busy="busy = $event" @organization-changed="reloadOrganization" />
@@ -241,6 +284,6 @@ onMounted(refresh)
         <span v-else class="floating-avatar" aria-hidden="true">{{ ownInitials }}</span>
       </button>
     </nav>
-    <p v-if="!loading && !error && !profileOpen && !authorOpen && !searchOpen && shownView !== 'home' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
+    <p v-if="!loading && !error && !profileOpen && !authorOpen && !searchOpen && shownView !== 'home' && shownView !== 'own' && shownView !== 'site' && !administrative.length && !others.length && !angler" class="scope-label">Vaš nalog nema poslovnih ovlaštenja.</p>
   </section>
 </template>

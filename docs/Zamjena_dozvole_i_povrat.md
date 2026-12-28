@@ -33,7 +33,7 @@ Povrat je puni povrat jedne uplate za dozvolu. Sistem ne prenosi novac: administ
 | Izvršen | Isplata je evidentirana i obaveza je zatvorena | — |
 | Odbijen | Odbijen uz razlog; uplata ostaje kakva je bila | — |
 
-1. Povrat se traži za odobren i plaćen zahtjev, prije ili poslije izdavanja dozvole. Iznos je uvijek puni iznos uplate.
+1. Povrat se traži za odobren i plaćen zahtjev, prije ili poslije izdavanja dozvole, a od V034 i za istekao zahtjev s uplatom. Iznos je uvijek puni iznos uplate.
 2. Uplata može imati najviše jedan povrat koji nije odbijen (KP-18). Poslije odbijanja može se zatražiti novi povrat.
 3. Dok povrat nije odbijen:
    - dozvola se ne izdaje, a detalji zahtjeva navode taj razlog;
@@ -181,7 +181,7 @@ Web:
 - Zamjena zbog pogrešnog proizvoda, perioda ili obuhvata; ide preko opoziva, povrata i novog zahtjeva (DOZ-12).
 - Djelimičan povrat i povrat više uplata jedne obaveze (ODL-14).
 - Povrat i korektivni zapis članarine, storno uplate za dozvolu i pregled dozvola pri stornu ili povratu članarine (UPL-06, UPL-08).
-- Preraspodjela uplate na drugi zahtjev i lista plaćenih zahtjeva bez dozvole (UPL-05, KP-44, IZV-01).
+- Preraspodjela uplate na drugi zahtjev (UPL-05). Lista plaćenih zahtjeva bez dozvole uvedena je naknadno; vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md#plaćeno-a-dozvola-nije-izdata).
 - Izvještaji o naplatama, povratima, zamjenama i opozivima (UPL-09, IZV-01).
 - Obavještenje ribolovcu o zamjeni, opozivu i povratu.
 - Dokument dozvole, kopije i ponovno slanje (DOZ-13).

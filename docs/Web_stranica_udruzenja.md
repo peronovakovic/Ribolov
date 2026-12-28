@@ -7,14 +7,14 @@ Od 16.12.2026. aplikacija poslije prijave ima više dijelova, kao tabove u traci
 | „Početna” | Svaki prijavljeni korisnik; otvara se poslije prijave | Objave svih korisnika iz svih udruženja; vidi [Postovi](Postovi.md#početna-stranica). |
 | „Administracija” | Administrator i operater udruženja, sistemski administrator | Sve evidencije izabrane uloge: organizacije, područja, članstvo, članarine, cjenovnik dozvola, izdate dozvole, zabrane i kontrole. Operater vidi samo svoje evidencije. |
 | „Provjera dozvola” | Ribočuvar | Provjera dozvole na vodi, umjesto administracije. |
-| „Moje dozvole” | Ribolovac | Vlastite dozvole s QR kodom; vidi [Portal ribolovca](Portal_ribolovca.md). |
+| „Moje dozvole” | Ribolovac | Vlastite dozvole s QR kodom i zahtjevi; vidi [Portal ribolovca](Portal_ribolovca.md). |
 | „Web site” | Administrator udruženja | Stranica udruženja, samo za čitanje, uz [postove](Postovi.md) koje svako može objaviti. |
 
 Od 17.12.2026. karticu „Web site” vidi samo korisnik koji je administrator bar jednog udruženja. Korisnik bez ijedne uloge vidi samo „Početna”. Korisnik s više uloga bira ulogu u meniju naloga, u gornjem desnom uglu; „Web site” se tada otvara na udruženju te uloge.
 
 ## Web stranica
 
-Na stranici nema nikakvih izmjena. Sve što prikazuje mijenja se u administraciji udruženja. Stranica prikazuje aktivno udruženje:
+Podaci udruženja se na stranici ne mijenjaju. Od 24.12.2026. ribolovac uz dozvolu u cjenovniku može [poslati zahtjev](Zahtjevi_za_dozvole.md#zahtjev-ribolovca). Sve što prikazuje mijenja se u administraciji udruženja. Stranica prikazuje aktivno udruženje:
 
 - naziv, adresu e-pošte, telefon i grb;
 - područja kojima udruženje upravlja sada ili će upravljati, sa zabranama ribolova koje nisu završene. Područje pod zabranom je označeno crveno;
@@ -46,5 +46,5 @@ API: `GET /api/v1/site/associations`, `GET /api/v1/site/associations/{id}` i `GE
 
 ## Slijedi
 
-- kupovina dozvole online sa stranice udruženja; do tada je kartica „Zahtjevi za dozvole” sakrivena;
+- online plaćanje dozvole;
 - javna stranica za posjetioce bez prijave.

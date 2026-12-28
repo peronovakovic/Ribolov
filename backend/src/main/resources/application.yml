@@ -59,6 +59,9 @@ ribolov:
   invitations:
     signing-key: ${INVITATION_SIGNING_KEY:}
     delivery-enabled: ${INVITATION_DELIVERY_ENABLED:false}
+  permit-requests:
+    # Expires approved requests that were not paid in time.
+    expiry-enabled: ${PERMIT_REQUEST_EXPIRY_ENABLED:false}
   mail:
     host: ${SMTP_HOST:localhost}
     port: ${SMTP_PORT:1025}

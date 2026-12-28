@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice(assignableTypes = {PermitProductController.class, PermitRequestController.class, PermitController.class,
-        PortalPermitController.class})
+        PortalPermitController.class, PortalPermitRequestController.class})
 class PermitErrors {
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ProblemDetail> denied(AccessDeniedException error) { return problem(HttpStatus.FORBIDDEN, error.getMessage()); }
@@ -25,7 +25,7 @@ class PermitErrors {
     @ExceptionHandler({DataIntegrityViolationException.class, org.hibernate.exception.ConstraintViolationException.class})
     ResponseEntity<ProblemDetail> conflict(Exception error, org.springframework.web.method.HandlerMethod handler) {
         Class<?> controller = handler == null ? null : handler.getBeanType();
-        return problem(HttpStatus.CONFLICT, controller == PermitRequestController.class
+        return problem(HttpStatus.CONFLICT, controller == PermitRequestController.class || controller == PortalPermitRequestController.class
                 ? "Zahtjev ili dozvola su u međuvremenu promijenjeni, ili uslovi za dozvolu više nisu ispunjeni. Osvježite pregled."
                 : controller == PermitController.class ? "Dozvola je u međuvremenu promijenjena. Osvježite pregled."
                 : "Katalog je u međuvremenu promijenjen ili ponuda nije u skladu s nadležnošću udruženja. Osvježite pregled.");

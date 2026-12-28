@@ -102,6 +102,13 @@ class SecurityConfiguration {
                                 "/api/v1/inspections/**").authenticated()
                         // The angler's own records; the module requires the caller's own angler role.
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/permits").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/memberships", "/api/v1/portal/memberships/*/card").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/memberships", "/api/v1/portal/memberships/preview",
+                                "/api/v1/portal/memberships/*/withdraw").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/profile").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/permit-requests", "/api/v1/portal/permit-requests/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/permit-requests", "/api/v1/portal/permit-requests/preview",
+                                "/api/v1/portal/permit-requests/*/withdraw").authenticated()
                         // The web site of associations: every signed-in user reads it, without a role; nothing is written.
                         .requestMatchers(HttpMethod.GET, "/api/v1/site/**").authenticated()
                         // The signed-in user's own profile: read without a role; only the user's own photo is changed.

@@ -60,8 +60,15 @@ public class AssociationSite {
         this.em = em; this.accounts = accounts; this.organizations = organizations; this.offers = offers; this.bans = bans; this.clock = clock;
     }
 
-    /** The name in lower case without the diacritics of the local letters, as {@link #fold} leaves the search. */
-    private static final String FOLDED_NAME = "replace(replace(replace(replace(replace(lower(o.name), 'š', 's'), 'č', 'c'), 'ć', 'c'), 'ž', 'z'), 'đ', 'dj')";
+    // PostgreSQL's C locale lowercases ASCII only. Fold both cases of the local letters explicitly.
+    private static final String FOLDED_NAME = foldedNameExpression();
+
+    private static String foldedNameExpression() {
+        String expression = "lower(o.name)";
+        for (String letter : List.of("Š", "Č", "Ć", "Ž", "Đ", "š", "č", "ć", "ž", "đ"))
+            expression = "replace(" + expression + ", '" + letter + "', '" + fold(letter) + "')";
+        return expression;
+    }
 
     /** Lower case without diacritics; đ is dj ("trebisnjica" finds "Trebišnjica"). */
     static String fold(String value) {
