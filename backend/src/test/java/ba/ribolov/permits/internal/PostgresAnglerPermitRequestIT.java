@@ -5,6 +5,8 @@ import ba.ribolov.access.api.PortalAccounts;
 import ba.ribolov.access.internal.application.AccessContextService;
 import ba.ribolov.billing.api.PermitCharges.RecordPayment;
 import ba.ribolov.billing.model.Obligation.State;
+import ba.ribolov.inbox.internal.AnglerInbox;
+import ba.ribolov.permits.internal.application.IssuedPermits;
 import ba.ribolov.people.internal.application.PersonRegistry;
 import ba.ribolov.people.internal.application.SelfRegistration;
 import ba.ribolov.people.model.VerificationMethod;
@@ -47,6 +49,8 @@ class PostgresAnglerPermitRequestIT {
     private static final ZoneId ZONE = ZoneId.of("Europe/Sarajevo");
     private static final LocalDate TODAY = LocalDate.now(ZONE);
     @Autowired AnglerPermitRequests portal;
+    @Autowired AnglerInbox inbox;
+    @Autowired IssuedPermits permits;
     @Autowired PermitRequests requests;
     @Autowired PermitRequestExpiry expiry;
     @Autowired PermitCatalog catalog;
@@ -82,6 +86,8 @@ class PostgresAnglerPermitRequestIT {
         if (owner == null) return;
         try {
             for (UUID id : organizations) {
+                execute("DELETE FROM notifications.notification_read WHERE account_id IN (SELECT a.id FROM people.person_account a"
+                        + " JOIN people.person_registration r ON r.person_id = a.person_id WHERE r.organization_id = ?)", id);
                 for (String table : List.of("permits.permit", "permits.permit_request", "billing.refund", "billing.payment", "billing.obligation"))
                     execute("DELETE FROM " + table + " WHERE organization_id = ?", id);
                 execute("DELETE FROM permits.product_version_area WHERE version_id IN (SELECT v.id FROM permits.product_version v"
@@ -151,6 +157,51 @@ class PostgresAnglerPermitRequestIT {
             assertThat(request.permitNumber()).isEqualTo(issued.permit().number());
         });
         assertThat(requests.unissued(operator.staff(), operator.role())).isEmpty();
+    }
+
+    @Test
+    void inboxReceiptsArePrivateAndDoNotSwallowNewerEvents() throws Exception {
+        var sent = portal.create(marko.angler(), marko.role(), submit());
+        approve(sent.id(), true);
+        var approved = inbox.overview(marko.angler(), marko.role());
+        assertThat(approved.items()).extracting(AnglerInbox.Item::kind).containsExactly(AnglerInbox.Kind.REQUEST_APPROVED);
+        var id = approved.items().getFirst().id();
+        pay(sent.id(), TODAY);
+        var issued = requests.issue(operator.staff(), operator.role(), sent.id()).permit();
+        assertThat(inbox.read(marko.angler(), marko.role(), List.of(id)).unread()).isEqualTo(2);
+        var items = inbox.overview(marko.angler(), marko.role()).items();
+        assertThat(items).filteredOn(i -> !i.read()).extracting(AnglerInbox.Item::kind)
+                .containsExactlyInAnyOrder(AnglerInbox.Kind.PERMIT_ISSUED, AnglerInbox.Kind.PERMIT_PAID);
+        var ids = items.stream().map(AnglerInbox.Item::id).toList();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(() -> inbox.read(marko.angler(), marko.role(), ids));
+            var two = pool.submit(() -> inbox.read(marko.angler(), marko.role(), ids));
+            assertThat(one.get(30, TimeUnit.SECONDS).unread()).isZero();
+            assertThat(two.get(30, TimeUnit.SECONDS).unread()).isZero();
+        }
+        assertThat(inbox.overview(ana.angler(), ana.role()).items()).isEmpty();
+        assertThatThrownBy(() -> inbox.read(ana.angler(), ana.role(), ids)).isInstanceOf(EntityNotFoundException.class);
+        try (var c = runtime.getConnection()) {
+            c.setAutoCommit(false);
+            act(c, marko);
+            try (var q = c.createStatement(); var rows = q.executeQuery("SELECT count(*) FROM notifications.notification_read")) {
+                rows.next();
+                assertThat(rows.getInt(1)).isEqualTo(3);
+            }
+            refused(c, "DELETE FROM notifications.notification_read");
+            act(c, ana);
+            try (var q = c.createStatement(); var rows = q.executeQuery("SELECT count(*) FROM notifications.notification_read")) {
+                rows.next();
+                assertThat(rows.getInt(1)).isZero();
+            }
+            refused(c, "INSERT INTO notifications.notification_read(id,account_id,kind,request_id,read_at)"
+                    + " SELECT gen_random_uuid(),id,'REQUEST_APPROVED','" + sent.id() + "',CURRENT_TIMESTAMP"
+                    + " FROM people.person_account WHERE person_id = people.angler_person()");
+            c.rollback();
+        }
+        permits.revoke(admin.staff(), admin.role(), issued.id(), new IssuedPermits.Revoke("Ispravka"));
+        assertThat(inbox.overview(marko.angler(), marko.role()).items()).filteredOn(i -> !i.read())
+                .extracting(AnglerInbox.Item::kind).containsExactly(AnglerInbox.Kind.PERMIT_REVOKED);
     }
 
     @Test

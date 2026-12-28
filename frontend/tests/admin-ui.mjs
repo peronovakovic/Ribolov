@@ -27,6 +27,12 @@ const wardenPermit = { id: uuid(700), number: '2026-000777', state: 'VALID', hol
 const anglerRole = uuid(710)
 const anglerContexts = [{ id: anglerRole, role: 'ANGLER', organization: null, validFrom: date, validUntil: null, areas: [] }]
 let anglerLinked = false
+const notices = []
+let inboxFailure = false
+let readFailure = false
+function addNotice(n, kind, targetId, subject) {
+  notices.unshift({ id: uuid(n), kind, targetId, subject, organizationName: org.name, occurredAt: date, read: false })
+}
 // A newcomer has an account without any role until they open the angler profile themselves.
 let ownProfile = null
 const portalPersonId = uuid(1800)
@@ -282,6 +288,21 @@ try {
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
     if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts
       : contextMode === 'newcomer' ? ownProfile ? anglerContexts : [] : contexts)
+    if (path === '/api/v1/portal/notifications' || path === '/api/v1/portal/notifications/read') {
+      assert.equal(req.headers()['x-access-context'], anglerRole)
+      if (path.endsWith('/read')) {
+        assert.equal(req.method(), 'POST')
+        assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+        if (readFailure) return respond({}, 503)
+        const { ids } = req.postDataJSON()
+        assert.ok(ids.length && ids.every(id => notices.some(item => item.id === id)))
+        for (const notice of notices) if (ids.includes(notice.id)) notice.read = true
+      } else {
+        assert.equal(req.method(), 'GET')
+        if (inboxFailure) return respond({}, 503)
+      }
+      return respond({ unread: notices.filter(item => !item.read).length, items: notices })
+    }
     if (path === '/api/v1/portal/permits') {
       // DOZ-13: the angler reads their own permits in their own angler role, and changes nothing.
       assert.equal(req.method(), 'GET')
@@ -2443,12 +2464,20 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
 
   // DOZ-13 in the portal, on a phone: an angler whose account represents no person is told how it gets linked.
+  assert.equal(await page.locator('.notification-bell').count(), 0, 'No angler inbox in the warden role')
   contextMode = 'angler'
   await page.reload()
   await toWork(page)
   await checkText(page, 'Moje dozvole')
   await page.getByText('Vaš nalog još nije povezan s evidencijom ribolovca.', { exact: false }).waitFor()
   await page.getByRole('form', { name: 'Profil ribolovca' }).waitFor()
+  const bell = page.getByRole('button', { name: /^Obavještenja/ })
+  const inbox = page.locator('#inbox')
+  await bell.click()
+  await checkText(inbox, 'Još nemate obavještenja.')
+  await page.keyboard.press('Escape')
+  await inbox.waitFor({ state: 'hidden' })
+  assert.ok(await bell.evaluate(button => button === document.activeElement))
   assert.deepEqual(await identityChoices(page), [], 'An angler has no role of an association to choose')
   assert.equal(await page.getByRole('button', { name: 'Administracija', exact: true }).count(), 0, 'An angler has no administration')
   assert.deepEqual(await page.locator('.workspace-tabs button').allTextContents(), ['Početna', 'Moje dozvole', 'Moji zahtjevi', 'Moja članstva'])
@@ -2459,6 +2488,7 @@ try {
   await page.locator('.workspace-tabs button').nth(1).click()
   // Once linked, a current permit shows its QR for the warden, the bans in its coverage and the earlier permits apart.
   anglerLinked = true
+  inboxFailure = true
   await page.locator('.workspace-tabs').getByText('Moji zahtjevi', { exact: true }).click()
   await page.locator('.own-requests [role="alert"]').waitFor()
   await page.locator('.own-requests').getByRole('button', { name: 'Prikaži dozvole' }).click()
@@ -2474,6 +2504,28 @@ try {
   await checkText(page, 'Zamijenjena dozvolom ' + wardenPermit.number)
   await page.getByText('Razlog: Ispravka prezimena', { exact: false }).waitFor()
   assert.equal(await page.locator('.angler-qr').count(), 1, 'An earlier permit has no QR to show')
+  await bell.click()
+  await inbox.getByRole('alert').waitFor()
+  assert.ok(await own.isVisible(), 'An inbox error does not take the permit away')
+  inboxFailure = false
+  addNotice(1900, 'PERMIT_REVOKED', uuid(711), 'Godišnja dozvola · 2026-000700')
+  addNotice(1901, 'PERMIT_ISSUED', wardenPermit.id, 'Godišnja dozvola · ' + wardenPermit.number)
+  await inbox.getByRole('button', { name: 'Osvježi' }).click()
+  await checkText(inbox, 'Nepročitanih 2')
+  assert.equal(await page.locator('.bell-count').innerText(), '2')
+  await page.setViewportSize({ width: 320, height: 640 })
+  assert.ok(await inbox.evaluate(el => el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth))
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: '../.cache/notifications-phone.png' })
+  await inbox.getByText('Dozvola je opozvana').click()
+  await page.locator('.angler-past[open] .revocation:focus').waitFor()
+  assert.equal(await page.locator('.bell-count').innerText(), '1')
+  await bell.click()
+  await inbox.getByText('Dozvola je izdata').click()
+  await page.locator('.angler-permit:focus').waitFor()
+  assert.equal(await page.locator('.bell-count').count(), 0)
+  notices.length = 0
   // On the home page the valid permit and the ban in its waters come before the posts, and the QR opens for the warden.
   await page.locator('.workspace-tabs button').first().click()
   await page.locator('.home-ban').getByText('Mrijest mladice').waitFor()
@@ -2609,6 +2661,7 @@ try {
   }
 
   // The angler reads the amount, the term and how to pay.
+  addNotice(1902, 'REQUEST_APPROVED', paidInTime.id, 'Dnevna dozvola')
   await asAngler()
   const due = ownRequest.first()
   await checkText(due, 'Odobren, čeka uplatu')
@@ -2624,6 +2677,12 @@ try {
   await checkText(ownDialog, 'Dnevna dozvola')
   await ownDialog.getByText('Račun: 000-000-00000000-00', { exact: false }).waitFor()
   await ownDialog.getByRole('button', { name: 'Zatvori' }).click()
+
+  await bell.click()
+  await inbox.getByText('Zahtjev za dozvolu je odobren').click()
+  await ownDialog.getByText('Račun: 000-000-00000000-00', { exact: false }).waitFor()
+  await ownDialog.getByRole('button', { name: 'Zatvori' }).click()
+  assert.equal(notices[0].read, true)
 
   // DOZ-06: unpaid requests expire. Money received in time but recorded later still ends in a permit; late money does not.
   expireRequest(paidInTime); expireRequest(paidTooLate)
@@ -2717,6 +2776,32 @@ try {
   await checkText(seasons, 'Aktivno članstvo')
   await checkText(seasons, 'Izmirena')
   await checkText(seasons, 'Uplaćeno')
+  addNotice(1903, 'MEMBERSHIP_APPROVED', approved.id, 'Redovni član · ' + thisYear)
+  addNotice(1904, 'MEMBERSHIP_PAID', approved.id, 'Redovni član · ' + thisYear)
+  await bell.click()
+  await checkText(inbox, 'Nepročitanih 2')
+  await inbox.getByText('Uplata članarine je evidentirana').click()
+  await page.locator('.own-membership:focus').waitFor()
+  await checkText(seasons, 'Aktivno članstvo')
+  await bell.click()
+  await checkText(inbox, 'Nepročitanih 1')
+  readFailure = true
+  await inbox.getByText('Označi sve kao pročitano').click()
+  await inbox.getByRole('alert').waitFor()
+  assert.equal(await page.locator('.bell-count').innerText(), '1')
+  readFailure = false
+  await inbox.getByText('Označi sve kao pročitano').click()
+  await checkText(inbox, 'Sve je pročitano')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await bell.click()
+  await checkText(inbox, 'Sve je pročitano')
+  await page.locator('.account-toggle').click()
+  await inbox.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Escape')
+  await page.locator('.workspace-tabs').getByText('Moja članstva', { exact: true }).click()
+  await checkText(seasons, 'Aktivno članstvo')
+  console.log('PASS: angler notifications, unread count, read failures, persisted selection, direct access to a request, season and archived permit')
   assert.equal(await seasons.locator('.own-payment').count(), 0)
   await openCard.click()
   await checkText(memberDialog, 'Aktivno')

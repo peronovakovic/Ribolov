@@ -20,6 +20,7 @@ import java.util.UUID;
  * The period and the amount are fixed when the request is entered and never change.
  */
 @Entity
+@org.springframework.modulith.NamedInterface("model")
 @org.hibernate.annotations.DynamicUpdate
 @Table(name = "permit_request", schema = "permits")
 public class PermitRequest {

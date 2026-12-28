@@ -10,6 +10,7 @@ import ba.ribolov.billing.internal.application.AnglerMemberships;
 import ba.ribolov.billing.internal.application.FeeLedger;
 import ba.ribolov.billing.model.Obligation;
 import ba.ribolov.billing.model.Payment;
+import ba.ribolov.inbox.internal.AnglerInbox;
 import ba.ribolov.membership.internal.application.AnglerMembershipRequests;
 import ba.ribolov.membership.internal.application.MembershipRegistry;
 import ba.ribolov.membership.model.*;
@@ -56,6 +57,7 @@ class AnglerMembershipTests {
     @Autowired AnglerMemberships portal;
     @Autowired MembershipRegistry registry;
     @Autowired FeeLedger fees;
+    @Autowired AnglerInbox inbox;
     private UUID role, other, admin;
     private MembershipCategory category;
     private MembershipFee price;
@@ -153,6 +155,17 @@ class AnglerMembershipTests {
     }
 
     @Test
+    void rejectionAppearsOnlyInTheApplicantsInbox() {
+        var sent = requests.submit(caller("marko"), role, submit());
+        registry.changeStatus(staff, admin, sent.id(), new MembershipRegistry.ChangeStatus(sent.version(), MembershipStatus.REJECTED, "Odluka"));
+        assertThat(inbox.overview(caller("ana"), other).items()).isEmpty();
+        assertThat(inbox.overview(caller("marko"), role).items()).singleElement().satisfies(item -> {
+            assertThat(item.kind()).isEqualTo(AnglerInbox.Kind.MEMBERSHIP_REJECTED);
+            assertThat(item.targetId()).isEqualTo(sent.id());
+        });
+    }
+
+    @Test
     void approvalPaymentReversalExemptionAndSuspensionAreDistinct() {
         var sent = requests.submit(caller("marko"), role, submit());
         assertThatThrownBy(() -> requests.submit(caller("marko"), role, submit())).isInstanceOf(IllegalStateException.class);
@@ -166,10 +179,16 @@ class AnglerMembershipTests {
                 new FeeLedger.RecordPayment(Payment.Method.CASH, "42.50", today, "Z-1", null)).details().payments().get(0);
         assertThat(own().active()).isTrue();
         assertThat(own().paidOn()).isEqualTo(today);
+        var items = inbox.overview(caller("marko"), role).items();
+        assertThat(items).extracting(AnglerInbox.Item::kind).containsExactlyInAnyOrder(
+                AnglerInbox.Kind.MEMBERSHIP_APPROVED, AnglerInbox.Kind.MEMBERSHIP_PAID);
+        assertThat(inbox.read(caller("marko"), role, items.stream().map(AnglerInbox.Item::id).toList()).unread()).isZero();
         assertThat(portal.card(caller("marko"), role, sent.id()).status()).isEqualTo(ACTIVE);
         fees.reverse(staff, admin, fee.id(), paid.id(), new FeeLedger.Reverse(paid.version(), "Ispravka"));
         assertThat(own().active()).isFalse();
         assertThat(own().paidOn()).isNull();
+        assertThat(inbox.overview(caller("marko"), role).items()).extracting(AnglerInbox.Item::kind)
+                .containsExactly(AnglerInbox.Kind.MEMBERSHIP_APPROVED);
         assertThat(portal.card(caller("marko"), role, sent.id()).status()).isEqualTo(INACTIVE);
         fees.exempt(staff, admin, fee.id(), new FeeLedger.Decide(fees.get(staff, admin, fee.id()).obligation().version(), "Odluka"));
         assertThat(own().active()).isTrue();

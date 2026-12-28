@@ -11,10 +11,11 @@ import type { OwnPermit, OwnPermits } from '../shared/api/portal'
 import { permitQrSvg } from '../shared/permitQr'
 import AnglerProfileForm from './AnglerProfileForm.vue'
 import PermitDocument from './PermitDocument.vue'
+import { vPortalTarget } from '../shared/portalTarget'
 
 // DOZ-13 in the portal: the angler shows the QR of a current permit to a warden from the phone, or prints its document.
 // The state is the server's at the time shown; the warden's check decides on the water.
-const props = defineProps<{ context: AccessContext }>()
+const props = defineProps<{ context: AccessContext; initialId?: string }>()
 const emit = defineEmits<{ requests: []; search: [] }>()
 const overview = ref<OwnPermits>()
 const loading = ref(true)
@@ -72,6 +73,7 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
       </template>
       <template v-else>
         <p class="scope-label">{{ overview.holder.firstName }} {{ overview.holder.lastName }} · rođen/a {{ calendarDate(overview.holder.birthDate) }}</p>
+        <p v-if="initialId && !overview.permits.some(item => item.permit.id === initialId)" class="admin-notice" role="status">Tražena dozvola više nije u pregledu.</p>
         <p v-if="!current.length" class="admin-notice">Trenutno nemate važeću ni buduću dozvolu. Dozvolu zatražite na stranici udruženja.</p>
         <div class="editor-actions angler-actions">
           <button type="button" class="secondary compact" @click="emit('search')">Zatraži dozvolu</button>
@@ -79,6 +81,7 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
         </div>
 
         <article v-for="own in current" :key="own.permit.id" class="angler-permit" :class="own.permit.state === 'VALID' ? 'valid' : 'upcoming'"
+          v-portal-target="own.permit.id === initialId"
           :aria-label="'Dozvola broj ' + own.permit.number">
           <header>
             <p class="angler-permit-state">{{ permitStates[own.permit.state] }}</p>
@@ -106,7 +109,7 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
         <details v-if="past.length" class="angler-past">
           <summary>Ranije dozvole ({{ past.length }})</summary>
           <ul class="history-list">
-            <li v-for="own in past" :key="own.permit.id" :class="{ revocation: own.permit.state === 'REVOKED' }">
+            <li v-for="own in past" :key="own.permit.id" v-portal-target="own.permit.id === initialId" :class="{ revocation: own.permit.state === 'REVOKED' }">
               <strong>{{ own.permit.number }} · {{ permitStates[own.permit.state] }}</strong>
               <span>{{ own.permit.product.name }} · {{ own.issuer }}</span>
               <span>Od {{ dateLabel(own.permit.startsAt) }} do {{ dateLabel(own.permit.endsAt) }}</span>

@@ -96,3 +96,17 @@ export function withdrawMembership(context: string, item: OwnMembership) {
 
 const sarajevo = new Intl.DateTimeFormat('sr-Latn-BA', { timeZone: 'Europe/Sarajevo', dateStyle: 'medium', timeStyle: 'short' })
 export function portalTime(value: string): string { return sarajevo.format(new Date(value)) }
+
+export type NotificationKind = 'REQUEST_APPROVED' | 'REQUEST_REJECTED' | 'REQUEST_EXPIRED' | 'PERMIT_PAID'
+  | 'PERMIT_ISSUED' | 'PERMIT_REVOKED' | 'PERMIT_EXPIRED' | 'MEMBERSHIP_APPROVED' | 'MEMBERSHIP_REJECTED' | 'MEMBERSHIP_PAID'
+export interface PortalNotification {
+  id: string; kind: NotificationKind; targetId: string; organizationName: string; subject: string; occurredAt: string; read: boolean
+}
+export interface Inbox { unread: number; items: PortalNotification[] }
+const notifications = '/api/v1/portal/notifications'
+export function loadInbox(context: string, signal: AbortSignal) {
+  return apiRequest<Inbox>(notifications, context, '', 'GET', undefined, signal)
+}
+export function markNotificationsRead(context: string, ids: string[], signal: AbortSignal) {
+  return apiRequest<Inbox>(notifications, context, '/read', 'POST', { ids }, signal)
+}

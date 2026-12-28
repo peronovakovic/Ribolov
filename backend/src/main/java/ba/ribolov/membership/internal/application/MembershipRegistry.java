@@ -163,9 +163,10 @@ public class MembershipRegistry {
             throw new IllegalArgumentException("Unesite razlog, najviše 1000 znakova.");
         if (target == MembershipStatus.APPROVED && all.stream().anyMatch(other -> other != membership
                 && other.occupies(membership.getStartDate(), membership.getEndDate()))) throw overlap();
-        var previous = membership.change(target);
+        var changedAt = now();
+        var previous = membership.change(target, changedAt);
         em.flush();
-        var event = MembershipEvent.statusChanged(context, membership, previous, request.reason(), now());
+        var event = MembershipEvent.statusChanged(context, membership, previous, request.reason(), changedAt);
         em.persist(event);
         em.flush();
         // The fee obligation is written by its own module, in this transaction.

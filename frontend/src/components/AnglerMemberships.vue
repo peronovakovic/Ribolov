@@ -8,8 +8,9 @@ import { calendarDate } from '../shared/api/people'
 import { loadOwnMemberships, withdrawMembership } from '../shared/api/portal'
 import type { OwnMembership, OwnMemberships } from '../shared/api/portal'
 import MembershipCardDialog from './MembershipCardDialog.vue'
+import { vPortalTarget } from '../shared/portalTarget'
 
-const props = defineProps<{ context: AccessContext }>()
+const props = defineProps<{ context: AccessContext; initialId?: string }>()
 const emit = defineEmits<{ 'open-association': [id: string]; search: []; permits: [] }>()
 const overview = ref<OwnMemberships>()
 const loading = ref(true)
@@ -92,6 +93,7 @@ function closeCard() {
       <button type="button" class="secondary compact" @click="emit('permits')">Otvori profil ribolovca</button>
     </div>
     <template v-else-if="overview">
+      <p v-if="initialId && !overview.memberships.some(item => item.id === initialId)" class="admin-notice" role="status">Traženo članstvo više nije u pregledu.</p>
       <div class="join-association">
         <div>
           <strong v-if="!groups.length">Još nemate članstava ni zahtjeva.</strong>
@@ -101,7 +103,7 @@ function closeCard() {
       </div>
       <component :is="group.past ? 'details' : 'div'" v-for="group in groups" :key="String(group.past)" class="membership-group angler-past">
         <summary v-if="group.past">Ranija članstva i zahtjevi ({{ group.items.length }})</summary>
-        <article v-for="item in group.items" :key="item.id" class="own-membership" :aria-label="item.organizationName + ' · ' + item.startDate.slice(0, 4)">
+        <article v-for="item in group.items" :key="item.id" v-portal-target="item.id === initialId" class="own-membership" :aria-label="item.organizationName + ' · ' + item.startDate.slice(0, 4)">
           <header>
             <div>
               <p class="membership-state" :class="{ active: item.active, pending: item.payment === 'UNSETTLED' }">{{ heading(item) }}</p>

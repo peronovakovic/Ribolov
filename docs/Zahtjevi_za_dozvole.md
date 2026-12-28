@@ -234,7 +234,7 @@ Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udružen
 
 ## Šta nije obuhvaćeno
 
-- Online plaćanje i obavještenje ribolovcu o odluci, roku i isteku; stanje vidi kada otvori portal.
+- Online plaćanje i podsjetnik prije roka uplate. Odluka, uplata i istek roka vide se u [obavještenjima ribolovca](Portal_ribolovca.md#obavještenja).
 - Preraspodjela uplate plaćenog zahtjeva bez dozvole (UPL-05). Puni povrat i zatvaranje bez izdavanja uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
 - Manja ili veća neraspoređena uplata (UPL-03, KP-13).
 - Storno uplate za dozvolu (UPL-06, UPL-08). Opoziv i prikaz dozvole kao buduće, važeće, istekle ili opozvane uvedeni su naknadno; vidi [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md). Zamjena dozvole i povrat također; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).

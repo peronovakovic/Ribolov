@@ -191,9 +191,9 @@ BEGIN
     ORDER BY f.valid_from DESC LIMIT 1;
     -- Requested by the operator and approved by the administrator, as Članstvo does it.
     INSERT INTO membership.membership(id, person_id, organization_id, category_id, fee_id, start_date, end_date, status,
-                                      requested_by_id, requested_at, national_id, identity_card_number)
+                                      requested_by_id, requested_at, decided_at, national_id, identity_card_number)
     VALUES (joined, holder, organization, fee.category_id, fee.id, first_day, (first_day + interval '1 year')::date, 'APPROVED',
-            operator, now(), jmbg, card);
+            operator, now(), now(), jmbg, card);
     INSERT INTO membership.association_member(id, registration_id)
     SELECT gen_random_uuid(), g.id FROM people.person_registration g
     WHERE g.person_id = holder AND g.organization_id = organization

@@ -70,6 +70,20 @@ Kartica prikazuje ime i prezime iz evidencije osoba, udruženje, broj, kategorij
 
 Portal provjerava status pri otvaranju, povratku u prozor, svakih 10 sekundi dok je kartica vidljiva te prije štampe dugmetom „Štampaj karticu”. Ako provjera ne uspije, kartica se skloni do uspješne provjere. Štampa prikazuje samo karticu s vremenom generisanja. Za ribolov je potrebna zasebna dozvola. Kartica nema QR kod.
 
+## Obavještenja
+
+Od 28.12.2026. zvonce uz meni privatnog profila prikazuje broj nepročitanih obavještenja. Pregled se osvježava pri otvaranju zvonca, pri povratku na karticu preglednika i svake minute dok je stranica vidljiva. U ulozi udruženja zvonce je skriveno.
+
+| Događaj | Šta se otvara |
+| --- | --- |
+| Odobren ili odbijen zahtjev za dozvolu, istekao rok za uplatu ili evidentirana uplata | Detalji tog zahtjeva |
+| Izdavanje, istek ili opoziv dozvole | Odgovarajuća dozvola, po potrebi u otvorenoj historiji |
+| Odobren ili odbijen zahtjev za članstvo ili evidentirana članarina | Članstvo u konkretnom udruženju i sezoni |
+
+Otvaranje zvonca ne mijenja broj nepročitanih. Izbor stavke je označava pročitanom na svim uređajima i vodi na aktuelne podatke. Dugme „Označi sve kao pročitano” obuhvata samo prikazane stavke. Ako upis ne uspije, broj ostaje nepromijenjen i korisnik može ponoviti radnju.
+
+Pregled sadrži najviše 100 najnovijih događaja od početka trenutne veze naloga i osobe. Za dozvole se uzima istih 100 dokumenata kao na ekranu „Moje dozvole”. Istek slijedi iz kraja važenja prema vremenu servera. Opozvana dozvola nema dodatno obavještenje o isteku. Stornirana uplata nestaje iz pregleda, a nova uplata iste obaveze daje novo obavještenje.
+
 ## Pristup podacima
 
 | Podatak | Ribolovac | Ribočuvar u provjeri | Službenik udruženja |
@@ -81,6 +95,7 @@ Portal provjerava status pri otvaranju, povratku u prozor, svakih 10 sekundi dok
 | Zahtjev, iznos, rok i stanje uplate | Vlastiti (od V034) | Ne | Da, svog udruženja |
 | Članstva i stanje članarine | Vlastiti (od V035) | Ne | Da, svog udruženja |
 | Stalni članski broj | Vlastiti (od V036) | Ne | Da, u detaljima članstva svog udruženja |
+| Obavještenja i oznake čitanja | Vlastita (od V037) | Ne | Ne |
 
 <a id="odluke"></a>
 
@@ -88,8 +103,8 @@ Portal provjerava status pri otvaranju, povratku u prozor, svakih 10 sekundi dok
 
 - **Samo online.** Portal prikazuje ono što server kaže u trenutku učitavanja. Kopija za rad bez mreže (UI-02) dolazi kasnije. Bez mreže ribolovac pokazuje štampani dokument.
 - **QR bez potpisa, kao na papiru.** Snimak ekrana vodi na istu dozvolu i istog nosioca. Autentičnost potvrđuje provjera ribočuvara, a ne QR (OFF-03).
-- **Stanje se ne ažurira samo.** Stanje je ono iz vremena prikazanog ispod dozvola. Opoziv poslije učitavanja vidi tek „Osvježi”, a ribočuvar ga vidi odmah.
-- **Bez obavještenja.** Portal ne javlja kada dozvola počne, istekne ili bude opozvana (DOZ-11).
+- **Vrijeme provjere dozvola.** Lista prikazuje stanje u trenutku učitavanja. Dugme „Osvježi” ili izbor obavještenja o opozivu ponovo učitava dozvole. Ribočuvar vidi opoziv odmah pri online provjeri.
+- **Obavještenja u portalu.** Opoziv se vidi u zvoncu (DOZ-11). Slanje e-poštom ostaje zaseban korak.
 - **Bez plaćanja u portalu.** Ribolovac otvara profil, šalje i povlači zahtjeve, a plaća po uputstvu udruženja. Podatke iz profila zasad ne mijenja sam (OSO-09).
 - **Svježa prijava se ne traži** za pregled dozvola, koji ribolovac otvara na vodi.
 
@@ -102,6 +117,7 @@ Portal provjerava status pri otvaranju, povratku u prozor, svakih 10 sekundi dok
   3. čita zamjene i zabrane kroz `rules :: api`.
 - Prikaz dozvole, područja i veze zamjene isti je kao u listi izdatih dozvola.
 - Modul `membership` obrađuje pregled cijene, slanje i povlačenje. Za upis osobe u evidenciju poziva `people :: api`. Modul `billing` vraća članstva i članarine kroz isti izračun aktivnosti koji koristi evidencija udruženja.
+- Modul `inbox` čita vlastite odluke, uplate i dozvole u kontekstu ribolovca. Čuva samo potvrde čitanja. Prikaz ne uključuje službenike, njihove bilješke ni dokumente osobe.
 
 ## Baza i RLS
 
@@ -121,7 +137,11 @@ Migracija V017 dodaje kontekst ribolovca i politike samo za čitanje.
 
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
+V037 dodaje vrijeme prve odluke o prijemu u članstvo. Za postojeće sezone preuzima ga iz historije odluka. Tabela `notifications.notification_read` povezuje potvrdu s aktivnom vezom naloga i osobe te s jednim zahtjevom, članstvom, dokumentom ili uplatom. RLS dopušta čitanje i unos vlastitih potvrda. Runtime račun nema prava izmjene ni brisanja.
+
 ## API i web
+
+`GET /api/v1/portal/notifications` vraća stavke i broj nepročitanih. `POST /api/v1/portal/notifications/read` prima `ids` i vraća osvježen pregled. Obje rute traže vlastitu ulogu ribolovca i isključuju keširanje. Upis zahtijeva CSRF token. Tuđi ili nedostupan ID odbija cijeli unos sa 404.
 
 `GET /api/v1/portal/permits` traži zaglavlje `X-Access-Context` s ID-jem vlastite uloge ribolovca. Vraća osobu, dozvole i trenutak podataka, bez keširanja. Bez uloge odgovor je 400, a s drugom ulogom 403.
 
@@ -154,7 +174,7 @@ Demo podaci prave nalog `demo.ribolovac@ribolov.local`, povezan s osobom Jelena 
 
 - Kopija dozvole za rad bez mreže (UI-02) i potpisani QR (OFF-01).
 - PDF dozvole za preuzimanje i slanje e-poštom (DOZ-13, KP-34).
-- Obavještenja o početku, isteku i opozivu dozvole (DOZ-11).
+- Posebno obavještenje o početku važenja buduće dozvole i slanje obavještenja e-poštom.
 - Online plaćanje iz portala.
 - Izmjena vlastitih podataka (OSO-09).
 - Prihvatanje uslova korištenja pri otvaranju profila (OSO-02): tekst uslova još nije određen.
@@ -162,6 +182,12 @@ Demo podaci prave nalog `demo.ribolovac@ribolov.local`, povezan s osobom Jelena 
 Provjeru profila i zahtjeva od 24.12.2026. navode [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md#provjera).
 
 ## Provjera
+
+Za obavještenja su 28.12.2026. lokalno provjereni sljedeći slučajevi.
+
+- H2 i HTTP testovi pokrivaju odluke o zahtjevima, uplate, storno članarine, izdavanje, istek, provjeru uloge, CSRF i ponovljeno čitanje.
+- PostgreSQL testovi s runtime računom provjeravaju izdvajanje vlastitih podataka, zabranu tuđeg upisa i brisanja, istovremeno označavanje na dva uređaja i novo obavještenje nakon opoziva.
+- Playwright s kontrolisanim API odgovorima provjerava zvonce, broj nepročitanih, greške čitanja i upisa, ponovni ulazak, otvaranje zahtjeva, sezone i ranije dozvole te prikaz na širini od 320 i 390 piksela.
 
 Lokalno, 15.12.2026.:
 

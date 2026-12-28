@@ -49,6 +49,9 @@ public class Membership {
     private RoleAssignment requestedBy;
     @Column(name = "requested_at", nullable = false, updatable = false)
     private Instant requestedAt;
+    /** Initial approval or rejection. A reinstatement does not change the admission decision. */
+    @Column(name = "decided_at")
+    private Instant decidedAt;
     @Column(name = "from_portal", nullable = false, updatable = false)
     private boolean fromPortal;
     // Identification numbers of the member, kept by the association with the membership and not with the person.
@@ -118,9 +121,11 @@ public class Membership {
     }
 
     /** @return the previous status */
-    public MembershipStatus change(MembershipStatus target) {
+    public MembershipStatus change(MembershipStatus target, Instant now) {
         if (!allows(target)) throw new IllegalStateException("Ova promjena stanja nije moguća. Osvježite pregled članstva.");
         var previous = status;
+        if (previous == MembershipStatus.REQUESTED && target != MembershipStatus.CANCELLED)
+            decidedAt = Objects.requireNonNull(now);
         status = target;
         return previous;
     }

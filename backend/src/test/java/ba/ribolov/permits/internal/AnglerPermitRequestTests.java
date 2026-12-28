@@ -6,6 +6,9 @@ import ba.ribolov.access.api.Role;
 import ba.ribolov.access.internal.application.AccessContextService;
 import ba.ribolov.access.model.ApplicationUser;
 import ba.ribolov.access.model.RoleAssignment;
+import ba.ribolov.billing.api.PermitCharges.RecordPayment;
+import ba.ribolov.billing.model.Payment;
+import ba.ribolov.inbox.internal.AnglerInbox;
 import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.organizations.model.OrganizationType;
 import ba.ribolov.people.internal.application.PersonRegistry;
@@ -66,6 +69,7 @@ class AnglerPermitRequestTests {
     @Autowired SelfRegistration registration;
     @Autowired AccessContextService contexts;
     @Autowired MockMvc mvc;
+    @Autowired AnglerInbox inbox;
     private Organization association;
     private RoleAssignment operator;
     private UUID daily, members, marko;
@@ -144,6 +148,65 @@ class AnglerPermitRequestTests {
     }
 
     @Test
+    void notificationIsPrivateAndReadingItTwiceIsSafe() throws Exception {
+        String url = "/api/v1/portal/notifications";
+        String header = "X-Access-Context";
+        var ana = angler("ana", "Ana", "Babić");
+        var sent = portal.create(caller("marko"), marko, submit(daily));
+        assertThat(inbox.overview(caller("marko"), marko).items()).isEmpty();
+        requests.reject(staff(), operator.getId(), sent.id(), new PermitRequests.Close(sent.version(), "Nedostaje potvrda"));
+        mvc.perform(get(url).with(login("marko"))).andExpect(status().isBadRequest());
+        mvc.perform(get(url).with(login("marko")).header(header, ana)).andExpect(status().isForbidden());
+        mvc.perform(get(url).with(login("operator-a")).header(header, operator.getId())).andExpect(status().isForbidden());
+        mvc.perform(get(url).with(login("ana")).header(header, ana)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        String response = mvc.perform(get(url).with(login("marko")).header(header, marko)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.unread").value(1))
+                .andExpect(jsonPath("$.items[0].kind").value("REQUEST_REJECTED"))
+                .andExpect(jsonPath("$.items[0].targetId").value(sent.id().toString()))
+                .andExpect(jsonPath("$.items[0].subject").value("Dnevna")).andExpect(jsonPath("$.items[0].read").value(false))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String id = com.jayway.jsonpath.JsonPath.read(response, "$.items[0].id");
+        String body = "{\"ids\":[\"" + id + "\"]}";
+        mvc.perform(post(url + "/read").header(header, marko).with(login("marko")).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(url + "/read").header(header, ana).with(login("ana")).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(url + "/read").header(header, marko).with(login("marko")).with(csrf()).contentType("application/json")
+                .content("{\"ids\":[]}")).andExpect(status().isBadRequest());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(url + "/read").header(header, marko).with(login("marko")).with(csrf()).contentType("application/json").content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.unread").value(0)).andExpect(jsonPath("$.items[0].read").value(true));
+            em.flush();
+            em.clear();
+        }
+        assertThat(inbox.overview(caller("marko"), marko).unread()).isZero();
+    }
+
+    @Test
+    void expiryAppearsOnlyWhenThePermitHasEnded() {
+        var sent = portal.create(caller("marko"), marko, submit(daily));
+        var entered = requests.get(staff(), operator.getId(), sent.id()).request();
+        var person = people.get(staff(), operator.getId(), entered.person().id()).person();
+        people.verifyIdentity(staff(), operator.getId(), person.id(), new PersonRegistry.Verify(person.version(), VerificationMethod.ID_CARD, null));
+        requests.approve(staff(), operator.getId(), sent.id(), new PermitRequests.Confirm(entered.version()));
+        requests.pay(staff(), operator.getId(), sent.id(), UUID.randomUUID(),
+                new RecordPayment(Payment.Method.BANK_TRANSFER, "10", TODAY, "U-1", null));
+        var permit = requests.issue(staff(), operator.getId(), sent.id()).permit();
+        var before = inbox.overview(caller("marko"), marko);
+        assertThat(before.items()).extracting(AnglerInbox.Item::kind).containsExactlyInAnyOrder(
+                AnglerInbox.Kind.REQUEST_APPROVED, AnglerInbox.Kind.PERMIT_PAID, AnglerInbox.Kind.PERMIT_ISSUED);
+        em.createNativeQuery("update permits.permit set ends_at = :past where id = :id")
+                .setParameter("past", Instant.now()).setParameter("id", permit.id()).executeUpdate();
+        em.clear();
+        var after = inbox.read(caller("marko"), marko, before.items().stream().map(AnglerInbox.Item::id).toList());
+        assertThat(after.unread()).isOne();
+        assertThat(after.items()).filteredOn(item -> !item.read()).singleElement().satisfies(item -> {
+            assertThat(item.kind()).isEqualTo(AnglerInbox.Kind.PERMIT_EXPIRED);
+            assertThat(item.targetId()).isEqualTo(permit.id());
+        });
+    }
+
+    @Test
     void unpaidRequestExpiresAfterItsTerm() {
         var sent = portal.create(caller("marko"), marko, submit(daily));
         var entered = requests.get(staff(), operator.getId(), sent.id()).request();
@@ -160,6 +223,8 @@ class AnglerPermitRequestTests {
         assertThat(expiry.expireNext()).isTrue();
         assertThat(expiry.expireNext()).isFalse();
         assertThat(em.find(PermitRequest.class, sent.id()).getStatus()).isEqualTo(Status.EXPIRED);
+        assertThat(inbox.overview(caller("marko"), marko).items()).extracting(AnglerInbox.Item::kind)
+                .containsExactlyInAnyOrder(AnglerInbox.Kind.REQUEST_APPROVED, AnglerInbox.Kind.REQUEST_EXPIRED);
         assertThat(portal.get(caller("marko"), marko, sent.id()).paymentInstructions()).isNull();
         assertThat(portal.create(caller("marko"), marko, submit(daily)).status()).isEqualTo(Status.SUBMITTED);
     }

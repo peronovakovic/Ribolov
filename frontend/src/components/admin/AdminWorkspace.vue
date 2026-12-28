@@ -10,6 +10,7 @@ import AnglerProfileForm from '../AnglerProfileForm.vue'
 import SiteView from '../SiteView.vue'
 import HomeView from '../HomeView.vue'
 import AccountMenu from '../AccountMenu.vue'
+import NotificationBell from '../NotificationBell.vue'
 import ProfileView from '../ProfileView.vue'
 import AuthorView from '../AuthorView.vue'
 import SearchView from '../SearchView.vue'
@@ -50,7 +51,8 @@ type View = 'home' | 'work' | 'own' | 'requests' | 'memberships' | 'site'
 const view = ref<View>('home')
 const profileFor = ref<SiteAction>()
 const resume = ref<SiteAction>()
-const requestId = ref<string>()
+const targetId = ref<string>()
+const visit = ref(0)
 const siteAllowed = computed(() => contexts.value.some(c => c.role === 'ASSOCIATION_ADMIN'))
 const views = computed(() => {
   const shown: { id: View; name: string }[] = [{ id: 'home', name: 'Početna' }]
@@ -75,7 +77,7 @@ const atHome = computed(() => !profileOpen.value && !authorOpen.value && !search
 // A profile or the search stands over the open part, so no part is marked then; choosing one leaves them.
 const atView = (id: View) => !profileOpen.value && !authorOpen.value && !searchOpen.value && shownView.value === id
 function openView(id: View) {
-  requestId.value = undefined
+  targetId.value = undefined
   profileOpen.value = false
   authorOpen.value = null
   searchOpen.value = false
@@ -87,7 +89,13 @@ function openView(id: View) {
 }
 function showRequests(id?: string) {
   openView('requests')
-  requestId.value = id
+  targetId.value = id
+}
+function openNotification(destination: 'requests' | 'own' | 'memberships', id: string) {
+  openView(destination)
+  targetId.value = id
+  // Allow reopening the same detail, even when already on its tab.
+  visit.value++
 }
 function goHome() {
   profileFor.value = undefined
@@ -221,6 +229,7 @@ onMounted(refresh)
         </nav>
       </template>
       <div class="account">
+        <NotificationBell v-if="angler && !selected && !loading && !error" :key="angler.id" :context="angler.id" @open="openNotification" />
         <AccountMenu :user-name="userName" :account-url="accountUrl" :disabled="busy" @sign-out="emit('sign-out')" />
       </div>
     </header>
@@ -243,10 +252,10 @@ onMounted(refresh)
       <SiteView v-else-if="shownView === 'site'" :key="roleAssociation ?? 'none'" :preferred-id="siteAssociation" :moderation="moderation"
         :requesting="!selected" :angler="angler" :resume="resume" @resumed="resume = undefined"
         @open-profile="requestProfile" @requests="openView('requests')" @memberships="openView('memberships')" />
-      <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id" :context="angler" @requests="openView('requests')" @search="goSearch" />
-      <AnglerRequests v-else-if="shownView === 'requests' && angler" :key="angler.id" :context="angler" :initial-id="requestId"
+      <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId" @requests="openView('requests')" @search="goSearch" />
+      <AnglerRequests v-else-if="shownView === 'requests' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId"
         @open-association="openAssociation" @permits="openView('own')" @search="goSearch" />
-      <AnglerMemberships v-else-if="shownView === 'memberships' && angler" :key="angler.id" :context="angler"
+      <AnglerMemberships v-else-if="shownView === 'memberships' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId"
         @open-association="openAssociation" @permits="openView('own')" @search="goSearch" />
       <section v-else-if="shownView === 'own'" class="angler" aria-label="Profil ribolovca"><AnglerProfileForm @opened="profileOpened" /></section>
       <template v-else-if="administrative.length">

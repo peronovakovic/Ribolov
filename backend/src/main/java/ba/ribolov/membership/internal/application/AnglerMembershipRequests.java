@@ -78,10 +78,10 @@ public class AnglerMembershipRequests {
         if (!membership.getVersion().equals(request.version())) throw new OptimisticLockException();
         if (membership.getStatus() != MembershipStatus.REQUESTED)
             throw new IllegalStateException("Zahtjev se može povući samo dok čeka odluku.");
-        var previous = membership.change(MembershipStatus.CANCELLED);
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        var previous = membership.change(MembershipStatus.CANCELLED, now);
         em.flush();
-        em.persist(MembershipEvent.statusChanged(angler, membership, previous, "Zahtjev je povukao podnosilac.",
-                clock.instant().truncatedTo(ChronoUnit.MICROS)));
+        em.persist(MembershipEvent.statusChanged(angler, membership, previous, "Zahtjev je povukao podnosilac.", now));
         em.flush();
         return new Result(membership.getId(), membership.getVersion(), membership.getStatus());
     }

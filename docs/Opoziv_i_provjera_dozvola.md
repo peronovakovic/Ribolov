@@ -77,7 +77,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 - **Istekla dozvola se ne opoziva.** Opoziv poslije kraja ne bi ništa promijenio u važenju, a mijenjao bi historiju.
 - **Buduća dozvola se može opozvati.** Tako se ispravlja i dozvola koja još nije počela.
 - **Opoziv ne vraća novac.** Zahtjev ostaje izdat, a uplata ostaje. Zamjena s prenosom osnova naplate (DOZ-12, KP-17) i puni povrat (UPL-07, KP-18) dodani su kao zasebni koraci; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md). Storno uplate za dozvolu (UPL-06, UPL-08) i dalje ne postoji.
-- **Ribolovac se ne obavještava.** Obavještenje u portalu i e-poštom iz DOZ-11 dolazi s portalom ribolovca.
+- **Opoziv u portalu.** Ribolovac dobija [obavještenje](Portal_ribolovca.md#obavještenja) koje otvara opozvanu dozvolu i razlog opoziva.
 - **Provjeravaju službenici udruženja.** Ribočuvar u dodijeljenim područjima dodan je 15.12.2026., zajedno s QR-om na dokumentu dozvole; vidi [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md). Ribolovac za vlastite dozvole, offline paket i ograničenje ručnog unosa broja (API-02) i dalje dolaze kasnije. Službenik i inače vidi sve dozvole svog udruženja, pa za njega ograničenje nije uvedeno.
 - **Bez fotografije.** Fotografija nosioca još ne postoji. Web traži da službenik uporedi ime i datum rođenja s ličnim dokumentom.
 - **Ime nosioca je ime pri izdavanju.** Detalji pokazuju i sadašnje ime iz evidencije kada se razlikuje.
@@ -154,7 +154,7 @@ Web ima karticu „Izdate dozvole” za administratora i operatera udruženja.
 ## Šta nije obuhvaćeno
 
 - Storno uplate za dozvolu (UPL-06, UPL-08). Zamjena dozvole i puni povrat uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
-- Obavještenje ribolovcu o opozivu u portalu i e-poštom (DOZ-11).
+- Obavještenje ribolovcu o opozivu e-poštom (DOZ-11).
 - Provjera koju radi ribolovac za vlastite dozvole, offline paket i sinhronizacija opoziva (DOZ-11, SIN-04). Online provjera ribočuvara i dokument dozvole s QR-om uvedeni su naknadno; vidi [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md).
 - Ograničenje ručnog unosa broja protiv masovnog pretraživanja (API-02).
 - Fotografija nosioca (PRO-01, DOZ-13).

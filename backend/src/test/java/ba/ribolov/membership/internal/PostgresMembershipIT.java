@@ -1,5 +1,6 @@
 package ba.ribolov.membership.internal;
 
+import ba.ribolov.inbox.internal.AnglerInbox;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.PortalAccounts;
 import ba.ribolov.billing.internal.application.AnglerMemberships;
@@ -59,6 +60,7 @@ class PostgresMembershipIT {
     @Autowired FeeLedger ledger;
     @Autowired PersonRegistry people;
     @Autowired DataSource runtime;
+    @Autowired AnglerInbox inbox;
     private Connection owner;
     private final List<UUID> users = new ArrayList<>(), organizations = new ArrayList<>();
     private UUID operatorA, adminA, operatorB, adminB, wardenA, sys, a, b;
@@ -83,6 +85,8 @@ class PostgresMembershipIT {
         try {
             for (UUID organization : organizations) {
                 // An approval opens the fee obligation, which refers to the membership.
+                execute("DELETE FROM notifications.notification_read WHERE account_id IN (SELECT a.id FROM people.person_account a"
+                        + " JOIN people.person_registration r ON r.person_id = a.person_id WHERE r.organization_id = ?)", organization);
                 execute("DELETE FROM billing.payment WHERE organization_id = ?", organization);
                 execute("DELETE FROM billing.obligation WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership_event WHERE organization_id = ?", organization);
@@ -151,6 +155,10 @@ class PostgresMembershipIT {
                 new FeeLedger.RecordPayment(Payment.Method.CASH, "100", today, "P-" + UUID.randomUUID().toString().substring(0, 8), null));
         assertThat(portal.overview(caller, assignment).memberships()).filteredOn(AnglerMemberships.Item::active)
                 .singleElement().satisfies(item -> assertThat(item.paidOn()).isEqualTo(today));
+        var notices = inbox.overview(caller, assignment).items();
+        assertThat(notices).extracting(AnglerInbox.Item::kind).containsExactlyInAnyOrder(
+                AnglerInbox.Kind.MEMBERSHIP_APPROVED, AnglerInbox.Kind.MEMBERSHIP_PAID);
+        assertThat(inbox.read(caller, assignment, notices.stream().map(AnglerInbox.Item::id).toList()).unread()).isZero();
         UUID next = pricedCategory(adminB, adminBRole, "Novo");
         var preview = anglerRequests.preview(caller, assignment, new AnglerMembershipRequests.Selection(next, today.getYear() + 1));
         var nextRequest = anglerRequests.submit(caller, assignment, new AnglerMembershipRequests.Submit(
