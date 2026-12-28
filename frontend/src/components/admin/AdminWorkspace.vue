@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { emblemUrl, loadAccessContexts, roleNames } from '../../shared/api/access'
 import type { AccessContext, Role } from '../../shared/api/access'
 import AnglerPermits from '../AnglerPermits.vue'
+import CatchJournal from '../CatchJournal.vue'
 import AnglerRequests from '../AnglerRequests.vue'
 import AnglerMemberships from '../AnglerMemberships.vue'
 import { takeOffer } from '../../shared/api/waters'
@@ -48,7 +49,7 @@ const personal = computed(() => !!administrative.value.length && !selected.value
 // An account without an angler profile opens one under the same tab: always when it has no role, and a user with a role
 // when they ask for a permit on an association's page, to which they return.
 // The home page comes first: after signing in every user sees the posts of all users.
-type View = 'home' | 'work' | 'own' | 'requests' | 'memberships' | 'site'
+type View = 'home' | 'work' | 'own' | 'requests' | 'memberships' | 'journal' | 'site'
 const view = ref<View>('home')
 const profileFor = ref<SiteAction>()
 const resume = ref<SiteAction>()
@@ -62,6 +63,7 @@ const views = computed(() => {
   if (angler.value) shown.push({ id: 'own', name: 'Moje dozvole' }, { id: 'requests', name: 'Moji zahtjevi' },
     { id: 'memberships', name: 'Moja članstva' })
   else if (!contexts.value.length || profileFor.value) shown.push({ id: 'own', name: 'Profil ribolovca' })
+  if (angler.value && !selected.value) shown.push({ id: 'journal', name: 'Dnevnik ulova' })
   // The web site of associations is for association administrators.
   if (siteAllowed.value && !personal.value) shown.push({ id: 'site', name: 'Web site' })
   return shown
@@ -239,7 +241,7 @@ onMounted(refresh)
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
           <span>Pretražite udruženja i korisnike</span>
         </button>
-        <nav class="workspace-tabs" :class="{ 'portal-tabs': angler && views.length === 4 }" aria-label="Dijelovi aplikacije">
+        <nav class="workspace-tabs" :class="{ 'portal-tabs': angler && !selected }" aria-label="Dijelovi aplikacije">
           <button v-for="item in views" :key="item.id" :class="{ active: atView(item.id) }" :aria-current="atView(item.id) ? 'page' : undefined"
             :disabled="busy" @click="openView(item.id)">{{ item.name }}</button>
         </nav>
@@ -268,6 +270,7 @@ onMounted(refresh)
       <SiteView v-else-if="shownView === 'site'" :key="(roleAssociation ?? 'none') + visit" :preferred-id="siteAssociation" :moderation="moderation"
         :requesting="!selected" :angler="angler" :resume="resume" @resumed="resume = undefined"
         @open-profile="requestProfile" @requests="openView('requests')" @memberships="openView('memberships')" />
+      <CatchJournal v-else-if="shownView === 'journal' && angler && !selected" :key="angler.id" :context="angler.id" />
       <AnglerPermits v-else-if="shownView === 'own' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId" @requests="openView('requests')" @search="goSearch" />
       <AnglerRequests v-else-if="shownView === 'requests' && angler" :key="angler.id + visit" :context="angler" :initial-id="targetId"
         @open-association="openAssociation" @permits="openView('own')" @search="goSearch" />

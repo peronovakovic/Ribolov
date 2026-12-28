@@ -108,6 +108,7 @@ const obligationView = item => {
 const obligationDetails = item => ({ obligation: obligationView(item), createdAt: date, decidedAt: item.decidedAt ?? null, decidedBy: item.decidedBy ?? null,
   decisionReason: item.decisionReason ?? null, payments: item.payments.map(({ key, ...payment }) => payment) })
 let ownPhoto = null, ownMember = false
+const journalRows = [], catchPhotos = new Map()
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 let sitePosts = null
 const postComments = {}
@@ -340,6 +341,49 @@ try {
     if (path === '/api/v1/csrf') return respond({ headerName: 'X-CSRF-TOKEN', parameterName: '_csrf', token: 'test-csrf' })
     if (path === '/api/v1/access-contexts') return respond(contextMode === 'warden' ? wardenContexts : contextMode === 'angler' ? anglerContexts
       : contextMode === 'newcomer' ? ownProfile ? anglerContexts : [] : contexts)
+    if (path.startsWith('/api/v1/portal/catches')) {
+      assert.equal(req.headers()['x-access-context'], anglerRole)
+      const rest = path.slice('/api/v1/portal/catches'.length)
+      if (req.method() === 'GET') {
+        if (rest) {
+          const photo = catchPhotos.get(rest.split('/').at(-1))
+          assert.ok(photo)
+          return route.fulfill({ status: 200, contentType: 'image/jpeg', body: Buffer.from(photo, 'base64') })
+        }
+        const year = url.searchParams.get('year')
+        const items = journalRows.filter(i => !year || i.caughtOn.startsWith(year))
+        const weights = items.filter(i => i.weightKg != null).map(i => i.weightKg)
+        const lengths = items.filter(i => i.lengthCm != null).map(i => i.lengthCm)
+        return respond({ today: businessToday, items, page: 0, hasNext: false,
+          years: [...new Set(journalRows.map(i => Number(i.caughtOn.slice(0, 4))))],
+          stats: { count: items.length, released: items.filter(i => i.released).length,
+            speciesCount: new Set(items.map(i => i.species)).size,
+            totalKg: weights.length ? weights.reduce((sum, kg) => sum + kg) : null,
+            heaviestKg: weights.length ? Math.max(...weights) : null, longestCm: lengths.length ? Math.max(...lengths) : null } })
+      }
+      assert.equal(req.headers()['x-csrf-token'], 'test-csrf')
+      const existing = journalRows.find(i => '/' + i.id === rest)
+      if (req.method() === 'DELETE') {
+        assert.equal(String(existing.version), url.searchParams.get('version'))
+        journalRows.splice(journalRows.indexOf(existing), 1)
+        return respond({ id: existing.id })
+      }
+      const { keepPhotos, newPhotos, ...fields } = req.postDataJSON()
+      assert.equal(req.method(), existing ? 'PUT' : 'POST')
+      assert.equal(fields.version, existing?.version ?? null)
+      assert.ok(keepPhotos.every(id => existing.photos.includes(id)))
+      const photos = [...keepPhotos]
+      for (const data of newPhotos) {
+        assert.ok(data.startsWith('/9j/'), 'The browser only uploads JPEG')
+        const id = uuid(8200 + catchPhotos.size)
+        catchPhotos.set(id, data)
+        photos.push(id)
+      }
+      const item = { ...fields, photos, id: existing?.id ?? uuid(8100 + journalRows.length), version: existing ? existing.version + 1 : 0 }
+      if (existing) journalRows.splice(journalRows.indexOf(existing), 1, item)
+      else journalRows.unshift(item)
+      return respond(item, existing ? 200 : 201)
+    }
     if (path === '/api/v1/portal/notifications' || path === '/api/v1/portal/notifications/read') {
       assert.equal(req.headers()['x-access-context'], anglerRole)
       if (path.endsWith('/read')) {
@@ -1205,6 +1249,67 @@ try {
   await page.getByRole('heading', { name: 'Zahtjev za dozvolu: Dnevna dozvola' }).waitFor()
   assert.equal(calls.filter(call => call.method === 'POST').length, 0, 'Opening an offer again only shows the form')
   console.log('PASS: public water search, map, rules, bans, contact, prices and return to the permit after sign-in and private search')
+  await page.locator('.workspace-tabs').getByText('Dnevnik ulova').click()
+  const journal = page.locator('.journal')
+  await checkText(journal, 'Zabilježite prvi ulov')
+  await journal.getByRole('button', { name: 'Novi ulov' }).click()
+  const catchForm = journal.locator('.catch-form')
+  await page.setViewportSize({ width: 360, height: 1400 })
+  await page.screenshot({ path: '../.cache/catch-form.png', fullPage: true })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await catchForm.getByLabel('Vrsta ribe').fill('Pastrmka')
+  await catchForm.getByLabel('Datum ulova').fill('2024-07-03')
+  await catchForm.getByLabel('Mjesto ulova').fill('Vrbas, lijeva obala')
+  await catchForm.getByText('Koordinate mjesta (opcionalno)').click()
+  await catchForm.getByLabel('Geografska širina').fill('44,71')
+  await catchForm.getByLabel('Težina (kg)').fill('1,250')
+  await catchForm.getByLabel('Dužina (cm)').fill('47,5')
+  await catchForm.getByLabel('Vraćena u vodu').check()
+  await catchForm.getByLabel('Bilješka (opcionalno)').fill('Na varalicu, rano ujutro.')
+  await catchForm.getByRole('button', { name: 'Sačuvaj ulov' }).click()
+  await checkText(catchForm, 'Provjerite obje koordinate ili ih ostavite prazne.')
+  assert.equal(journalRows.length, 0)
+  await catchForm.getByLabel('Geografska dužina').fill('17,24')
+  await catchForm.getByLabel('Fotografije (do 3)').setInputFiles(['riba', 'voda'].map(name =>
+    ({ name: name + '.png', mimeType: 'image/png', buffer: Buffer.from(PIXEL, 'base64') })))
+  await catchForm.locator('img').nth(1).waitFor()
+  await catchForm.getByRole('button', { name: 'Sačuvaj ulov' }).click()
+  await checkText(journal, 'Ulov je sačuvan.')
+  await checkText(journal.locator('article'), '1,25 kg')
+  await checkText(journal.locator('.statistics'), '47,5 cm')
+  assert.equal(journalRows[0].latitude, 44.71)
+  assert.equal(journalRows[0].photos.length, 2)
+  await journal.getByRole('button', { name: 'Otvori fotografije za Pastrmka' }).click()
+  const gallery = journal.getByRole('dialog')
+  await gallery.locator('img').waitFor()
+  await gallery.getByText('Sljedeća').click()
+  await checkText(gallery, '2 / 2')
+  await gallery.getByText('Zatvori').click()
+  await journal.getByText('Uredi', { exact: true }).click()
+  await catchForm.getByText('Ukloni', { exact: true }).first().click()
+  await catchForm.getByText('Ukloni', { exact: true }).click()
+  await catchForm.getByLabel('Težina (kg)').fill('1,42')
+  await catchForm.getByRole('button', { name: 'Sačuvaj ulov' }).click()
+  await checkText(journal.locator('article'), '1,42 kg')
+  assert.equal(journalRows[0].photos.length, 0)
+  await journal.getByLabel('Godina ulova').selectOption('2024')
+  await checkText(journal.locator('article'), 'Pastrmka')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.setViewportSize({ width: 360, height: 1160 })
+  await page.screenshot({ path: '../.cache/catch-journal-mobile.png', fullPage: true })
+  await page.setViewportSize({ width: 1350, height: 920 })
+  await page.screenshot({ path: '../.cache/catch-journal-desktop.png', fullPage: true })
+  await page.setViewportSize({ width: 320, height: 640 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.setViewportSize({ width: 360, height: 800 })
+  await journal.getByText('Obriši', { exact: true }).click()
+  await journal.getByText('Odustani', { exact: true }).click()
+  assert.equal(journalRows.length, 1)
+  await journal.getByText('Obriši', { exact: true }).click()
+  await journal.getByText('Potvrdi brisanje').click()
+  await checkText(journal, 'Zabilježite prvi ulov')
+  assert.equal(journalRows.length, 0)
+  console.log('PASS: angler catch journal on a phone, photos, coordinates, statistics, edit and confirmed deletion')
   contextMode = 'admin'
   calls.length = 0
   await page.setViewportSize({ width: 1440, height: 1100 })
@@ -2589,8 +2694,8 @@ try {
   assert.ok(await bell.evaluate(button => button === document.activeElement))
   assert.deepEqual(await identityChoices(page), [], 'An angler has no role of an association to choose')
   assert.equal(await page.getByRole('button', { name: 'Administracija', exact: true }).count(), 0, 'An angler has no administration')
-  assert.deepEqual(await page.locator('.workspace-tabs button').allTextContents(), ['Početna', 'Moje dozvole', 'Moji zahtjevi', 'Moja članstva'])
-  assert.ok(await page.locator('.workspace-tabs').evaluate(nav => nav.scrollWidth <= nav.clientWidth), 'All four tabs fit on a phone')
+  assert.deepEqual(await page.locator('.workspace-tabs button').allTextContents(), ['Početna', 'Moje dozvole', 'Moji zahtjevi', 'Moja članstva', 'Dnevnik ulova'])
+  assert.ok(await page.locator('.workspace-tabs').evaluate(nav => nav.scrollWidth <= nav.clientWidth), 'All five tabs fit on a phone')
   await page.locator('.workspace-tabs button').first().click()
   await page.locator('.posts.home .post').first().waitFor()
   assert.ok(await page.locator('.posts.home .post-association button').count() > 0, 'An angler opens an association to ask it for a permit')

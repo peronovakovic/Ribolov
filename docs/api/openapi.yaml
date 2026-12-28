@@ -4950,6 +4950,129 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
       description: Prijavljeni korisnik bez poziva udruženja upisuje svoje podatke (OSO-02). Uloga se ne šalje jer je nalog još nema. Nastaje osoba nepotvrđenog identiteta, povezana s nalogom; email se uzima iz naloga. Identitet potvrđuje udruženje. Mogući dupli upis se ne otkriva podnosiocu.
+  /api/v1/portal/catches:
+    get:
+      operationId: listOwnCatches
+      summary: Privatni dnevnik i statistika svih vlastitih ulova za izabranu godinu
+      description: Bez godine uključuje cijeli dnevnik. Na stranici je do 12 zapisa od najnovijeg. Odgovori se ne keširaju.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - {name: year, in: query, schema: {type: integer, minimum: 1}}
+      - {name: page, in: query, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+      responses:
+        '200':
+          description: Ulovi sa identifikatorima privatnih fotografija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatchJournal'
+        '400': {description: Neispravna godina, stranica ili uloga}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potreban je vlastiti aktivni profil ribolovca}
+    post:
+      operationId: addOwnCatch
+      summary: Unos jednog ulova
+      description: Za novi ulov version je null, a keepPhotos je prazna lista.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatchInput'
+      responses:
+        '201':
+          description: Sačuvan zapis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatchItem'
+        '400': {description: Neispravni podaci ili nedostaje uloga}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Nije potvrđena vlastita uloga ribolovca ili nedostaje CSRF zaštita}
+  /api/v1/portal/catches/{id}:
+    put:
+      operationId: editOwnCatch
+      summary: Izmjena vlastitog ulova i pripadajućih fotografija
+      description: Pošaljite važeću verziju zapisa. Ranije fotografije izostavljene iz keepPhotos se brišu.
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatchInput'
+      responses:
+        '200':
+          description: Izmijenjen zapis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatchItem'
+        '400': {description: Neispravni podaci ili nedostaje uloga}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Nije potvrđena vlastita uloga ribolovca ili nedostaje CSRF zaštita}
+        '404': {description: Ulov nije dostupan}
+        '409': {description: Zapis je izmijenjen u međuvremenu}
+    delete:
+      operationId: deleteOwnCatch
+      summary: Brisanje ulova i svih njegovih fotografija
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - $ref: '#/components/parameters/CsrfToken'
+      - {name: version, in: query, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Obrisani ulov
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        '400': {description: Neispravni podaci ili nedostaje uloga}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Nije potvrđena vlastita uloga ribolovca ili nedostaje CSRF zaštita}
+        '404': {description: Ulov nije dostupan}
+        '409': {description: Zapis je izmijenjen u međuvremenu}
+  /api/v1/portal/catches/{id}/photos/{photo}:
+    get:
+      operationId: getOwnCatchPhoto
+      summary: Fotografija iz vlastitog dnevnika
+      security:
+      - webSession: []
+      parameters:
+      - $ref: '#/components/parameters/AnglerContext'
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: photo, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: JPEG bez izvornih metapodataka
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '400': {description: Neispravan identifikator ili nedostaje uloga}
+        '401': {description: Potrebna je prijava}
+        '403': {description: Potreban je vlastiti aktivni profil ribolovca}
+        '404': {description: Ulov ili fotografija nisu dostupni}
   /api/v1/portal/notifications:
     get:
       operationId: listOwnNotifications
@@ -10224,6 +10347,71 @@ components:
         phone: {type: [string, 'null']}
         identityStatus:
           $ref: '#/components/schemas/IdentityStatus'
+    CatchFields:
+      type: object
+      required: [caughtOn, species, spot, released]
+      properties:
+        caughtOn: {type: string, format: date, description: Najkasnije danas u zoni Europe/Sarajevo}
+        species: {type: string, minLength: 1, maxLength: 80}
+        spot: {type: string, minLength: 1, maxLength: 160, description: Privatni opis mjesta}
+        latitude: {type: [number, 'null'], minimum: -90, maximum: 90, description: Obje koordinate ili nijedna}
+        longitude: {type: [number, 'null'], minimum: -180, maximum: 180}
+        weightKg: {type: [number, 'null'], exclusiveMinimum: 0, exclusiveMaximum: 10000, multipleOf: 0.001}
+        lengthCm: {type: [number, 'null'], exclusiveMinimum: 0, exclusiveMaximum: 10000, multipleOf: 0.1}
+        released: {type: boolean, description: Riba je vraćena u vodu}
+        note: {type: [string, 'null'], maxLength: 1000}
+    CatchInput:
+      allOf:
+      - $ref: '#/components/schemas/CatchFields'
+      - type: object
+        description: Najviše tri fotografije ukupno. Za izmjenu pošaljite posljednju verziju.
+        required: [keepPhotos, newPhotos]
+        properties:
+          version: {type: [integer, 'null'], format: int64}
+          keepPhotos:
+            type: array
+            maxItems: 3
+            uniqueItems: true
+            items: {type: string, format: uuid}
+          newPhotos:
+            type: array
+            maxItems: 3
+            items: {type: string, contentEncoding: base64, contentMediaType: image/jpeg, description: JPEG do 1048576 bajtova i 1600 piksela po stranici}
+    CatchItem:
+      allOf:
+      - $ref: '#/components/schemas/CatchFields'
+      - type: object
+        required: [id, version, photos]
+        properties:
+          id: {type: string, format: uuid}
+          version: {type: integer, format: int64}
+          photos:
+            type: array
+            maxItems: 3
+            items: {type: string, format: uuid}
+    CatchJournal:
+      type: object
+      required: [today, years, stats, items, page, hasNext]
+      properties:
+        today: {type: string, format: date}
+        years: {type: array, items: {type: integer}}
+        stats:
+          type: object
+          required: [count, released, speciesCount, totalKg, heaviestKg, longestCm]
+          properties:
+            count: {type: integer, format: int64}
+            released: {type: integer, format: int64}
+            speciesCount: {type: integer, format: int64}
+            totalKg: {type: [number, 'null']}
+            heaviestKg: {type: [number, 'null']}
+            longestCm: {type: [number, 'null']}
+        items:
+          type: array
+          maxItems: 12
+          items:
+            $ref: '#/components/schemas/CatchItem'
+        page: {type: integer}
+        hasNext: {type: boolean}
     AnglerInbox:
       type: object
       required: [unread, items]

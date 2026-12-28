@@ -30,7 +30,7 @@ Do portala se dolazi na dva načina:
 Za oba načina važi:
 
 - Povezivanje ili otvaranje profila nalogu dodjeljuje ulogu ribolovca. Ta uloga ne pripada nijednom udruženju.
-- Ribolovac se prijavljuje na „Početnu”. U navigaciji su „Moje dozvole”, „Moji zahtjevi” i „Moja članstva”. Svaki ekran učitava podatke zasebno, pa greška pri čitanju zahtjeva ne sakriva važeću dozvolu.
+- Ribolovac se prijavljuje na „Početnu”. U navigaciji su „Moje dozvole”, „Moji zahtjevi”, „Moja članstva” i „Dnevnik ulova”. Svaki ekran učitava podatke zasebno, pa greška pri čitanju zahtjeva ne sakriva važeću dozvolu.
 - Na početnoj su QR važeće dozvole, zabrane, prečica za novi zahtjev i najbliži rok uplate među učitanim zahtjevima za dozvole. Za slanje zahtjeva s ulogom u udruženju korisnik u meniju bira privatni profil.
 - Nalog s ulogom ribolovca koji ne predstavlja nijednu osobu može sam otvoriti profil ribolovca. Poslije prekida veze to nije moguće; za novo povezivanje javlja se udruženju.
 
@@ -43,6 +43,22 @@ Za oba načina važi:
 3. Profil ništa ne dokazuje o identitetu: osoba počinje kao neprovjerena. Identitet lično provjerava udruženje, prije odobravanja prvog zahtjeva.
 4. Udruženje dobija pristup novom profilu tek kad mu ribolovac pošalje zahtjev za [dozvolu](Zahtjevi_za_dozvole.md#zahtjev-ribolovca) ili [članstvo](#moja-clanstva). Pregled cijene ne uvodi osobu u evidenciju udruženja.
 5. Nalog otvara najviše jedan profil. Osoba koju je već evidentiralo udruženje ne preuzima se ovim putem, nego samo pozivom.
+
+<a id="dnevnik-ulova"></a>
+
+## Dnevnik ulova
+
+U privatnom profilu odaberite **Dnevnik ulova → Novi ulov**. Svaki zapis predstavlja jednu ribu. Unesite vrstu, datum i opis mjesta pa označite je li riba vraćena u vodu ili zadržana. Vrstu možete odabrati među prijedlozima ili upisati svoju. Datum može biti najkasnije današnji prema vremenu u Sarajevu.
+
+Mjesto je lični opis i može biti van javnog kataloga voda. Ako želite, upišite obje koordinate ili izaberite **Upiši trenutnu lokaciju**. Preglednik tada traži pristup lokaciji uređaja ako ga još nema. Uskraćivanje pristupa ne sprečava unos ulova. Koordinate možete ukloniti pražnjenjem oba polja.
+
+Težinu unesite u kilogramima do tri decimale, a dužinu u centimetrima do jedne decimale. Prihvaćeni su zarez i tačka. Neizmjerene vrijednosti ostavite prazne. Možete dodati bilješku i do tri fotografije. Preglednik prihvata JPEG, PNG i WebP do 15 MB po datoteci i priprema manji JPEG prije slanja. Server provjerava dimenzije i sadržaj te ponovo kodira fotografiju bez izvornih metapodataka. Dodirnite fotografiju za uvećani prikaz.
+
+Lista prikazuje po 12 ulova, od najnovijeg. **Lična statistika** prikazuje broj ulova, broj vrsta, koliko je riba vraćeno u vodu, zbir upisanih težina te najtežu i najdužu ribu. Izbor godine važi za cijelu listu i statistiku. Ako mjera nije zabilježena ni za jednu ribu, prikazuje se crtica. Pri brojanju vrsta zanemaruju se velika i mala slova. Različiti nazivi iste vrste računaju se zasebno.
+
+**Uredi** služi za promjene podataka i fotografija. **Obriši** traži dodatnu potvrdu i trajno uklanja zapis i pripadajuće fotografije iz dnevnika. Dnevnik je privatan. Podaci se ne objavljuju na početnoj stranici ni u javnom profilu i ne ulaze u evidenciju kontrola.
+
+Migracija V040 uvodi tabele `journal.catch_entry` i `journal.catch_photo`. Zapisi pripadaju konkretnoj vezi naloga i osobe. Prekid te veze ukida pristup i nova veza ne nasljeđuje stare zapise. Svaki poziv na `/api/v1/portal/catches`, uključujući preuzimanje fotografije, traži vlastitu aktivnu ulogu ribolovca. PostgreSQL primjenjuje RLS na obje tabele. Izmjene i brisanje traže važeću verziju zapisa i CSRF token.
 
 ## Moje dozvole
 

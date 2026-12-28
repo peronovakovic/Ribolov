@@ -101,6 +101,10 @@ class SecurityConfiguration {
                                 "/api/v1/permit-products/**", "/api/v1/fishing-bans/**", "/api/v1/permit-requests/**", "/api/v1/permits/**",
                                 "/api/v1/inspections/**").authenticated()
                         // The angler's own records; the module requires the caller's own angler role.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/catches", "/api/v1/portal/catches/*/photos/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/catches").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/portal/catches/*").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/portal/catches/*").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/notifications").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/portal/notifications/read").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/permits").authenticated()

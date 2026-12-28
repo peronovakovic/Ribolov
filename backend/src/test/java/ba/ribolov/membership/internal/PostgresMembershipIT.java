@@ -1,6 +1,7 @@
 package ba.ribolov.membership.internal;
 
 import ba.ribolov.inbox.internal.AnglerInbox;
+import ba.ribolov.journal.internal.CatchJournal;
 import ba.ribolov.inbox.internal.AnglerEmailDelivery;
 import ba.ribolov.notifications.api.EmailDelivery;
 import ba.ribolov.access.api.OperationalAccess;
@@ -70,6 +71,7 @@ class PostgresMembershipIT {
     @Autowired PersonRegistry people;
     @Autowired DataSource runtime;
     @Autowired AnglerInbox inbox;
+    @Autowired CatchJournal journal;
     @Autowired AnglerEmailDelivery delivery;
     @Autowired ApplicationEventPublisher events;
     @MockitoBean EmailDelivery mail;
@@ -117,6 +119,7 @@ class PostgresMembershipIT {
                     try (var rows = q.executeQuery()) { while (rows.next()) persons.add(rows.getObject(1, UUID.class)); }
                 }
                 for (UUID person : persons) {
+                    execute("DELETE FROM journal.catch_entry WHERE account_id IN (SELECT id FROM people.person_account WHERE person_id = ?)", person);
                     execute("DELETE FROM people.person_account WHERE person_id = ?", person);
                     execute("DELETE FROM people.person_event WHERE person_id = ?", person);
                     execute("DELETE FROM people.person_registration WHERE person_id = ?", person);
@@ -134,6 +137,57 @@ class PostgresMembershipIT {
                 .claim("email", email).claim("email_verified", verified).build();
         var login = new TestingAuthenticationToken(new DefaultOidcUser(List.of(), token), null, "ROLE_USER");
         events.publishEvent(new InteractiveAuthenticationSuccessEvent(login, getClass()));
+    }
+
+    @Test
+    void journalAndPhotosArePrivateEvenForStaffAndEnforcedByRuntimePolicies() throws Exception {
+        UUID member = user("Ribolovac"), role = role(member, null, "ANGLER");
+        UUID person = person(operatorA, operatorARole, "Marko", "Marić");
+        UUID link = UUID.randomUUID();
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", link, person, member);
+        UUID second = user("Drugi"), secondRole = role(second, null, "ANGLER");
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
+                UUID.randomUUID(), person(operatorA, operatorARole, "Ivan", "Ivić"), second);
+        var caller = new PortalAccounts.Caller(ISSUER, member.toString(), null, false, "Marko");
+        var other = new PortalAccounts.Caller(ISSUER, second.toString(), null, false, "Ivan");
+        var jpeg = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, 1), "jpeg", jpeg);
+        var input = new CatchJournal.Input(null, LocalDate.of(2024, 4, 5), "Šaran", "Kod mosta", 44.2, 17.1,
+                new java.math.BigDecimal("0.560"), null, true, null, List.of(), List.of(Base64.getEncoder().encodeToString(jpeg.toByteArray())));
+        var entry = journal.save(caller, role, null, input);
+        var photo = entry.photos().getFirst();
+        var secondFish = journal.save(caller, role, null, new CatchJournal.Input(null, input.caughtOn(),
+                "šaran", "Kod vrbe", null, null, null, null, true, null, List.of(), List.of()));
+        var stats = journal.overview(caller, role, 2024, 0).stats();
+        assertThat(stats.totalKg()).isEqualByComparingTo("0.56");
+        assertThat(stats.count()).isEqualTo(2);
+        assertThat(stats.speciesCount()).isOne();
+        journal.delete(caller, role, secondFish.id(), secondFish.version());
+        assertThat(journal.photo(caller, role, entry.id(), photo)).isNotEmpty();
+        assertThat(journal.overview(other, secondRole, null, 0).items()).isEmpty();
+        assertThatThrownBy(() -> journal.photo(other, secondRole, entry.id(), photo)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> journal.delete(other, secondRole, entry.id(), 0)).isInstanceOf(EntityNotFoundException.class);
+        try (Connection c = runtime.getConnection(); var sql = c.createStatement()) {
+            c.setAutoCommit(false);
+            for (var actor : List.of(List.of(operatorA, operatorARole), List.of(second, secondRole))) {
+                operational(c, actor.get(0), actor.get(1));
+                assertThat(count(c, "SELECT count(*) FROM journal.catch_entry WHERE id = '" + entry.id() + "'")).isZero();
+                assertThat(count(c, "SELECT count(*) FROM journal.catch_photo WHERE id = '" + photo + "'")).isZero();
+                assertThat(sql.executeUpdate("DELETE FROM journal.catch_entry WHERE id = '" + entry.id() + "'")).isZero();
+                assertSqlState("42501", () -> sql.executeUpdate("INSERT INTO journal.catch_photo VALUES (gen_random_uuid(), '"
+                        + entry.id() + "', 2, 'x')"));
+                c.rollback();
+            }
+            operational(c, member, role);
+            assertSqlState("23514", () -> sql.executeUpdate("UPDATE journal.catch_entry SET weight_kg = -1 WHERE id = '" + entry.id() + "'"));
+            c.rollback();
+        }
+        var edited = journal.save(caller, role, entry.id(), new CatchJournal.Input(entry.version(), input.caughtOn(),
+                "Klen", "Kod vrbe", null, null, null, null, true, null, entry.photos(), List.of()));
+        assertThat(edited.version()).isEqualTo(1);
+        assertThat(edited.photos()).containsExactly(photo);
+        journal.delete(caller, role, entry.id(), edited.version());
+        assertThat(count(owner, "SELECT count(*) FROM journal.catch_photo WHERE id = '" + photo + "'")).isZero();
     }
 
     @Test
