@@ -22,24 +22,43 @@ const loading = ref(true)
 const error = ref('')
 const reauthenticate = ref(false)
 const printing = ref<OwnPermit>()
+const downloading = ref<string>()
+const downloadError = ref<string>()
 let request: AbortController | undefined
 
 const current = computed(() => (overview.value?.permits ?? []).filter(own => own.permit.state === 'VALID' || own.permit.state === 'UPCOMING')
   .sort((a, b) => Number(b.permit.state === 'VALID') - Number(a.permit.state === 'VALID')))
 const past = computed(() => overview.value?.permits.filter(own => own.permit.state === 'EXPIRED' || own.permit.state === 'REVOKED') ?? [])
 
-async function refresh() {
+async function refresh(downloadId?: string) {
+  if (downloading.value) return
   request?.abort()
   request = new AbortController()
   loading.value = true; error.value = ''; reauthenticate.value = false
+  downloading.value = downloadId
+  downloadError.value = undefined
   const signal = request.signal
   try {
-    overview.value = await loadOwnPermits(props.context.id, signal)
+    const latest = await loadOwnPermits(props.context.id, signal)
+    if (signal.aborted) return
+    overview.value = latest
+    if (!downloadId) return
+    const document = current.value.find(item => item.permit.id === downloadId)
+    if (!document) {
+      error.value = 'Dozvola više nije dostupna za preuzimanje. Pregled je osvježen.'
+      return
+    }
+    try {
+      const { downloadPermit } = await import('../shared/portalPdf')
+      await downloadPermit(document, latest.checkedAt, signal)
+    } catch {
+      if (!signal.aborted) downloadError.value = downloadId
+    }
   } catch (cause) {
     if (signal.aborted) return
     error.value = cause instanceof Error ? cause.message : 'Dozvole trenutno nisu dostupne.'
     reauthenticate.value = cause instanceof ApiError && cause.reauthenticate
-  } finally { if (!signal.aborted) loading.value = false }
+  } finally { if (!signal.aborted) { loading.value = false; downloading.value = undefined } }
 }
 async function print(own: OwnPermit) {
   printing.value = own
@@ -59,17 +78,17 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
 <template>
   <section class="angler" aria-labelledby="angler-heading">
     <div class="section-heading"><h2 id="angler-heading">Moje dozvole</h2>
-      <button class="text-button" :disabled="loading" @click="refresh">Osvježi</button>
+      <button class="text-button" :disabled="loading" @click="refresh()">Osvježi</button>
     </div>
     <p v-if="loading && !overview" role="status">Učitavanje dozvola…</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>
-      <button v-else class="secondary" @click="refresh">Pokušaj ponovo</button></div>
+      <button v-else class="secondary" @click="refresh()">Pokušaj ponovo</button></div>
 
     <template v-if="overview">
       <template v-if="!overview.holder">
         <div class="admin-notice"><p>Vaš nalog još nije povezan s evidencijom ribolovca.</p></div>
-        <AnglerProfileForm @opened="refresh" />
+        <AnglerProfileForm @opened="refresh()" />
       </template>
       <template v-else>
         <p class="scope-label">{{ overview.holder.firstName }} {{ overview.holder.lastName }} · rođen/a {{ calendarDate(overview.holder.birthDate) }}</p>
@@ -103,7 +122,13 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
             <ul><li v-for="item in own.bans" :key="item.area.id + item.from">{{ banLine(item) }}</li></ul>
           </div>
           <p v-if="own.terms" class="permit-terms"><strong>Uslovi:</strong> {{ own.terms }}</p>
-          <button type="button" class="secondary" @click="print(own)">Štampaj dokument</button>
+          <p v-if="downloadError === own.permit.id" role="alert" class="error-text">PDF nije pripremljen. Pokušajte ponovo.</p>
+          <div class="document-actions">
+            <button type="button" class="primary compact" :disabled="loading" @click="refresh(own.permit.id)">
+              {{ downloading === own.permit.id ? 'Priprema PDF-a…' : 'Preuzmi PDF' }}
+            </button>
+            <button type="button" class="secondary compact" :disabled="loading" @click="print(own)">Štampaj dokument</button>
+          </div>
         </article>
 
         <details v-if="past.length" class="angler-past">

@@ -1,14 +1,10 @@
 <script setup lang="ts">
 import { shiftDate } from '../shared/api/membership'
 import { calendarDate } from '../shared/api/people'
-import { portalTime } from '../shared/api/portal'
-import type { CardStatus, MembershipCardData } from '../shared/api/portal'
+import { cardStatusLabels, portalTime } from '../shared/api/portal'
+import type { MembershipCardData } from '../shared/api/portal'
 
 defineProps<{ card: MembershipCardData }>()
-const labels: Record<CardStatus, string> = {
-  ACTIVE: 'Aktivno', INACTIVE: 'Neaktivno', UPCOMING: 'Još nije počelo',
-  EXPIRED: 'Isteklo', SUSPENDED: 'Suspendovano', TERMINATED: 'Prekinuto'
-}
 </script>
 
 <template>
@@ -43,7 +39,7 @@ const labels: Record<CardStatus, string> = {
           <svg v-if="card.status === 'ACTIVE'" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="8" cy="8" r="8" fill="currentColor"/><path d="m4.5 8 2.2 2.2L11.5 5.6" fill="none" stroke="white" stroke-width="1.8"/>
           </svg>
-          {{ labels[card.status] }}
+          {{ cardStatusLabels[card.status] }}
         </dd></div>
         <div class="card-period"><dt>Period članstva</dt><dd>{{ calendarDate(card.startDate) }} – {{ calendarDate(shiftDate(card.endDate, -1)) }}</dd></div>
       </dl>

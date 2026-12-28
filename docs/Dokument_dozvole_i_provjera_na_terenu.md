@@ -83,7 +83,7 @@ Ovo je dogovoreni najmanji tok koji se može isprobati. Sljedeće je namjerno po
 - **Dozvole svog udruženja.** Ribočuvar vidi dozvolu svog udruženja i kada ne pokriva njegovo područje, pa dobija presudu „Ne pokriva područje”. Dozvola drugog udruženja prijavljuje se kao nepostojeća.
 - **Bez ograničenja ručnog unosa.** Ograničenje broja upita protiv masovnog pretraživanja (API-02) još ne postoji. Ribočuvar bi nizom brojeva mogao vidjeti nosioce dozvola svog udruženja.
 - **Bez fotografije.** Nosilac se upoređuje s ličnim dokumentom po imenu i datumu rođenja.
-- **Dokument štampa preglednik.** PDF za preuzimanje i slanje e-poštom (DOZ-13, KP-34) nisu urađeni.
+- **Kopije dozvole (DOZ-13).** Službenik i ribolovac mogu štampati dokument u pregledniku. Ribolovac u [portalu preuzima PDF](Portal_ribolovca.md#preuzimanje-pdf) s istim brojem i QR kodom. Kopija se može pokazati bez mreže, a važenje provjerava ribočuvar na serveru.
 
 ## Model i granice modula
 
@@ -141,7 +141,7 @@ Demo podaci za probu ovog toka opisani su u [VPS uputstvu](../infra/vps/README.m
 - GPS prijedlog lokacije (PRO-02).
 - Zapis kontrole i nalaza (PRO-03). Urađeno 15.12.2026. kao [zapis kontrole](Zapis_kontrole.md).
 - Fotografija nosioca (PRO-01, DOZ-13).
-- PDF dozvole, preuzimanje iz portala i slanje e-poštom (DOZ-13, KP-34).
+- Obavještenje o izdatoj dozvoli e-poštom s vezom za prijavu (API-05, KP-34).
 - Ribolovac koji sam vidi i pokazuje svoju dozvolu u portalu. Urađeno 15.12.2026. kao [portal ribolovca](Portal_ribolovca.md).
 
 ## Provjera

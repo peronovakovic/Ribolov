@@ -1,7 +1,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import jsQRModule from 'jsqr'
 import { encode } from 'uqr'
@@ -27,6 +27,7 @@ const wardenPermit = { id: uuid(700), number: '2026-000777', state: 'VALID', hol
 const anglerRole = uuid(710)
 const anglerContexts = [{ id: anglerRole, role: 'ANGLER', organization: null, validFrom: date, validUntil: null, areas: [] }]
 let anglerLinked = false
+let revokedOnDownload = false
 const notices = []
 let inboxFailure = false
 let readFailure = false
@@ -43,7 +44,8 @@ const ownPermits = () => contextMode === 'newcomer' ? { holder: ownProfile && ((
   identityStatus: people.find(person => person.id === portalPersonId).identityStatus }))(ownProfile), permits: [], checkedAt: date } : anglerLinked ? {
   holder: { firstName: 'Jelena', lastName: 'Kovačević', birthDate: '1992-01-27', identityStatus: 'VERIFIED' },
   permits: [
-    { permit: wardenPermit, issuer: org.name, terms: 'Ribolov s obale.', revocationReason: null, replaces: { id: uuid(711), number: '2026-000700' },
+    { permit: revokedOnDownload ? { ...wardenPermit, state: 'REVOKED', revokedAt: date } : wardenPermit,
+      issuer: org.name, terms: 'Ribolov s obale.', revocationReason: revokedOnDownload ? 'Naknadni opoziv' : null, replaces: { id: uuid(711), number: '2026-000700' },
       replacedBy: null, bans: [{ area: { id: areaId, name: 'Vrbas – gornji tok' }, from: date, until: null, reason: 'Mrijest mladice' }] },
     { permit: { ...wardenPermit, id: uuid(711), number: '2026-000700', state: 'REVOKED', holder: 'Jelena Kovač', revokedAt: date },
       issuer: org.name, terms: 'Ribolov s obale.', revocationReason: 'Ispravka prezimena', replaces: null,
@@ -261,6 +263,20 @@ try {
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + cameraVideo] })
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, timezoneId: 'Europe/Sarajevo', permissions: ['camera'] })
+  const downloads = []
+  page.on('download', file => downloads.push(file.suggestedFilename()))
+  async function downloadPdf(container, name) {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      container.getByRole('button', { name: 'Preuzmi PDF', exact: true }).click(),
+    ])
+    assert.equal(file.suggestedFilename(), name)
+    const path = resolve('../.cache', name)
+    await file.saveAs(path)
+    const pdf = await readFile(path)
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-')
+    assert.ok(pdf.subarray(-16).includes('%%EOF'))
+  }
   page.on('pageerror', e => errors.push(e.message))
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     try {
@@ -2550,8 +2566,18 @@ try {
   assert.ok((await page.locator('.print-sheet .permit-document').innerText()).includes(wardenPermit.number))
   await page.emulateMedia({ media: 'screen' })
   assert.ok(calls.filter(call => call.resource === 'portal/permits').every(call => call.context === anglerRole))
+  const readsBeforePermit = calls.filter(call => call.resource === 'portal/permits').length
+  assert.equal(await page.getByRole('button', { name: 'Preuzmi PDF' }).count(), 1, 'No download for archived permits')
+  await downloadPdf(own, 'dozvola-' + wardenPermit.number + '.pdf')
+  assert.ok(calls.filter(call => call.resource === 'portal/permits').length > readsBeforePermit)
   await page.screenshot({ path: '../.cache/angler-permits-mobile.png', fullPage: true })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The angler portal fits a phone')
+  revokedOnDownload = true
+  await own.getByRole('button', { name: 'Preuzmi PDF' }).click()
+  await checkText(page, 'Dozvola više nije dostupna za preuzimanje. Pregled je osvježen.')
+  assert.equal(await page.getByRole('button', { name: 'Preuzmi PDF' }).count(), 0)
+  assert.equal(downloads.length, 1, 'A revoked permit is not downloaded from the earlier preview')
+  revokedOnDownload = false
 
   // DOZ-04 on a phone: a user without any role finds an association, opens the angler profile and asks for a permit.
   contextMode = 'newcomer'
@@ -2807,6 +2833,9 @@ try {
   await checkText(memberDialog, 'Aktivno')
   assert.ok(await memberDialog.evaluate(el => el.scrollWidth <= el.clientWidth), 'Card fits a phone')
   await page.screenshot({ path: '../.cache/member-card-mobile.png' })
+  const readsBeforePdf = cardReads
+  await downloadPdf(memberDialog, 'clanska-kartica-00003741-' + thisYear + '.pdf')
+  assert.ok(cardReads > readsBeforePdf, 'Downloading verifies the membership again')
   await page.evaluate(() => { window.print = () => { window.cardPrinted = true } })
   const readsBeforePrint = cardReads
   await memberDialog.getByRole('button', { name: 'Štampaj karticu' }).click()
@@ -2822,8 +2851,11 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await checkText(memberDialog, 'Suspendovano')
   cardUnavailable = true
-  await memberDialog.getByRole('button', { name: 'Osvježi' }).click()
+  await memberDialog.getByRole('button', { name: 'Preuzmi PDF' }).click()
   await checkText(memberDialog, 'Kartica trenutno nije dostupna.')
+  assert.equal(downloads.length, 2, 'A failed check never downloads the cached card')
+  assert.equal(await memberDialog.getByRole('button', { name: 'Preuzmi PDF' }).count(), 0)
+  console.log('PASS: downloaded permit and membership PDFs, verified fresh data, blocked stale copies')
   assert.equal(await memberDialog.locator('.member-card').count(), 0)
   assert.equal(await page.locator('.print-sheet .member-card').count(), 0)
   cardUnavailable = false

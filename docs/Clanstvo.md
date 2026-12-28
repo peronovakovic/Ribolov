@@ -1,6 +1,6 @@
 # Članstvo, kategorije i cjenovnik
 
-Udruženje vodi članstva osoba iz [evidencije osoba](Osobe.md) po sezonama i kategorijama. Obaveza i uplata članarine opisane su u dokumentu [Evidencija članarine](Clanarina.md). Ribolovac za odobrenu sezonu može prikazati i štampati [člansku karticu](Portal_ribolovca.md#clanska-kartica).
+Udruženje vodi članstva osoba iz [evidencije osoba](Osobe.md) po sezonama i kategorijama. Obaveza i uplata članarine opisane su u dokumentu [Evidencija članarine](Clanarina.md). Ribolovac za odobrenu sezonu može prikazati [člansku karticu](Portal_ribolovca.md#clanska-kartica), preuzeti je kao PDF ili je štampati.
 
 ## Član i osoba
 

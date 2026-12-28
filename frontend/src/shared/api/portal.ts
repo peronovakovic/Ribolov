@@ -66,6 +66,10 @@ export interface OwnMembership {
   contactPhone: string | null; canVisit: boolean; withdrawable: boolean; memberNumber: string | null
 }
 export type CardStatus = 'ACTIVE' | 'INACTIVE' | 'UPCOMING' | 'EXPIRED' | 'SUSPENDED' | 'TERMINATED'
+export const cardStatusLabels: Record<CardStatus, string> = {
+  ACTIVE: 'Aktivno', INACTIVE: 'Neaktivno', UPCOMING: 'Još nije počelo',
+  EXPIRED: 'Isteklo', SUSPENDED: 'Suspendovano', TERMINATED: 'Prekinuto'
+}
 export interface MembershipCardData {
   holder: string; organizationName: string; memberNumber: string; category: string
   startDate: string; endDate: string; status: CardStatus; generatedAt: string

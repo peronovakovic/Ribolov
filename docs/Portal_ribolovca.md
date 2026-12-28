@@ -38,13 +38,24 @@ Za oba načina važi:
    - područjima, početkom i krajem važenja i trajanjem;
    - zabranama ribolova na njenim područjima;
    - uslovima korištenja;
-   - dugmetom „Štampaj dokument”.
+   - opcijama „Preuzmi PDF” i „Štampaj dokument”.
 3. Zabrana se prikazuje ako djeluje od sada, odnosno od početka buduće dozvole, do kraja njenog važenja. Kartica tada kaže da se na tom području ne lovi ni s ovom dozvolom.
 4. Istekle i opozvane dozvole su sklopljene pod „Ranije dozvole”, bez QR koda. Opozvana nosi trenutak i razlog opoziva, a zamijenjena i broj dozvole koja ju je zamijenila (DOZ-12).
 5. „Štampaj dokument” štampa isti [dokument dozvole](Dokument_dozvole_i_provjera_na_terenu.md#dokument-dozvole) koji štampa službenik.
 6. Ispod dozvola piše da QR sadrži samo broj, da važenje provjerava ribočuvar u sistemu i od kada su podaci servera. „Osvježi” ih ponovo učitava.
 
-Ribolovac vidi do 100 posljednjih dozvola svih udruženja. Ekran prvo prikazuje važeće dozvole pa buduće, a ranije dozvole su sklopljene. Vrijeme na portalu i štampanom dokumentu je u zoni Europe/Sarajevo.
+Ribolovac vidi do 100 posljednjih dozvola svih udruženja. Ekran prvo prikazuje važeće dozvole pa buduće, a ranije dozvole su sklopljene. Vrijeme na portalu, u PDF-u i na štampanom dokumentu je u zoni Europe/Sarajevo.
+
+<a id="preuzimanje-pdf"></a>
+
+## Preuzimanje PDF-a
+
+Prije odlaska na vodu otvorite „Moje dozvole” ili [člansku karticu](#clanska-kartica) i izaberite „Preuzmi PDF”. Za preuzimanje je potreban internet jer portal ponovo provjerava podatke na serveru. Ako provjera ne uspije, preuzimanje se zaustavlja. Preglednik priprema dokument na uređaju, bez javne veze za preuzimanje.
+
+- **Dozvola** se preuzima u formatu A4. Dostupne su važeće i buduće dozvole. Svaka kopija nosi isti broj i QR kao štampani dokument. Na svakoj stranici je vrijeme preuzimanja. Ponovnim preuzimanjem ne izdaje se nova dozvola.
+- **Članska kartica** prikazuje status za izabranu sezonu u trenutku provjere. Širina je 85,6 mm, a visina se prilagođava sadržaju.
+
+Bez interneta otvorite sačuvani PDF na telefonu. Kasniji opoziv dozvole, promjene zabrana i promjene članstva neće se prikazati u toj kopiji. Ribočuvar provjerava dozvolu u sistemu.
 
 ## Moji zahtjevi
 
@@ -68,7 +79,7 @@ U „Moja članstva” izaberite udruženje i sezonu pa „Članska kartica”. 
 
 Kartica prikazuje ime i prezime iz evidencije osoba, udruženje, broj, kategoriju, period, status i vrijeme provjere u Sarajevu. Aktivno članstvo zahtijeva odobrenje, tekući period i izmirenu članarinu ili oslobađanje. Kartica razlikuje i neaktivno, buduće, isteklo, suspendovano i prekinuto članstvo. Na kartici nema iznosa, podataka za uplatu, datuma rođenja ni brojeva ličnih dokumenata.
 
-Portal provjerava status pri otvaranju, povratku u prozor, svakih 10 sekundi dok je kartica vidljiva te prije štampe dugmetom „Štampaj karticu”. Ako provjera ne uspije, kartica se skloni do uspješne provjere. Štampa prikazuje samo karticu s vremenom generisanja. Za ribolov je potrebna zasebna dozvola. Kartica nema QR kod.
+Portal provjerava status pri otvaranju, povratku u prozor, svakih 10 sekundi dok je kartica vidljiva te prije preuzimanja PDF-a ili štampe. Ako provjera ne uspije, kartica se skloni do uspješne provjere. „Štampaj karticu” štampa samo karticu s vremenom generisanja. Za ribolov je potrebna zasebna dozvola. Kartica nema QR kod.
 
 ## Obavještenja
 
@@ -101,7 +112,7 @@ Pregled sadrži najviše 100 najnovijih događaja od početka trenutne veze nalo
 
 ## Odluke i pojednostavljenja
 
-- **Samo online.** Portal prikazuje ono što server kaže u trenutku učitavanja. Kopija za rad bez mreže (UI-02) dolazi kasnije. Bez mreže ribolovac pokazuje štampani dokument.
+- **Prikaz bez mreže (UI-02).** Ribolovac može pokazati ranije preuzet PDF ili štampani dokument. Za pristup portalu i provjeru važenja potrebna je veza sa serverom.
 - **QR bez potpisa, kao na papiru.** Snimak ekrana vodi na istu dozvolu i istog nosioca. Autentičnost potvrđuje provjera ribočuvara, a ne QR (OFF-03).
 - **Vrijeme provjere dozvola.** Lista prikazuje stanje u trenutku učitavanja. Dugme „Osvježi” ili izbor obavještenja o opozivu ponovo učitava dozvole. Ribočuvar vidi opoziv odmah pri online provjeri.
 - **Obavještenja u portalu.** Opoziv se vidi u zvoncu (DOZ-11). Slanje e-poštom ostaje zaseban korak.
@@ -172,9 +183,9 @@ Demo podaci prave nalog `demo.ribolovac@ribolov.local`, povezan s osobom Jelena 
 
 ## Šta nije obuhvaćeno
 
-- Kopija dozvole za rad bez mreže (UI-02) i potpisani QR (OFF-01).
-- PDF dozvole za preuzimanje i slanje e-poštom (DOZ-13, KP-34).
-- Posebno obavještenje o početku važenja buduće dozvole i slanje obavještenja e-poštom.
+- Potpisani QR i provjera ribočuvara bez mreže (OFF-01, OFF-02).
+- Slanje obavještenja o izdatoj dozvoli e-poštom s vezom za prijavu (API-05, KP-34).
+- Posebno obavještenje o početku važenja buduće dozvole.
 - Online plaćanje iz portala.
 - Izmjena vlastitih podataka (OSO-09).
 - Prihvatanje uslova korištenja pri otvaranju profila (OSO-02): tekst uslova još nije određen.
@@ -224,6 +235,8 @@ Browser scenarij, na širini telefona, pokriva:
 - važeću dozvolu čiji QR se čita kao `RIBOLOV:DOZ:1:<broj>`, s nosiocem, područjem i zabranom;
 - sklopljene ranije dozvole, s razlogom opoziva i brojem zamjene, bez QR koda;
 - štampu, pri kojoj se vidi samo dokument;
+- preuzimanje oba PDF-a poslije ponovne provjere na serveru, uz provjeru naziva i formata datoteke,
+- odustajanje od preuzimanja ako je dozvola u međuvremenu opozvana ili provjera članstva ne uspije,
 - širinu stranice, koja ne prelazi širinu ekrana.
 
 Na pravom telefonu i kroz stvarni Keycloak tok još nije isproban. GitHub Actions za ovu izmjenu još nije pokrenut.

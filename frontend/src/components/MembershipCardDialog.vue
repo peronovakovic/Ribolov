@@ -11,22 +11,33 @@ const dialog = ref<HTMLDialogElement>()
 const card = ref<MembershipCardData>()
 const busy = ref(false)
 const error = ref('')
+const downloadError = ref(false)
+const downloading = ref(false)
 const reauthenticate = ref(false)
 let request: AbortController | undefined
 let timer: ReturnType<typeof setInterval> | undefined
 
 // Never substitute data from a previous season or a cached card when verification fails.
-async function refresh(print = false) {
+async function refresh(action?: 'print' | 'pdf') {
   if (busy.value || !dialog.value?.open) return
   const current = request = new AbortController()
   busy.value = true
+  downloading.value = action === 'pdf'
+  if (action) downloadError.value = false
   error.value = ''
   reauthenticate.value = false
   try {
     const snapshot = await loadMembershipCard(props.context, props.id, current.signal)
     if (current.signal.aborted || !dialog.value?.open) return
     card.value = snapshot
-    if (print) {
+    if (action === 'pdf') {
+      try {
+        const { downloadMembershipCard } = await import('../shared/portalPdf')
+        if (dialog.value?.open) await downloadMembershipCard(snapshot, current.signal)
+      } catch {
+        if (!current.signal.aborted) downloadError.value = true
+      }
+    } else if (action === 'print') {
       await nextTick()
       if (dialog.value?.open) window.print()
     }
@@ -36,7 +47,7 @@ async function refresh(print = false) {
     reauthenticate.value = cause instanceof ApiError && cause.reauthenticate
     error.value = cause instanceof Error ? cause.message : 'Provjera članstva nije uspjela.'
   } finally {
-    if (!current.signal.aborted) busy.value = false
+    if (!current.signal.aborted) { busy.value = false; downloading.value = false }
   }
 }
 
@@ -78,11 +89,13 @@ onBeforeUnmount(() => {
       </div>
       <template v-if="card">
         <MembershipCard :card="card" />
-        <button type="button" class="primary compact card-print" :disabled="busy" @click="refresh(true)">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM16 11.5h2"/>
-          </svg>Štampaj karticu
-        </button>
+        <p v-if="downloadError" class="error-text" role="alert">PDF nije pripremljen. Pokušajte ponovo.</p>
+        <div class="document-actions">
+          <button type="button" class="primary compact" :disabled="busy" @click="refresh('pdf')">
+            {{ downloading ? 'Priprema PDF-a…' : 'Preuzmi PDF' }}
+          </button>
+          <button type="button" class="secondary compact" :disabled="busy" @click="refresh('print')">Štampaj karticu</button>
+        </div>
         <Teleport to="body">
           <div class="print-sheet"><MembershipCard :card="card" /></div>
         </Teleport>
@@ -97,9 +110,9 @@ onBeforeUnmount(() => {
 .member-dialog::backdrop{background:rgba(9,36,30,.68)}
 .card-panel{padding:8px 18px 18px}
 .card-toolbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
-.card-toolbar button,.card-print{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
+.card-toolbar button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
 .card-toolbar button{text-decoration:none;font-weight:600}
-.card-print{width:100%;margin-top:16px;gap:10px}
-@media(max-width:400px){.card-panel{padding:4px 12px 12px}.card-print{margin-top:12px}}
+.document-actions{margin-top:16px}
+@media(max-width:400px){.card-panel{padding:4px 12px 12px}.document-actions{margin-top:12px}}
 @media print{.member-dialog,.member-dialog::backdrop{display:none!important}}
 </style>
