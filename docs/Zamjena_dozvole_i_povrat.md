@@ -33,7 +33,7 @@ Povrat je puni povrat jedne uplate za dozvolu. Sistem ne prenosi novac: administ
 | Izvršen | Isplata je evidentirana i obaveza je zatvorena | — |
 | Odbijen | Odbijen uz razlog; uplata ostaje kakva je bila | — |
 
-1. Povrat se traži za odobren i plaćen zahtjev, prije ili poslije izdavanja dozvole. Iznos je uvijek puni iznos uplate.
+1. Povrat se traži za odobren i plaćen zahtjev, prije ili poslije izdavanja dozvole, a od V034 i za istekao zahtjev s uplatom. Iznos je uvijek puni iznos uplate.
 2. Uplata može imati najviše jedan povrat koji nije odbijen (KP-18). Poslije odbijanja može se zatražiti novi povrat.
 3. Dok povrat nije odbijen:
    - dozvola se ne izdaje, a detalji zahtjeva navode taj razlog;
@@ -80,7 +80,7 @@ Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nasta
 - **Koraci povrata koriste verziju, a ne ključ operacije.** Ponovljeno slanje istog koraka dobija 409 i ne upisuje ništa dva puta.
 - **Rijetka utrka oko reference isplate.** Kada dvije isplate istovremeno upisuju istu referencu, baza odbija drugu, a odgovor je opšti 409 umjesto imenovane reference.
 - **Autor i vrijeme su na zapisima.** Zamjene i povrati se ne upisuju u administrativni audit.
-- **Ribolovac se ne obavještava.** Obavještenje o zamjeni, opozivu i povratu dolazi s portalom ribolovca.
+- **Obavještenja ribolovcu.** Zamjena uključuje opoziv starog i izdavanje novog dokumenta. Za te događaje važe [pravila obavještavanja](Portal_ribolovca.md#e-posta). Isto važi za opoziv pri odobrenju povrata.
 
 ## Model i granice modula
 
@@ -181,9 +181,9 @@ Web:
 - Zamjena zbog pogrešnog proizvoda, perioda ili obuhvata; ide preko opoziva, povrata i novog zahtjeva (DOZ-12).
 - Djelimičan povrat i povrat više uplata jedne obaveze (ODL-14).
 - Povrat i korektivni zapis članarine, storno uplate za dozvolu i pregled dozvola pri stornu ili povratu članarine (UPL-06, UPL-08).
-- Preraspodjela uplate na drugi zahtjev i lista plaćenih zahtjeva bez dozvole (UPL-05, KP-44, IZV-01).
+- Preraspodjela uplate na drugi zahtjev (UPL-05). Lista plaćenih zahtjeva bez dozvole uvedena je naknadno; vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md#plaćeno-a-dozvola-nije-izdata).
 - Izvještaji o naplatama, povratima, zamjenama i opozivima (UPL-09, IZV-01).
-- Obavještenje ribolovcu o zamjeni, opozivu i povratu.
+- Zasebno obavještenje ribolovcu o odluci i isplati povrata.
 - Dokument dozvole, kopije i ponovno slanje (DOZ-13).
 - Zamjene i povrati u administrativnom auditu.
 

@@ -101,8 +101,26 @@ class SecurityConfiguration {
                                 "/api/v1/permit-products/**", "/api/v1/fishing-bans/**", "/api/v1/permit-requests/**", "/api/v1/permits/**",
                                 "/api/v1/inspections/**").authenticated()
                         // The angler's own records; the module requires the caller's own angler role.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/favorite-waters").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/portal/favorite-waters/*").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/portal/favorite-waters/*").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/catches", "/api/v1/portal/catches/*/photos/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/catches").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/portal/catches/*", "/api/v1/portal/catches/*/ranking").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/portal/catches/*").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/notifications").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/notifications/read").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/portal/permits").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/memberships", "/api/v1/portal/memberships/*/card").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/memberships", "/api/v1/portal/memberships/preview",
+                                "/api/v1/portal/memberships/*/withdraw").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/profile").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portal/permit-requests", "/api/v1/portal/permit-requests/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/portal/permit-requests", "/api/v1/portal/permit-requests/preview",
+                                "/api/v1/portal/permit-requests/*/withdraw").authenticated()
                         // The web site of associations: every signed-in user reads it, without a role; nothing is written.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/waters", "/api/v1/public/waters/*",
+                                "/api/v1/public/waters/*/conditions").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/site/**").authenticated()
                         // The signed-in user's own profile: read without a role; only the user's own photo is changed.
                         .requestMatchers(HttpMethod.GET, "/api/v1/me/profile", "/api/v1/me/photo", "/api/v1/profiles/*/memberships").authenticated()

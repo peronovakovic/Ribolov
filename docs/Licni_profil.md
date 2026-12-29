@@ -19,7 +19,7 @@ Profil je složen kao na Instagramu: profilna slika je lijevo, desno od nje ime 
 1. **Sliku.** Korisnik je sam postavlja, mijenja i uklanja. Slika je PNG, JPEG ili WebP do 256 KB; vrstu određuje sadržaj fajla, a ne ono što preglednik prijavi. Bez slike se prikazuju inicijali.
 2. **Ime i prezime.** Ako je nalog povezan s osobom (vidi [povezivanje naloga](Osobe.md#povezivanje-naloga)), to je ime osobe kako ga vodi udruženje. Inače je to ime iz prijave.
 3. **Broj objava.** Koliko korisnikovih objava se trenutno prikazuje, npr. „2 objave”.
-4. **Članstvo.** „Član udruženja …” za svako udruženje u kojem osoba danas ima odobreno članstvo. Ako takvog članstva nema, ili nalog nije povezan s osobom, piše „Gost”.
+4. **Članstvo.** „Odobreno članstvo · …” za svako udruženje u kojem osoba danas ima odobreno članstvo. U suprotnom piše „Gost”. Stanje članarine i aktivnost članstva ribolovac vidi u privatnom pregledu [Moja članstva](Portal_ribolovca.md#moja-clanstva).
 
 Ime i članstvo se ne mijenjaju na profilu, jer ih vodi udruženje.
 

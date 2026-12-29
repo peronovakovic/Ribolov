@@ -107,6 +107,7 @@ class PostgresPermitRequestIT {
                 execute("DELETE FROM billing.obligation WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership_event WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership WHERE organization_id = ?", organization);
+                execute("DELETE FROM membership.association_member WHERE registration_id IN (SELECT id FROM people.person_registration WHERE organization_id = ?)", organization);
                 execute("DELETE FROM membership.membership_fee WHERE category_id IN (SELECT id FROM membership.membership_category WHERE organization_id = ?)", organization);
                 execute("DELETE FROM membership.membership_category WHERE organization_id = ?", organization);
                 execute("DELETE FROM rules.fishing_ban WHERE organization_id = ?", organization);
@@ -521,23 +522,27 @@ class PostgresPermitRequestIT {
         });
         assertThatThrownBy(() -> portal.overview(portalCaller(angler), operatorARole)).isInstanceOf(AccessDeniedException.class);
 
-        // The runtime account shows the angler only their own permit, their own person and what the permit names; no other
-        // person, request, payment, staff account or record of B, and it writes nothing.
+        // The runtime account shows the angler their own person, permit, request and payment, and the public offer of both
+        // associations; no other person, request or payment and no staff account, and it writes nothing here.
         try (var connection = runtime.getConnection()) {
             connection.setAutoCommit(false);
             operational(connection, angler, anglerRole);
             assertThat(count(connection, "SELECT count(*) FROM permits.permit")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM people.person")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM people.person WHERE id = '" + marko + "'")).isEqualTo(1);
-            assertThat(count(connection, "SELECT count(*) FROM permits.product_version")).isEqualTo(1);
-            assertThat(count(connection, "SELECT count(*) FROM permits.product_version_area")).isEqualTo(2);
-            assertThat(count(connection, "SELECT count(*) FROM waters.fishing_area")).isEqualTo(2);
-            assertThat(count(connection, "SELECT count(*) FROM waters.area_jurisdiction")).isEqualTo(2);
-            assertThat(count(connection, "SELECT count(*) FROM organizations.organization")).isEqualTo(1);
-            assertThat(count(connection, "SELECT count(*) FROM rules.fishing_ban")).isEqualTo(1);
+            assertThat(count(connection, "SELECT count(*) FROM permits.product_version")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM permits.product_version_area")).isEqualTo(3);
+            assertThat(count(connection, "SELECT count(*) FROM waters.fishing_area")).isEqualTo(3);
+            assertThat(count(connection, "SELECT count(*) FROM waters.area_jurisdiction")).isEqualTo(3);
+            assertThat(count(connection, "SELECT count(*) FROM organizations.organization")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM rules.fishing_ban")).isEqualTo(2);
+            for (String table : List.of("permits.permit_request", "billing.obligation", "people.person_registration")) {
+                assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isEqualTo(1);
+                assertThat(count(connection, "SELECT count(*) FROM " + table + " WHERE person_id = '" + marko + "'")).as(table).isEqualTo(1);
+            }
+            assertThat(count(connection, "SELECT count(*) FROM billing.payment")).isEqualTo(1);
             assertThat(count(connection, "SELECT count(*) FROM access.application_user WHERE id <> '" + angler + "'")).isZero();
-            for (String table : List.of("permits.permit_request", "permits.permit_product", "permits.permit_number", "billing.obligation",
-                    "billing.payment", "billing.refund", "people.person_registration", "people.identity_verification", "people.person_event",
+            for (String table : List.of("permits.permit_number", "billing.refund", "people.identity_verification", "people.person_event",
                     "membership.membership", "access.territorial_authorization"))
                 assertThat(count(connection, "SELECT count(*) FROM " + table)).as(table).isZero();
             try (var q = connection.createStatement()) {

@@ -4,6 +4,8 @@ Implementirano 10.12.2026. Ovo je treći dio cjeline „Osobe i članstvo”: ob
 
 ## Obaveza članarine
 
+Od 25.12.2026. ribolovac provjerava vlastite obaveze kroz [Moja članstva](Portal_ribolovca.md#moja-clanstva). Za neizmirenu članarinu vidi rok i kontakt udruženja. Uputstvo za plaćanje dozvole odnosi se samo na dozvole. Uplatu i dalje evidentira službenik.
+
 1. Odobravanje zahtjeva za članstvo otvara obavezu članarine u istoj transakciji, pa ne postoji odobreno članstvo bez obaveze (CLA-02).
 2. Iznos obaveze je cijena pod kojom je zahtjev unesen. Kasnija promjena cjenovnika ga ne mijenja (CLA-03).
 3. Rok plaćanja je kasniji od dva datuma: prvog dana perioda i dana odobravanja po vremenu Europe/Sarajevo.
@@ -122,7 +124,6 @@ Web ima karticu „Članarine” za administratora i operatera udruženja. Lista
 - Računi primaoca, instrukcije za uplatu i poziv na broj.
 - Lista plaćenih, a neizdatih dozvola (UPL-05) i prikaz dozvola koje zavise od članarine pri njenom stornu (UPL-08). Obaveza dozvole postoji od V013; vidi [Zahtjevi za dozvole](Zahtjevi_za_dozvole.md).
 - Izvoz i izvještaj o naplati (UPL-09) i broj aktivnih članova.
-- Pregled vlastite članarine u portalu ribolovca.
 - Poništavanje oslobađanja ili zatvaranja.
 
 ## Provjera

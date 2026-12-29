@@ -1,39 +1,64 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { AccessContext } from '../shared/api/access'
-import { ApiError, dateLabel } from '../shared/api/admin'
+import { ApiError } from '../shared/api/admin'
 import { permitStates } from '../shared/api/issuedPermits'
 import type { PermitBan } from '../shared/api/issuedPermits'
 import { calendarDate } from '../shared/api/people'
 import { durations } from '../shared/api/permits'
-import { loadOwnPermits } from '../shared/api/portal'
+import { loadOwnPermits, portalTime as dateLabel } from '../shared/api/portal'
 import type { OwnPermit, OwnPermits } from '../shared/api/portal'
 import { permitQrSvg } from '../shared/permitQr'
+import AnglerProfileForm from './AnglerProfileForm.vue'
 import PermitDocument from './PermitDocument.vue'
+import { vPortalTarget } from '../shared/portalTarget'
 
 // DOZ-13 in the portal: the angler shows the QR of a current permit to a warden from the phone, or prints its document.
 // The state is the server's at the time shown; the warden's check decides on the water.
-const props = defineProps<{ context: AccessContext }>()
+const props = defineProps<{ context: AccessContext; initialId?: string }>()
+const emit = defineEmits<{ requests: []; search: [] }>()
 const overview = ref<OwnPermits>()
 const loading = ref(true)
 const error = ref('')
 const reauthenticate = ref(false)
 const printing = ref<OwnPermit>()
+const downloading = ref<string>()
+const downloadError = ref<string>()
 let request: AbortController | undefined
 
-const current = computed(() => overview.value?.permits.filter(own => own.permit.state === 'VALID' || own.permit.state === 'UPCOMING') ?? [])
+const current = computed(() => (overview.value?.permits ?? []).filter(own => own.permit.state === 'VALID' || own.permit.state === 'UPCOMING')
+  .sort((a, b) => Number(b.permit.state === 'VALID') - Number(a.permit.state === 'VALID')))
 const past = computed(() => overview.value?.permits.filter(own => own.permit.state === 'EXPIRED' || own.permit.state === 'REVOKED') ?? [])
 
-async function refresh() {
+async function refresh(downloadId?: string) {
+  if (downloading.value) return
   request?.abort()
   request = new AbortController()
   loading.value = true; error.value = ''; reauthenticate.value = false
-  try { overview.value = await loadOwnPermits(props.context.id, request.signal) }
-  catch (cause) {
-    if (request.signal.aborted) return
+  downloading.value = downloadId
+  downloadError.value = undefined
+  const signal = request.signal
+  try {
+    const latest = await loadOwnPermits(props.context.id, signal)
+    if (signal.aborted) return
+    overview.value = latest
+    if (!downloadId) return
+    const document = current.value.find(item => item.permit.id === downloadId)
+    if (!document) {
+      error.value = 'Dozvola više nije dostupna za preuzimanje. Pregled je osvježen.'
+      return
+    }
+    try {
+      const { downloadPermit } = await import('../shared/portalPdf')
+      await downloadPermit(document, latest.checkedAt, signal)
+    } catch {
+      if (!signal.aborted) downloadError.value = downloadId
+    }
+  } catch (cause) {
+    if (signal.aborted) return
     error.value = cause instanceof Error ? cause.message : 'Dozvole trenutno nisu dostupne.'
     reauthenticate.value = cause instanceof ApiError && cause.reauthenticate
-  } finally { loading.value = false }
+  } finally { if (!signal.aborted) { loading.value = false; downloading.value = undefined } }
 }
 async function print(own: OwnPermit) {
   printing.value = own
@@ -53,23 +78,29 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
 <template>
   <section class="angler" aria-labelledby="angler-heading">
     <div class="section-heading"><h2 id="angler-heading">Moje dozvole</h2>
-      <button class="text-button" :disabled="loading" @click="refresh">Osvježi</button>
+      <button class="text-button" :disabled="loading" @click="refresh()">Osvježi</button>
     </div>
     <p v-if="loading && !overview" role="status">Učitavanje dozvola…</p>
     <div v-if="error" class="admin-notice error" role="alert"><p>{{ error }}</p>
       <a v-if="reauthenticate" class="primary compact" href="/oauth2/authorization/keycloak">Obnovi prijavu</a>
-      <button v-else class="secondary" @click="refresh">Pokušaj ponovo</button></div>
+      <button v-else class="secondary" @click="refresh()">Pokušaj ponovo</button></div>
 
     <template v-if="overview">
-      <div v-if="!overview.holder" class="admin-notice">
-        <p>Vaš nalog još nije povezan s evidencijom ribolovca. Udruženje koje vas je evidentiralo šalje poziv za povezivanje
-          na vašu adresu e-pošte; poslije povezivanja ovdje vidite svoje dozvole.</p>
-      </div>
+      <template v-if="!overview.holder">
+        <div class="admin-notice"><p>Vaš nalog još nije povezan s evidencijom ribolovca.</p></div>
+        <AnglerProfileForm @opened="refresh()" />
+      </template>
       <template v-else>
         <p class="scope-label">{{ overview.holder.firstName }} {{ overview.holder.lastName }} · rođen/a {{ calendarDate(overview.holder.birthDate) }}</p>
-        <p v-if="!current.length" class="admin-notice">Trenutno nemate važeću ni buduću dozvolu. Dozvolu izdaje udruženje.</p>
+        <p v-if="initialId && !overview.permits.some(item => item.permit.id === initialId)" class="admin-notice" role="status">Tražena dozvola više nije u pregledu.</p>
+        <p v-if="!current.length" class="admin-notice">Trenutno nemate važeću ni buduću dozvolu. Dozvolu zatražite na stranici udruženja.</p>
+        <div class="editor-actions angler-actions">
+          <button type="button" class="secondary compact" @click="emit('search')">Zatraži dozvolu</button>
+          <button type="button" class="text-button" @click="emit('requests')">Prati zahtjeve</button>
+        </div>
 
         <article v-for="own in current" :key="own.permit.id" class="angler-permit" :class="own.permit.state === 'VALID' ? 'valid' : 'upcoming'"
+          v-portal-target="own.permit.id === initialId"
           :aria-label="'Dozvola broj ' + own.permit.number">
           <header>
             <p class="angler-permit-state">{{ permitStates[own.permit.state] }}</p>
@@ -91,13 +122,19 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
             <ul><li v-for="item in own.bans" :key="item.area.id + item.from">{{ banLine(item) }}</li></ul>
           </div>
           <p v-if="own.terms" class="permit-terms"><strong>Uslovi:</strong> {{ own.terms }}</p>
-          <button type="button" class="secondary" @click="print(own)">Štampaj dokument</button>
+          <p v-if="downloadError === own.permit.id" role="alert" class="error-text">PDF nije pripremljen. Pokušajte ponovo.</p>
+          <div class="document-actions">
+            <button type="button" class="primary compact" :disabled="loading" @click="refresh(own.permit.id)">
+              {{ downloading === own.permit.id ? 'Priprema PDF-a…' : 'Preuzmi PDF' }}
+            </button>
+            <button type="button" class="secondary compact" :disabled="loading" @click="print(own)">Štampaj dokument</button>
+          </div>
         </article>
 
         <details v-if="past.length" class="angler-past">
           <summary>Ranije dozvole ({{ past.length }})</summary>
           <ul class="history-list">
-            <li v-for="own in past" :key="own.permit.id" :class="{ revocation: own.permit.state === 'REVOKED' }">
+            <li v-for="own in past" :key="own.permit.id" v-portal-target="own.permit.id === initialId" :class="{ revocation: own.permit.state === 'REVOKED' }">
               <strong>{{ own.permit.number }} · {{ permitStates[own.permit.state] }}</strong>
               <span>{{ own.permit.product.name }} · {{ own.issuer }}</span>
               <span>Od {{ dateLabel(own.permit.startsAt) }} do {{ dateLabel(own.permit.endsAt) }}</span>
@@ -107,7 +144,7 @@ onBeforeUnmount(() => { window.removeEventListener('afterprint', printed); reque
           </ul>
         </details>
         <small class="angler-note">Pokažite QR kod ribočuvaru; kod sadrži samo broj dozvole, a ribočuvar važenje provjerava u sistemu.
-          Podaci servera od {{ dateLabel(overview.checkedAt) }}.</small>
+          Podaci servera od {{ dateLabel(overview.checkedAt) }}. Sva vremena su po vremenu u Sarajevu.</small>
       </template>
     </template>
     <Teleport to="body"><div v-if="printing" class="print-sheet">

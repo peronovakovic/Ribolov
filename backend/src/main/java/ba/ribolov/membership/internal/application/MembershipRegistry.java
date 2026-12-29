@@ -5,10 +5,12 @@ import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
 import ba.ribolov.membership.api.MembershipApproved;
 import ba.ribolov.membership.internal.domain.MembershipEvent;
+import ba.ribolov.membership.model.AssociationMember;
 import ba.ribolov.membership.model.Membership;
 import ba.ribolov.membership.model.MembershipCategory;
 import ba.ribolov.membership.model.MembershipStatus;
 import ba.ribolov.people.model.Person;
+import ba.ribolov.people.model.PersonRegistration;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.LockModeType;
@@ -49,7 +51,7 @@ public class MembershipRegistry {
                               String actor, Role actorRole, String reason) {}
     /** The JMBG and identity card number are given only here, in the record of one membership, never in a list. */
     public record Details(View membership, String note, Instant requestedAt, String requestedBy, List<HistoryView> history,
-                          String nationalId, String identityCardNumber) {}
+                          String nationalId, String identityCardNumber, String memberNumber) {}
     public record Page<T>(List<T> items, int page, boolean hasNext) {}
     public record Request(UUID personId, UUID categoryId, LocalDate startDate, LocalDate endDate, String note,
                           String nationalId, String identityCardNumber) {
@@ -161,14 +163,38 @@ public class MembershipRegistry {
             throw new IllegalArgumentException("Unesite razlog, najviše 1000 znakova.");
         if (target == MembershipStatus.APPROVED && all.stream().anyMatch(other -> other != membership
                 && other.occupies(membership.getStartDate(), membership.getEndDate()))) throw overlap();
-        var previous = membership.change(target);
+        var changedAt = now();
+        var previous = membership.change(target, changedAt);
         em.flush();
-        var event = MembershipEvent.statusChanged(context, membership, previous, request.reason(), now());
+        var event = MembershipEvent.statusChanged(context, membership, previous, request.reason(), changedAt);
         em.persist(event);
         em.flush();
         // The fee obligation is written by its own module, in this transaction.
-        if (decision && target == MembershipStatus.APPROVED) events.publishEvent(new MembershipApproved(membership.getId(), event.getOccurredAt()));
+        if (decision && target == MembershipStatus.APPROVED) {
+            ensureNumber(membership);
+            events.publishEvent(new MembershipApproved(membership.getId(), event.getOccurredAt()));
+        }
         return details(membership);
+    }
+
+    // changeStatus holds the locks of this person's seasons in this association until commit.
+    private void ensureNumber(Membership membership) {
+        var registration = em.createQuery("select g from PersonRegistration g where g.person = :person and g.organization = :org",
+                        PersonRegistration.class)
+                .setParameter("person", membership.getPerson()).setParameter("org", membership.getOrganization()).getSingleResult();
+        if (em.createQuery("select a.id from AssociationMember a where a.registration = :registration", UUID.class)
+                .setParameter("registration", registration).getResultList().isEmpty()) {
+            em.persist(new AssociationMember(registration));
+            em.flush();
+        }
+    }
+
+    private String memberNumber(Membership membership) {
+        if (!membership.hasBeenApproved()) return null;
+        return em.createQuery("select a from AssociationMember a join a.registration g where g.person = :person and g.organization = :org",
+                        AssociationMember.class)
+                .setParameter("person", membership.getPerson()).setParameter("org", membership.getOrganization())
+                .getResultStream().findFirst().map(AssociationMember::displayNumber).orElse(null);
     }
 
     /** A membership of another association is reported exactly like a missing one. */
@@ -191,7 +217,7 @@ public class MembershipRegistry {
         return new Details(view(loaded, today()), loaded.getNote(), loaded.getRequestedAt(), loaded.getRequestedBy().getUser().getDisplayName(),
                 history.stream().map(e -> new HistoryView(e.getId(), e.getOccurredAt(), e.getPreviousStatus(), e.getNewStatus(),
                         e.getActor().getUser().getDisplayName(), e.getActor().getRole(), e.getReason())).toList(),
-                loaded.getNationalId(), loaded.getIdentityCardNumber());
+                loaded.getNationalId(), loaded.getIdentityCardNumber(), memberNumber(loaded));
     }
     private View view(Membership m, LocalDate today) {
         var person = m.getPerson();

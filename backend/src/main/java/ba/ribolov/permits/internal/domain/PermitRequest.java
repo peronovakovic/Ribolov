@@ -15,18 +15,24 @@ import java.util.UUID;
 
 /**
  * A request for a permit of one product version for one person (DOZ-04, DOZ-05). Staff of the issuing association
- * enter it as submitted, approve or reject it, and an approved request owes its price until the permit is issued.
+ * enter it, or the person sends it in the portal; staff approve or reject it, and an approved request owes its price
+ * until the permit is issued.
  * The period and the amount are fixed when the request is entered and never change.
  */
 @Entity
+@org.springframework.modulith.NamedInterface("model")
 @org.hibernate.annotations.DynamicUpdate
 @Table(name = "permit_request", schema = "permits")
 public class PermitRequest {
     /**
      * SUBMITTED to APPROVED to ISSUED; SUBMITTED may be REJECTED; SUBMITTED, and APPROVED while unpaid, may be CANCELLED.
      * A paid APPROVED request is CLOSED_WITHOUT_ISSUE once the full refund of its payment is executed (DOZ-05).
+     * An APPROVED request not paid in time becomes EXPIRED. Staff may still record a payment collected within the term and
+     * issue its permit, refund a later payment, or cancel the request while it is unpaid.
      */
-    public enum Status { SUBMITTED, APPROVED, ISSUED, REJECTED, CANCELLED, CLOSED_WITHOUT_ISSUE }
+    public enum Status { SUBMITTED, APPROVED, ISSUED, REJECTED, CANCELLED, CLOSED_WITHOUT_ISSUE, EXPIRED }
+    /** Who entered the request: staff of the association, or the person in the portal. */
+    public enum Channel { STAFF, PORTAL }
     /** ON_DATE starts at midnight of the first day; AT_ISSUE starts when the permit is issued, on the first day. */
     public enum StartMode { ON_DATE, AT_ISSUE }
     public static final ZoneId BUSINESS_ZONE = ZoneId.of("Europe/Sarajevo");
@@ -79,16 +85,34 @@ public class PermitRequest {
     private Instant closedAt;
     @Column(name = "close_reason", length = 1000)
     private String closeReason;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20, updatable = false)
+    private Channel channel;
+    /** When the request expired unpaid; kept when a payment collected in time is recorded later. */
+    @Column(name = "expired_at")
+    private Instant expiredAt;
 
     protected PermitRequest() {}
 
     /** Entered by staff of the issuing association; the caller has computed the period from the product's duration. */
     public PermitRequest(RoleAssignment staff, Person person, ProductVersion productVersion, StartMode startMode, LocalDate firstDay,
             Instant endsAt, Instant now) {
+        this(Channel.STAFF, staff, person, productVersion, startMode, firstDay, endsAt, now);
+    }
+
+    /** Sent by the person in the portal; the caller has made sure that the account belongs to this person. */
+    public static PermitRequest sentBy(RoleAssignment angler, Person person, ProductVersion productVersion, StartMode startMode,
+            LocalDate firstDay, Instant endsAt, Instant now) {
+        return new PermitRequest(Channel.PORTAL, angler, person, productVersion, startMode, firstDay, endsAt, now);
+    }
+
+    private PermitRequest(Channel channel, RoleAssignment author, Person person, ProductVersion productVersion, StartMode startMode,
+            LocalDate firstDay, Instant endsAt, Instant now) {
+        this.channel = channel;
         this.productVersion = Objects.requireNonNull(productVersion);
         if (!productVersion.isPublished()) throw new IllegalArgumentException("Zahtjev se odnosi na objavljenu verziju proizvoda.");
         this.organization = productVersion.getProduct().getOrganization();
-        this.submittedBy = staff(staff, organization);
+        this.submittedBy = channel == Channel.PORTAL ? angler(author) : staff(author, organization);
         this.person = Objects.requireNonNull(person);
         this.startMode = Objects.requireNonNull(startMode);
         this.firstDay = Objects.requireNonNull(firstDay);
@@ -118,17 +142,41 @@ public class PermitRequest {
 
     /** The caller closes the obligation of an approved request first, which fails when a payment settles it. */
     public void cancel(RoleAssignment staff, String reason, Instant now) {
-        if (status != Status.SUBMITTED && status != Status.APPROVED)
-            throw new IllegalStateException("Otkazuje se samo podnesen ili odobren zahtjev. Osvježite pregled.");
+        if (status != Status.SUBMITTED && !payable())
+            throw new IllegalStateException("Otkazuje se samo podnesen zahtjev ili zahtjev koji nije plaćen. Osvježite pregled.");
         close(staff, reason, now, Status.CANCELLED);
     }
+
+    /** The person takes back their own request before the association decided on it. */
+    public void withdraw(RoleAssignment angler, Instant now) {
+        var author = angler(angler);
+        if (channel != Channel.PORTAL || !submittedBy.getUser().getId().equals(author.getUser().getId()))
+            throw new IllegalArgumentException("Povlači se samo vlastiti zahtjev poslan u portalu.");
+        if (status != Status.SUBMITTED)
+            throw new IllegalStateException("Udruženje je već odlučilo o zahtjevu. Osvježite pregled.");
+        this.closeReason = "Zahtjev je povukao podnosilac.";
+        this.closedBy = author;
+        this.closedAt = Objects.requireNonNull(now);
+        this.status = Status.CANCELLED;
+    }
+
+    /** DOZ-06: the payment term passed; the caller has checked that no payment is recorded. */
+    public void expire(Instant now) {
+        if (status != Status.APPROVED || now.isBefore(paymentDueAt))
+            throw new IllegalStateException("Ističe samo odobren zahtjev kojem je prošao rok za uplatu.");
+        this.expiredAt = now;
+        this.status = Status.EXPIRED;
+    }
+
+    /** Approved, whether or not the payment term has passed: a payment may be recorded, a permit issued or a refund made. */
+    public boolean payable() { return status == Status.APPROVED || status == Status.EXPIRED; }
 
     /**
      * DOZ-05 and KP-44: the administrator closes a paid request without a permit once the full refund of its payment is
      * executed. The caller has closed the obligation with the refund.
      */
     public void closeWithoutIssue(RoleAssignment administrator, String reason, Instant now) {
-        if (status != Status.APPROVED) throw new IllegalStateException("Bez izdavanja se zatvara samo odobren zahtjev. Osvježite pregled.");
+        if (!payable()) throw new IllegalStateException("Bez izdavanja se zatvara samo odobren zahtjev. Osvježite pregled.");
         if (staff(administrator, organization).getRole() != Role.ASSOCIATION_ADMIN)
             throw new IllegalArgumentException("Zahtjev poslije povrata zatvara administrator udruženja.");
         close(administrator, reason, now, Status.CLOSED_WITHOUT_ISSUE);
@@ -136,7 +184,7 @@ public class PermitRequest {
 
     /** Marks the request fulfilled by the permit that was issued for it. */
     public void issued() {
-        if (status != Status.APPROVED) throw new IllegalStateException("Dozvola se izdaje za odobren zahtjev. Osvježite pregled.");
+        if (!payable()) throw new IllegalStateException("Dozvola se izdaje za odobren zahtjev. Osvježite pregled.");
         this.status = Status.ISSUED;
     }
 
@@ -155,6 +203,11 @@ public class PermitRequest {
         if (assignment == null || (assignment.getRole() != Role.ASSOCIATION_ADMIN && assignment.getRole() != Role.OPERATOR)
                 || assignment.getOrganization() == null || !assignment.getOrganization().getId().equals(organization.getId()))
             throw new IllegalArgumentException("Zahtjeve za dozvole vodi administrator ili operater udruženja koje izdaje dozvolu.");
+        return assignment;
+    }
+    private static RoleAssignment angler(RoleAssignment assignment) {
+        if (assignment == null || assignment.getRole() != Role.ANGLER)
+            throw new IllegalArgumentException("Zahtjev u portalu šalje ribolovac.");
         return assignment;
     }
     public static Instant midnight(LocalDate day) { return day.atStartOfDay(BUSINESS_ZONE).toInstant(); }
@@ -183,4 +236,6 @@ public class PermitRequest {
     public RoleAssignment getClosedBy() { return closedBy; }
     public Instant getClosedAt() { return closedAt; }
     public String getCloseReason() { return closeReason; }
+    public Channel getChannel() { return channel; }
+    public Instant getExpiredAt() { return expiredAt; }
 }

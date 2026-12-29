@@ -27,6 +27,9 @@ public class Organization {
     private String contactEmail;
     @Column(name = "contact_phone", length = 50)
     private String contactPhone;
+    /** How anglers pay the association, such as the account number and the purpose; shown with an approved request. */
+    @Column(name = "payment_instructions", length = 1000)
+    private String paymentInstructions;
     @OneToMany(mappedBy = "child", fetch = FetchType.LAZY)
     private List<OrganizationAffiliation> parentAffiliations = new ArrayList<>();
     @OneToMany(mappedBy = "parent", fetch = FetchType.LAZY)
@@ -49,6 +52,14 @@ public class Organization {
         this.contactPhone = optionalText(contactPhone, 50);
     }
 
+    public void updatePaymentInstructions(String paymentInstructions) {
+        if (paymentInstructions != null && !paymentInstructions.isBlank() && type != OrganizationType.ASSOCIATION)
+            throw new IllegalArgumentException("Uputstvo za uplatu unosi se samo za udruženje.");
+        if (paymentInstructions != null && paymentInstructions.strip().length() > 1000)
+            throw new IllegalArgumentException("Uputstvo za uplatu može imati najviše 1000 znakova.");
+        this.paymentInstructions = optionalText(paymentInstructions, 1000);
+    }
+
     private static String optionalText(String text, int maxLength) {
         if (text == null || text.isBlank()) return null;
         if (text.strip().length() > maxLength) throw new IllegalArgumentException("Contact value is too long");
@@ -68,6 +79,7 @@ public class Organization {
     public OrganizationStatus getStatus() { return status; }
     public String getContactEmail() { return contactEmail; }
     public String getContactPhone() { return contactPhone; }
+    public String getPaymentInstructions() { return paymentInstructions; }
     public List<OrganizationAffiliation> getParentAffiliations() { return Collections.unmodifiableList(parentAffiliations); }
     public List<OrganizationAffiliation> getChildAffiliations() { return Collections.unmodifiableList(childAffiliations); }
 }

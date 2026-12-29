@@ -30,8 +30,16 @@ public interface PortalAccounts {
     String requireVerified(Caller caller);
 
     /**
+     * As {@link #requireVerified}, for a person who opens their own angler profile without an invitation: row policies then
+     * let this transaction add the caller's account, angler role and one person with the verified address, nothing else.
+     *
+     * @return the verified address in normalized form
+     */
+    String requireSelfRegistration(Caller caller);
+
+    /**
      * Finds or creates the caller's own local account and makes sure it holds the angler role.
-     * Call after {@link #requireVerified}; the calling use case decides when a person may get an account.
+     * Call after {@link #requireVerified} or {@link #requireSelfRegistration}; the calling use case decides when a person may get an account.
      *
      * @return the caller's angler assignment, for JPA relations to the account
      * @throws AccessDeniedException when the local account was deactivated; it is never reactivated here

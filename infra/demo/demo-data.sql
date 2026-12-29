@@ -191,9 +191,13 @@ BEGIN
     ORDER BY f.valid_from DESC LIMIT 1;
     -- Requested by the operator and approved by the administrator, as Članstvo does it.
     INSERT INTO membership.membership(id, person_id, organization_id, category_id, fee_id, start_date, end_date, status,
-                                      requested_by_id, requested_at, national_id, identity_card_number)
+                                      requested_by_id, requested_at, decided_at, national_id, identity_card_number)
     VALUES (joined, holder, organization, fee.category_id, fee.id, first_day, (first_day + interval '1 year')::date, 'APPROVED',
-            operator, now(), jmbg, card);
+            operator, now(), now(), jmbg, card);
+    INSERT INTO membership.association_member(id, registration_id)
+    SELECT gen_random_uuid(), g.id FROM people.person_registration g
+    WHERE g.person_id = holder AND g.organization_id = organization
+    ON CONFLICT (registration_id) DO NOTHING;
     INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, membership_id, action, new_status)
     VALUES (gen_random_uuid(), now(), operator, organization, joined, 'MEMBERSHIP_REQUESTED', 'REQUESTED');
     INSERT INTO membership.membership_event(id, occurred_at, actor_id, organization_id, membership_id, action,
@@ -347,6 +351,19 @@ BEGIN
     PERFORM pg_temp.area('vrbas', 'Demo: rijeka Vrbas', organization);
     PERFORM pg_temp.area('ukrina', 'Demo: rijeka Ukrina', organization);
     PERFORM pg_temp.area('bocac', 'Demo: jezero Bočac', organization);
+    -- Illustrative points only. Never publish a guide for a non-demo area or overwrite a guide edited by staff.
+    INSERT INTO waters.area_guide(id, jurisdiction_id, title, kind, latitude, longitude, directions, rules, published)
+    SELECT gen_random_uuid(), j.id, sample.title, sample.kind, sample.lat, sample.lon,
+           'Demo lokacija. Tačka na karti služi samo za provjeru prikaza.',
+           'Primjer pravila za testiranje portala. Za stvarne uslove ribolova obratite se nadležnom udruženju.', true
+    FROM (VALUES ('vrbas','Demo · Vrbas','RIVER',44.73,17.17),
+                 ('ukrina','Demo · Ukrina','RIVER',44.96,17.90),
+                 ('bocac','Demo · Bočac','LAKE',44.50,17.14)) sample(ref, title, kind, lat, lon)
+    JOIN waters.area_jurisdiction j ON j.area_id = pg_temp.ref(sample.ref)
+    WHERE j.organization_id = organization AND j.valid_from <= now() AND (j.valid_until IS NULL OR j.valid_until > now())
+      AND j.basis = 'Demo: izmišljen ugovor o upravljanju vodama'
+    ON CONFLICT (jurisdiction_id) DO NOTHING;
+
     -- The warden works on the Vrbas and the lake, not on the Ukrina.
     FOREACH area IN ARRAY ARRAY['vrbas', 'bocac'] LOOP
         IF NOT EXISTS (SELECT 1 FROM access.territorial_authorization t WHERE t.assignment_id = warden

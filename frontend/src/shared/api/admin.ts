@@ -1,6 +1,6 @@
 import type { Role } from './access'
 export type OrganizationType = 'MINISTRY' | 'FEDERATION' | 'ASSOCIATION'
-export interface Organization { id: string; version: number; name: string; type: OrganizationType; status: string; contactEmail: string | null; contactPhone: string | null; parent: { id: string; name: string } | null; emblemUpdatedAt?: string | null }
+export interface Organization { id: string; version: number; name: string; type: OrganizationType; status: string; contactEmail: string | null; contactPhone: string | null; parent: { id: string; name: string } | null; emblemUpdatedAt?: string | null; paymentInstructions?: string | null }
 export interface User { id: string; version: number; subject: string; displayName: string; active: boolean }
 export interface Assignment { id: string; version: number; user: { id: string; displayName: string }; organization: { id: string; name: string } | null; role: Role; validFrom: string; validUntil: string | null; revokedAt: string | null }
 export interface AuditEvent { id: string; occurredAt: string; action: string; actor: string; organization: string | null; targetUser: string | null; role: Role | null; reason: string; area: string | null }
@@ -21,12 +21,12 @@ export function adminRequest<T>(context: string, path: string, method = 'GET', b
   return apiRequest<T>('/api/v1/admin', context, path, method, body, signal)
 }
 /**
- * Every request names the selected role; writes fetch a CSRF token first and are never retried automatically.
+ * Every request names the selected role, except those of an account that has none yet (`context` null); writes fetch a CSRF token first and are never retried automatically.
  * `extra` adds headers such as the operation key of a payment.
  */
-export async function apiRequest<T>(base: string, context: string, path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
+export async function apiRequest<T>(base: string, context: string | null, path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
   extra: Record<string, string> = {}): Promise<T> {
-  const headers: Record<string, string> = { ...extra, 'X-Access-Context': context, Accept: 'application/json' }
+  const headers: Record<string, string> = { ...extra, ...(context === null ? {} : { 'X-Access-Context': context }), Accept: 'application/json' }
   if (method !== 'GET') {
     const csrfResponse = await send('/api/v1/csrf', { credentials: 'same-origin', cache: 'no-store', signal })
     if (!csrfResponse.ok) throw new ApiError('Sesija je istekla. Prijavite se ponovo.', csrfResponse.status, true)
@@ -44,6 +44,7 @@ export async function apiRequest<T>(base: string, context: string, path: string,
       : response.status === 403 ? 'Pristup je odbijen. Osvježite ovlaštenja ili obnovite prijavu.'
       : 'Zahtjev nije uspio. Provjerite podatke i pokušajte ponovo.', response.status, problem.reauthenticate === true || response.status === 401, problem)
   }
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 /** A request that never got a response says so in the user's language; a cancelled one stays cancelled. */

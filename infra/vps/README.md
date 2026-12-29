@@ -37,6 +37,12 @@ Backend Keycloak poziva interno na `http://keycloak:8080/auth` (`OIDC_BACKCHANNE
 - **Memorija:** svaki kontejner ima `mem_limit`. Server ima 4 GB RAM-a koje dijeli s drugim projektima.
 - **Caddy blok** je dodat na kraj `/opt/edge/Caddyfile`. Kopija prethodnog fajla je `/opt/edge/Caddyfile.bak-20261210-ribolov`. Fajl se mijenja samo na licu mjesta (`cat novi > Caddyfile`), jer ga kontejner montira kao jedan fajl. Prije `caddy reload` uvijek pokreni `caddy validate`.
 
+## Obavještenja ribolovcu
+
+Na ovom VPS-u [obavještenja ribolovcu](../../docs/Portal_ribolovca.md#e-posta) stižu u isti Mailpit kao i pozivi. Poruke se mogu pregledati u `/mail/` i ne izlaze na vanjske adrese. Za provjeru koristite povezani testni nalog s potvrđenom adresom i novu uplatu, odobrenje članstva, izdavanje ili opoziv dozvole.
+
+Obrada reda je uključena po zadanim postavkama. Ako se u `/opt/ribolov/.env` postavi `ANGLER_EMAIL_ENABLED=false`, nakon ponovnog kreiranja API kontejnera nove stavke čekaju u redu do uključivanja obrade. Ova postavka ne utiče na pozive ni na kodove za povezivanje naloga.
+
 ## Nova verzija
 
 1. **Lokalni build:**

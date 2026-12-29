@@ -1,16 +1,28 @@
 package ba.ribolov.site.internal;
 
+import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.PortalAccounts;
+import ba.ribolov.inbox.internal.AnglerInbox;
+import ba.ribolov.rules.internal.application.FishingBanRegister;
+import ba.ribolov.access.internal.administration.AdminCaller;
+import ba.ribolov.access.internal.territory.TerritoryService;
+import ba.ribolov.waters.api.AreaManagement.Guide;
+import ba.ribolov.waters.model.AreaGuide.Kind;
+import java.time.Instant;
 import jakarta.persistence.EntityNotFoundException;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.test.context.ActiveProfiles;
 import static org.assertj.core.api.Assertions.*;
 
@@ -27,6 +39,13 @@ class PostgresSiteIT {
     private static final String ISSUER = "https://identity.example.test";
     private static final LocalDate TODAY = LocalDate.now(ZoneId.of("Europe/Sarajevo"));
     @Autowired AssociationSite site;
+    @Autowired PublicWaters waters;
+    @Autowired FavoriteWaters favorites;
+    @Autowired AnglerInbox inbox;
+    @Autowired FishingBanRegister bans;
+    @Autowired FavoriteWatersController favoritesController;
+    @Autowired FishingCalendar calendar;
+    @Autowired TerritoryService territory;
     @Autowired DataSource runtime;
     private Connection owner;
     private final List<UUID> users = new ArrayList<>(), organizations = new ArrayList<>(), areas = new ArrayList<>();
@@ -68,6 +87,9 @@ class PostgresSiteIT {
         if (owner == null) return;
         try {
             for (UUID id : organizations) {
+                execute("DELETE FROM access.administration_event WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
+                execute("DELETE FROM waters.area_event WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
+                execute("DELETE FROM waters.area_guide WHERE jurisdiction_id IN (SELECT id FROM waters.area_jurisdiction WHERE organization_id = ?)", id);
                 execute("DELETE FROM permits.product_version_area WHERE version_id IN (SELECT v.id FROM permits.product_version v"
                         + " JOIN permits.permit_product p ON p.id = v.product_id WHERE p.organization_id = ?)", id);
                 execute("DELETE FROM permits.product_version WHERE product_id IN (SELECT id FROM permits.permit_product WHERE organization_id = ?)", id);
@@ -82,6 +104,205 @@ class PostgresSiteIT {
             for (UUID id : organizations) execute("DELETE FROM organizations.organization WHERE id = ?", id);
             for (UUID id : users) execute("DELETE FROM access.application_user WHERE id = ?", id);
         } finally { owner.close(); users.clear(); organizations.clear(); areas.clear(); }
+    }
+
+    @Test
+    void calendarCombinesEffectiveBansWithNoticesScopedToTheirJurisdiction() throws Exception {
+        var manager = new AdminCaller(ISSUER, subjectOf(adminA).toString(), Instant.now());
+        var other = new AdminCaller(ISSUER, subjectOf(adminB).toString(), Instant.now());
+        var period = territory.jurisdictions(manager, adminA, river).getFirst().id();
+        var day = TODAY.plusDays(3);
+        var month = java.time.YearMonth.from(day).toString();
+        var notice = new ba.ribolov.waters.api.AreaManagement.Notice(ba.ribolov.waters.model.AreaEvent.Kind.COMPETITION,
+                "Kup " + tag, day, day, java.time.LocalTime.of(8, 30), "Okupljanje na obali");
+        assertThatThrownBy(() -> territory.publishEvent(other, adminB, period, notice, "Tuđe područje"))
+                .isInstanceOf(EntityNotFoundException.class);
+        var event = territory.publishEvent(manager, adminA, period, notice, "Objava");
+        assertThat(territory.schedule(manager, adminA, period).items()).containsExactly(event);
+        var rows = calendar.calendar(caller(reader), month).items().stream().filter(e -> e.areaId().equals(river)).toList();
+        assertThat(rows).extracting(FishingCalendar.Entry::kind).containsExactly("BAN", "COMPETITION");
+        assertThat(rows.getFirst().lastDay()).isNull();
+        assertThat(rows.getFirst().details()).isEqualTo("Mrijest");
+        assertThat(rows.getLast().startsAt()).isEqualTo(day.atTime(8, 30).atZone(AssociationSite.BUSINESS_ZONE).toInstant());
+        try (var c = runtime.getConnection(); var sql = c.createStatement()) {
+            c.setAutoCommit(false);
+            String filter = " WHERE id = '" + event.id() + "'";
+            assertThat(count(c, "SELECT count(*) FROM waters.area_event" + filter)).isZero();
+            identity(c, null, true);
+            assertThat(count(c, "SELECT count(*) FROM waters.area_event" + filter)).isOne();
+            assertThat(sql.executeUpdate("UPDATE waters.area_event SET withdrawn = true" + filter)).isZero();
+            c.rollback();
+        }
+        assertThatThrownBy(() -> territory.withdrawEvent(manager, adminA, period, event.id(), 2L, "Greška"))
+                .isInstanceOf(jakarta.persistence.OptimisticLockException.class);
+        territory.withdrawEvent(manager, adminA, period, event.id(), event.version(), "Odgođeno");
+        assertThat(calendar.calendar(caller(reader), month).items()).extracting(FishingCalendar.Entry::id).doesNotContain(event.id());
+    }
+
+    @Test
+    void favoritesArePrivateToTheActiveAccountLinkAndRequireAPublicGuide() throws Exception {
+        var role = role(reader, null, "ANGLER");
+        var manager = new AdminCaller(ISSUER, subjectOf(adminA).toString(), Instant.now());
+        var jurisdiction = territory.jurisdictions(manager, adminA, river).getFirst().id();
+        var person = UUID.randomUUID();
+        var account = UUID.randomUUID();
+        execute("INSERT INTO people.person(id,first_name,last_name,normalized_name,birth_date,identity_status)"
+                + " VALUES (?,'Marko','Test','marko test','1990-01-01','UNVERIFIED')", person);
+        try {
+            execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP - interval '1 hour')",
+                    account, person, reader);
+            var live = territory.saveGuide(manager, adminA, jurisdiction, new Guide(null, "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", true), "Objava");
+            var token = OidcIdToken.withTokenValue("test").issuer(ISSUER).subject(reader.toString()).build();
+            var login = new DefaultOidcUser(List.of(), token);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var first = pool.submit(() -> favoritesController.add(login, role, river));
+                var second = pool.submit(() -> favoritesController.add(login, role, river));
+                assertThat(first.get(15, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(204);
+                assertThat(second.get(15, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(204);
+            }
+            assertThat(favorites.list(caller(reader), role)).containsExactly(river);
+            try (var c = runtime.getConnection(); var sql = c.createStatement()) {
+                c.setAutoCommit(false);
+                identity(c, null, true);
+                assertThat(count(c, "SELECT count(*) FROM site.favorite_water")).isZero();
+                assertThat(sql.executeUpdate("DELETE FROM site.favorite_water WHERE account_id = '" + account + "'")).isZero();
+                identity(c, role, false);
+                assertThat(count(c, "SELECT count(*) FROM site.favorite_water")).isOne();
+                assertThatThrownBy(() -> sql.executeUpdate("INSERT INTO site.favorite_water(id,account_id,area_id,saved_at)"
+                        + " VALUES (gen_random_uuid(),'" + account + "','" + lake + "',CURRENT_TIMESTAMP)"))
+                        .isInstanceOf(SQLException.class).extracting("SQLState").isEqualTo("42501");
+                c.rollback();
+            }
+            var hidden = territory.saveGuide(manager, adminA, jurisdiction, new Guide(live.version(), "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", false), "Povlačenje");
+            favorites.remove(caller(reader), role, river);
+            assertThat(favorites.list(caller(reader), role)).isEmpty();
+            territory.saveGuide(manager, adminA, jurisdiction, new Guide(hidden.version(), "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", true), "Objava");
+            favorites.add(caller(reader), role, waters.location(river));
+            execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE id = ?", account);
+            assertThatThrownBy(() -> favorites.list(caller(reader), role)).isInstanceOf(AccessDeniedException.class);
+        } finally {
+            execute("DELETE FROM site.favorite_water WHERE account_id = ?", account);
+            execute("DELETE FROM people.person_account WHERE id = ?", account);
+            execute("DELETE FROM people.person WHERE id = ?", person);
+        }
+    }
+
+    @Test
+    void onlyChangesSinceFollowingAreVisibleAndReceiptsRequireTheSpecificChange() throws Exception {
+        var role = role(reader, null, "ANGLER");
+        var angler = caller(reader);
+        var admin = new OperationalAccess.Caller(ISSUER, subjectOf(adminA).toString());
+        var manager = new AdminCaller(ISSUER, admin.subject(), Instant.now());
+        var jurisdiction = territory.jurisdictions(manager, adminA, river).getFirst().id();
+        var person = UUID.randomUUID();
+        var account = UUID.randomUUID();
+        execute("INSERT INTO people.person(id,first_name,last_name,normalized_name,birth_date,identity_status)"
+                + " VALUES (?,'Ana','Test','ana test','1990-01-01','UNVERIFIED')", person);
+        try {
+            execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP - interval '1 hour')",
+                    account, person, reader);
+            var live = territory.saveGuide(manager, adminA, jurisdiction, new Guide(null, "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", true), "Objava");
+            var old = bans.publish(admin, adminA, new FishingBanRegister.Publish(river, null, null, "Stara zabrana"));
+            favorites.add(angler, role, waters.location(river));
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+            var change = bans.publish(admin, adminA, new FishingBanRegister.Publish(river, null, null, "Mrijest"));
+            var first = inbox.overview(angler, role);
+            assertThat(first.items()).singleElement().satisfies(item -> {
+                assertThat(item.kind()).isEqualTo(AnglerInbox.Kind.BAN_PUBLISHED);
+                assertThat(item.subject()).isEqualTo("Vrbas");
+                assertThat(item.targetId()).isEqualTo(river);
+                assertThat(item.occurredAt()).isEqualTo(change.createdAt());
+            });
+            try (var c = runtime.getConnection(); var sql = c.createStatement()) {
+                c.setAutoCommit(false);
+                identity(c, null, true);
+                assertThat(count(c, "SELECT count(*) FROM notifications.favorite_ban_event")).isZero();
+                identity(c, role, false);
+                assertThat(count(c, "SELECT count(*) FROM notifications.favorite_ban_event")).isOne();
+                assertThatExceptionOfType(SQLException.class).isThrownBy(() -> sql.executeUpdate(
+                        "INSERT INTO notifications.notification_read(id,account_id,kind,ban_id,read_at)"
+                        + " VALUES (gen_random_uuid(),'" + account + "','BAN_LIFTED','" + change.id() + "',CURRENT_TIMESTAMP)"))
+                        .satisfies(error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+                c.rollback();
+            }
+            var ids = List.of(first.items().getFirst().id());
+            assertThat(inbox.read(angler, role, ids).unread()).isZero();
+            bans.lift(admin, adminA, change.id(), new FishingBanRegister.Lift(change.version(), "Interna bilješka"));
+            bans.lift(admin, adminA, old.id(), new FishingBanRegister.Lift(old.version(), "Ukinuto"));
+            var after = inbox.overview(angler, role);
+            assertThat(after.unread()).isEqualTo(2);
+            assertThat(after.items()).extracting(AnglerInbox.Item::kind)
+                    .containsExactly(AnglerInbox.Kind.BAN_LIFTED, AnglerInbox.Kind.BAN_LIFTED, AnglerInbox.Kind.BAN_PUBLISHED);
+            assertThat(inbox.read(angler, role, after.items().stream().map(AnglerInbox.Item::id).toList()).unread()).isZero();
+            assertThat(inbox.overview(angler, role).unread()).isZero();
+            favorites.remove(angler, role, river);
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+            favorites.add(angler, role, waters.location(river));
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+            bans.publish(admin, adminA, new FishingBanRegister.Publish(river, TODAY.plusDays(2), null, "Najava"));
+            assertThat(inbox.overview(angler, role).unread()).isOne();
+            territory.saveGuide(manager, adminA, jurisdiction, new Guide(live.version(), "Vrbas", Kind.RIVER,
+                    null, null, null, "Pravila", false), "Povlačenje");
+            assertThat(inbox.overview(angler, role).items()).isEmpty();
+        } finally {
+            execute("DELETE FROM notifications.notification_read WHERE account_id = ?", account);
+            execute("DELETE FROM site.favorite_water WHERE account_id = ?", account);
+            execute("DELETE FROM people.person_account WHERE id = ?", account);
+            execute("DELETE FROM people.person WHERE id = ?", person);
+        }
+    }
+
+    @Test
+    void onlyCurrentPublishedGuidesAreVisibleWithoutAnIdentity() throws Exception {
+        var manager = new AdminCaller(ISSUER, subjectOf(adminA).toString(), Instant.now());
+        var other = new AdminCaller(ISSUER, subjectOf(adminB).toString(), Instant.now());
+        UUID period;
+        try (var q = owner.prepareStatement("SELECT id FROM waters.area_jurisdiction WHERE area_id = ?")) {
+            q.setObject(1, river);
+            try (var rows = q.executeQuery()) { rows.next(); period = rows.getObject(1, UUID.class); }
+        }
+        var draft = new Guide(null, "Trebišnjica " + tag, Kind.RIVER, 44.1, 17.2, "Kod mosta", "Samo s obale", false);
+        assertThatThrownBy(() -> territory.saveGuide(other, adminB, period, draft, "Test")).isInstanceOf(EntityNotFoundException.class);
+        var saved = territory.saveGuide(manager, adminA, period, draft, "Priprema");
+        assertThat(territory.guide(manager, adminA, period)).isEqualTo(saved);
+        assertThat(waters.search(tag, null, 0).items()).isEmpty();
+        assertThatThrownBy(() -> waters.details(river)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> waters.location(river)).isInstanceOf(EntityNotFoundException.class);
+        var live = territory.saveGuide(manager, adminA, period, new Guide(saved.version(), saved.title(), Kind.RIVER,
+                44.1, 17.2, saved.directions(), saved.rules(), true), "Objava");
+        assertThat(waters.search("trebisnjica " + tag, Kind.RIVER, 0).items()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(river);
+            assertThat(item.longitude()).isEqualTo(17.2);
+        });
+        assertThat(waters.search("Site A " + tag, null, 0).items()).hasSize(1);
+        assertThat(waters.search(tag, Kind.LAKE, 0).items()).isEmpty();
+        assertThat(waters.search("%" + tag, null, 0).items()).isEmpty();
+        assertThatThrownBy(() -> waters.details(lake)).isInstanceOf(EntityNotFoundException.class);
+        var detail = waters.details(river);
+        assertThat(waters.location(river)).isEqualTo(detail.water());
+        assertThat(detail.rules()).isEqualTo("Samo s obale");
+        assertThat(detail.contactEmail()).isEqualTo("a@example.test");
+        assertThat(detail.permits()).singleElement().satisfies(o -> assertThat(o.price()).isEqualTo("15.00"));
+        assertThat(detail.bans()).singleElement().satisfies(b -> assertThat(b.reason()).isEqualTo("Mrijest"));
+        try (var c = runtime.getConnection()) {
+            c.setAutoCommit(false);
+            assertThat(count(c, "SELECT count(*) FROM waters.area_guide")).isZero();
+            try (var stmt = c.createStatement()) {
+                stmt.execute("SELECT set_config('ribolov.public_waters','on',true)");
+                assertThat(count(c, "SELECT count(*) FROM access.application_user")).isZero();
+                assertThat(count(c, "SELECT count(*) FROM access.role_assignment")).isZero();
+                assertThat(count(c, "SELECT count(*) FROM waters.fishing_area WHERE name LIKE '%" + tag + "'")).isOne();
+                assertThat(stmt.executeUpdate("UPDATE waters.area_guide SET published = false")).isZero();
+            } finally { c.rollback(); }
+        }
+        territory.saveGuide(manager, adminA, period, new Guide(live.version(), live.title(), Kind.RIVER,
+                null, null, null, live.rules(), false), "Povlačenje");
+        assertThatThrownBy(() -> waters.details(river)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> waters.location(river)).isInstanceOf(EntityNotFoundException.class);
     }
 
     @Test

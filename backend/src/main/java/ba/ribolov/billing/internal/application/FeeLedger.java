@@ -221,8 +221,7 @@ public class FeeLedger {
         var membership = obligation.getMembership();
         var person = membership.getPerson();
         var state = obligation.state(paid);
-        boolean active = membership.getStatus() == MembershipStatus.APPROVED && !today.isBefore(membership.getStartDate())
-                && today.isBefore(membership.getEndDate()) && (state == State.SETTLED || state == State.EXEMPTED);
+        boolean active = active(membership, state, today);
         return new View(obligation.getId(), obligation.getVersion(),
                 new PersonView(person.getId(), person.getFirstName(), person.getLastName(), person.getBirthDate()),
                 new MembershipView(membership.getId(), membership.getCategory().getName(), membership.getStartDate(), membership.getEndDate(),
@@ -230,7 +229,11 @@ public class FeeLedger {
                 money(obligation.getAmount()), obligation.getDueDate(), state, state == State.UNSETTLED && today.isAfter(obligation.getDueDate()),
                 membership.getCategory().isExemptionAllowed(), active);
     }
-    private static String money(BigDecimal amount) { return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString(); }
+    static boolean active(Membership membership, State state, LocalDate today) {
+        return membership.getStatus() == MembershipStatus.APPROVED && !today.isBefore(membership.getStartDate())
+                && today.isBefore(membership.getEndDate()) && (state == State.SETTLED || state == State.EXEMPTED);
+    }
+    static String money(BigDecimal amount) { return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString(); }
     private void version(Long expected, Long actual) {
         if (expected == null || !expected.equals(actual)) throw new OptimisticLockException("Podaci su promijenjeni. Osvježite pregled.");
     }

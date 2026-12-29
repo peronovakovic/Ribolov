@@ -78,6 +78,7 @@ class PostgresBillingIT {
                 execute("DELETE FROM billing.obligation WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership_event WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership WHERE organization_id = ?", organization);
+                execute("DELETE FROM membership.association_member WHERE registration_id IN (SELECT id FROM people.person_registration WHERE organization_id = ?)", organization);
                 execute("DELETE FROM membership.membership_fee WHERE category_id IN (SELECT id FROM membership.membership_category WHERE organization_id = ?)", organization);
                 execute("DELETE FROM membership.membership_category WHERE organization_id = ?", organization);
             }

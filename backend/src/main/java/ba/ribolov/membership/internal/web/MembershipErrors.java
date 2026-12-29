@@ -10,7 +10,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = {MembershipController.class, MembershipCategoryController.class})
+@RestControllerAdvice(assignableTypes = {MembershipController.class, MembershipCategoryController.class, PortalMembershipRequestController.class})
 class MembershipErrors {
     @ExceptionHandler(ReauthenticationRequired.class)
     ResponseEntity<ProblemDetail> reauthenticate(ReauthenticationRequired error) {

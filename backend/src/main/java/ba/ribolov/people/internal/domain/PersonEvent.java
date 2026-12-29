@@ -5,6 +5,7 @@ import ba.ribolov.organizations.model.Organization;
 import ba.ribolov.people.model.IdentityVerification;
 import ba.ribolov.people.model.Person;
 import ba.ribolov.people.model.PersonAccount;
+import ba.ribolov.people.model.PersonRegistration;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,7 +17,7 @@ import java.util.UUID;
 @Table(name = "person_event", schema = "people")
 public class PersonEvent {
     public enum Action { PERSON_REGISTERED, PERSON_UPDATED, IDENTITY_VERIFIED,
-        ACCOUNT_INVITED, ACCOUNT_INVITATION_REVOKED, ACCOUNT_LINKED, ACCOUNT_UNLINKED }
+        ACCOUNT_INVITED, ACCOUNT_INVITATION_REVOKED, ACCOUNT_LINKED, ACCOUNT_UNLINKED, SELF_REGISTERED }
 
     @Id
     private UUID id;
@@ -74,6 +75,12 @@ public class PersonEvent {
 
     public static PersonEvent registered(RoleAssignment actor, Person person, Instant now) {
         return new PersonEvent(actor, person, Action.PERSON_REGISTERED, null, now);
+    }
+
+    /** The actor is the person's own angler assignment; the event stays in the scope of the association they turned to. */
+    public static PersonEvent selfRegistered(PersonRegistration registration) {
+        return new PersonEvent(registration.getRegisteredBy(), registration.getOrganization(), registration.getPerson(), Action.SELF_REGISTERED,
+                null, registration.getRegisteredAt());
     }
 
     /** A change always states its reason; the previous identity data is kept when it was replaced. */

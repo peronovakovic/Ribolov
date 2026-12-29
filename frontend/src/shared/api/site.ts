@@ -13,6 +13,7 @@ export interface SiteOffer { productId: string; name: string; duration: Duration
   areas: { id: string; name: string }[] }
 /** The membership price in force today, or the next one. */
 export interface SiteMembershipPrice { categoryId: string; name: string; amount: string; validFrom: string }
+export type SiteAction = { associationId: string; kind: 'permit' | 'membership'; id: string }
 export interface Site { id: string; name: string; contactEmail: string | null; contactPhone: string | null; emblemUpdatedAt: string | null
   day: string; areas: SiteArea[]; permits: SiteOffer[]; membership: SiteMembershipPrice[] }
 

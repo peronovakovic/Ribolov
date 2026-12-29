@@ -17,7 +17,7 @@ class AdministrationController {
     private final AdministrationService service;
     AdministrationController(AdministrationService service) { this.service = service; }
     record CreateOrganization(String name, OrganizationType type, String contactEmail, String contactPhone, UUID parentId, String reason) {}
-    record UpdateOrganization(Long version, String name, String contactEmail, String contactPhone, String reason) {}
+    record UpdateOrganization(Long version, String name, String contactEmail, String contactPhone, String paymentInstructions, String reason) {}
     record ChangeParent(Long version, UUID parentId, Instant effectiveFrom, String reason) {}
     /** {@code image} is the Base64 of the file; null removes the emblem. */
     record ChangeEmblem(Long version, byte[] image, String reason) {}
@@ -43,7 +43,7 @@ class AdministrationController {
     ResponseEntity<OrganizationManagement.View> updateOrganization(@AuthenticationPrincipal OidcUser user,
             @RequestHeader("X-Access-Context") UUID context, @PathVariable UUID id, @RequestBody UpdateOrganization request) {
         return response(service.updateOrganization(AdminCaller.from(user), context, id,
-                new OrganizationManagement.Update(request.version(), request.name(), request.contactEmail(), request.contactPhone()), request.reason()));
+                new OrganizationManagement.Update(request.version(), request.name(), request.contactEmail(), request.contactPhone(), request.paymentInstructions()), request.reason()));
     }
     @PostMapping("/organizations/{id}/parent")
     ResponseEntity<OrganizationManagement.View> changeParent(@AuthenticationPrincipal OidcUser user,

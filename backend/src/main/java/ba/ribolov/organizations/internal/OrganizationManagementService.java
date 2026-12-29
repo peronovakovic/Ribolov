@@ -54,6 +54,7 @@ class OrganizationManagementService implements OrganizationManagement {
         var organization = requireActive(id);
         version(organization, request.version());
         organization.updateContact(request.name(), request.contactEmail(), request.contactPhone());
+        organization.updatePaymentInstructions(request.paymentInstructions());
         em.flush();
         return new Mutation(organization, null, view(organization, now));
     }
@@ -152,7 +153,7 @@ class OrganizationManagementService implements OrganizationManagement {
                 .setParameter("id", organization.getId()).setParameter("now", now).getResultStream().findFirst();
         return new View(organization.getId(), organization.getVersion(), organization.getName(), organization.getType(),
                 organization.getStatus(), organization.getContactEmail(), organization.getContactPhone(),
-                affiliation.map(a -> parent(a.getParent())).orElse(null), emblemUpdatedAt);
+                affiliation.map(a -> parent(a.getParent())).orElse(null), emblemUpdatedAt, organization.getPaymentInstructions());
     }
     private ParentView parent(Organization organization) { return new ParentView(organization.getId(), organization.getName()); }
 }

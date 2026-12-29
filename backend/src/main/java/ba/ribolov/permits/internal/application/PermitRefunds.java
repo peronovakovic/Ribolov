@@ -63,7 +63,7 @@ public class PermitRefunds {
         if (ask == null) throw new IllegalArgumentException("Unesite razlog povrata.");
         var request = requests.own(context, requestId, true);
         requests.version(ask.version(), request.getVersion());
-        if (request.getStatus() != Status.APPROVED && request.getStatus() != Status.ISSUED)
+        if (!request.payable() && request.getStatus() != Status.ISSUED)
             throw new IllegalStateException("Povrat se evidentira za odobren i plaćen zahtjev.");
         var active = active(request, false);
         if (active.isPresent() && !now().isBefore(active.get().getEndsAt())) throw ended(active.get());
@@ -113,7 +113,7 @@ public class PermitRefunds {
         var refund = charges.refund(obligation, refundId);
         charges.executeRefund(context, obligation, refundId, payout.version(),
                 new PermitCharges.RecordPayout(payout.method(), payout.paidOn(), payout.reference()));
-        if (request.getStatus() == Status.APPROVED) {
+        if (request.payable()) {
             request.closeWithoutIssue(context, refund.reason(), now());
             em.flush();
         }

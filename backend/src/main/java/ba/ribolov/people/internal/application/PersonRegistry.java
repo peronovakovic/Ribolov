@@ -150,7 +150,7 @@ public class PersonRegistry {
                 .setFirstResult(page * 50).setMaxResults(51).getResultList();
         return new Page<>(events.stream().limit(50).map(row -> {
             var e = (PersonEvent) row[0];
-            boolean self = e.getAction() == PersonEvent.Action.ACCOUNT_LINKED;
+            boolean self = e.getAction() == PersonEvent.Action.ACCOUNT_LINKED || e.getAction() == PersonEvent.Action.SELF_REGISTERED;
             return new EventView(e.getId(), e.getOccurredAt(), e.getAction().name(), self ? null : (String) row[1],
                     self ? Role.ANGLER : (Role) row[2], e.getReason(),
                     e.getPreviousFirstName(), e.getPreviousLastName(), e.getPreviousBirthDate());

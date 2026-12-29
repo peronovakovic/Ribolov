@@ -1,6 +1,17 @@
 package ba.ribolov.membership.internal;
 
+import ba.ribolov.inbox.internal.AnglerInbox;
+import ba.ribolov.journal.internal.CatchJournal;
+import ba.ribolov.journal.internal.CatchRanking;
+import ba.ribolov.inbox.internal.AnglerEmailDelivery;
+import ba.ribolov.notifications.api.EmailDelivery;
 import ba.ribolov.access.api.OperationalAccess;
+import ba.ribolov.access.api.PortalAccounts;
+import ba.ribolov.billing.internal.application.AnglerMemberships;
+import ba.ribolov.billing.internal.application.FeeLedger;
+import ba.ribolov.billing.model.Obligation;
+import ba.ribolov.billing.model.Payment;
+import ba.ribolov.membership.internal.application.AnglerMembershipRequests;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.membership.internal.application.MembershipCatalog;
 import ba.ribolov.membership.internal.application.MembershipCatalog.CategoryView;
@@ -27,6 +38,13 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.authentication.event.InteractiveAuthenticationSuccessEvent;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.Mockito.*;
 import org.springframework.test.context.ActiveProfiles;
 import static ba.ribolov.membership.model.MembershipStatus.*;
 import static org.assertj.core.api.Assertions.*;
@@ -43,13 +61,22 @@ class PostgresMembershipIT {
     private static final String ISSUER = "https://identity.example.test";
     private static final LocalDate SEASON = LocalDate.of(2026, 1, 1);
     private static final List<String> TABLES = List.of("membership.membership_category", "membership.membership_fee",
-            "membership.membership", "membership.membership_event");
+            "membership.membership", "membership.membership_event", "membership.association_member");
     private static final String INSERT_MEMBERSHIP = "INSERT INTO membership.membership(id,person_id,organization_id,category_id,fee_id,"
             + "start_date,end_date,status,requested_by_id,requested_at) VALUES (?,?,?,?,?,?::date,?::date,?,?,CURRENT_TIMESTAMP)";
     @Autowired MembershipCatalog catalog;
     @Autowired MembershipRegistry registry;
+    @Autowired AnglerMembershipRequests anglerRequests;
+    @Autowired AnglerMemberships portal;
+    @Autowired FeeLedger ledger;
     @Autowired PersonRegistry people;
     @Autowired DataSource runtime;
+    @Autowired AnglerInbox inbox;
+    @Autowired CatchJournal journal;
+    @Autowired CatchRanking ranking;
+    @Autowired AnglerEmailDelivery delivery;
+    @Autowired ApplicationEventPublisher events;
+    @MockitoBean EmailDelivery mail;
     private Connection owner;
     private final List<UUID> users = new ArrayList<>(), organizations = new ArrayList<>();
     private UUID operatorA, adminA, operatorB, adminB, wardenA, sys, a, b;
@@ -74,10 +101,16 @@ class PostgresMembershipIT {
         try {
             for (UUID organization : organizations) {
                 // An approval opens the fee obligation, which refers to the membership.
+                execute("DELETE FROM notifications.angler_email WHERE contact_id IN (SELECT c.id FROM notifications.angler_contact c"
+                        + " JOIN people.person_account a ON a.id = c.account_id JOIN people.person_registration r ON r.person_id = a.person_id"
+                        + " WHERE r.organization_id = ?)", organization);
+                execute("DELETE FROM notifications.notification_read WHERE account_id IN (SELECT a.id FROM people.person_account a"
+                        + " JOIN people.person_registration r ON r.person_id = a.person_id WHERE r.organization_id = ?)", organization);
                 execute("DELETE FROM billing.payment WHERE organization_id = ?", organization);
                 execute("DELETE FROM billing.obligation WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership_event WHERE organization_id = ?", organization);
                 execute("DELETE FROM membership.membership WHERE organization_id = ?", organization);
+                execute("DELETE FROM membership.association_member WHERE registration_id IN (SELECT id FROM people.person_registration WHERE organization_id = ?)", organization);
                 execute("DELETE FROM membership.membership_fee WHERE category_id IN (SELECT id FROM membership.membership_category WHERE organization_id = ?)", organization);
                 execute("DELETE FROM membership.membership_category WHERE organization_id = ?", organization);
             }
@@ -88,6 +121,8 @@ class PostgresMembershipIT {
                     try (var rows = q.executeQuery()) { while (rows.next()) persons.add(rows.getObject(1, UUID.class)); }
                 }
                 for (UUID person : persons) {
+                    execute("DELETE FROM journal.catch_entry WHERE account_id IN (SELECT id FROM people.person_account WHERE person_id = ?)", person);
+                    execute("DELETE FROM people.person_account WHERE person_id = ?", person);
                     execute("DELETE FROM people.person_event WHERE person_id = ?", person);
                     execute("DELETE FROM people.person_registration WHERE person_id = ?", person);
                     execute("DELETE FROM people.person WHERE id = ?", person);
@@ -97,6 +132,208 @@ class PostgresMembershipIT {
             for (UUID id : organizations) execute("DELETE FROM organizations.organization WHERE id = ?", id);
             for (UUID id : users) execute("DELETE FROM access.application_user WHERE id = ?", id);
         } finally { owner.close(); users.clear(); organizations.clear(); }
+    }
+
+    private void login(UUID member, String email, boolean verified) {
+        var token = OidcIdToken.withTokenValue("test").issuer(ISSUER).subject(member.toString())
+                .claim("email", email).claim("email_verified", verified).build();
+        var login = new TestingAuthenticationToken(new DefaultOidcUser(List.of(), token), null, "ROLE_USER");
+        events.publishEvent(new InteractiveAuthenticationSuccessEvent(login, getClass()));
+    }
+
+    @Test
+    void voluntaryRankingExposesOnlyApprovedMeasurementsWhileTheProfileIsActive() throws Exception {
+        UUID member = user("Marko"), role = role(member, null, "ANGLER");
+        UUID link = UUID.randomUUID();
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
+                link, person(operatorA, operatorARole, "Marko", "Marić"), member);
+        var author = new PortalAccounts.Caller(ISSUER, member.toString(), null, false, "Marko");
+        var reader = new PortalAccounts.Caller(ISSUER, operatorA.toString(), null, false, "Operater");
+        String species = "Šaran " + UUID.randomUUID();
+        var entry = journal.save(author, role, null, new CatchJournal.Input(null, LocalDate.of(2024, 7, 3),
+                species, "Skriveno", 44.72, 17.1, null, new java.math.BigDecimal("37.5"), false, "Privatno", List.of(), List.of()));
+        var length = CatchRanking.Metric.LENGTH;
+        assertThat(ranking.list(reader, length, species, null, 0).items()).isEmpty();
+        journal.participate(author, role, entry.id(), new CatchJournal.Participation(0L, true));
+        assertThat(ranking.list(reader, length, species.toLowerCase(Locale.ROOT), "2024-07", 0).items())
+                .singleElement().satisfies(item -> {
+                    assertThat(item.angler()).isEqualTo("Marko");
+                    assertThat(item.own()).isFalse();
+                    assertThat(item.lengthCm()).isEqualByComparingTo("37.5");
+                    assertThat(item.month()).isEqualTo("2024-07");
+                });
+        assertThat(ranking.list(author, length, species, null, 0).items().getFirst().own()).isTrue();
+        assertThat(ranking.list(reader, CatchRanking.Metric.WEIGHT, species, null, 0).items()).isEmpty();
+        try (Connection c = runtime.getConnection(); var sql = c.createStatement()) {
+            c.setAutoCommit(false);
+            assertThat(count(c, "SELECT count(*) FROM journal.catch_ranking")).isZero();
+            sql.execute("SELECT set_config('ribolov.issuer','" + ISSUER + "',true),"
+                    + " set_config('ribolov.subject','" + operatorA + "',true), set_config('ribolov.site_reader','on',true)");
+            try (var rows = sql.executeQuery("SELECT * FROM journal.catch_ranking WHERE species = '" + species + "'")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getMetaData().getColumnCount()).isEqualTo(6);
+            }
+            assertThat(count(c, "SELECT count(*) FROM journal.catch_entry")).isZero();
+            assertThat(count(c, "SELECT count(*) FROM journal.catch_photo")).isZero();
+            assertThat(sql.executeUpdate("UPDATE journal.catch_entry SET ranked = false WHERE id = '" + entry.id() + "'")).isZero();
+            c.rollback();
+        }
+        var edited = journal.save(author, role, entry.id(), new CatchJournal.Input(1L, entry.caughtOn(), species,
+                "Izmjena", null, null, entry.weightKg(), entry.lengthCm(), false, null, List.of(), List.of()));
+        assertThat(edited.ranked()).isFalse();
+        assertThat(ranking.list(reader, length, species, null, 0).items()).isEmpty();
+        journal.participate(author, role, entry.id(), new CatchJournal.Participation(edited.version(), true));
+        execute("UPDATE people.person_account SET ended_at = CURRENT_TIMESTAMP WHERE id = ?", link);
+        assertThat(ranking.list(reader, length, species, null, 0).items()).isEmpty();
+    }
+
+    @Test
+    void journalAndPhotosArePrivateEvenForStaffAndEnforcedByRuntimePolicies() throws Exception {
+        UUID member = user("Ribolovac"), role = role(member, null, "ANGLER");
+        UUID person = person(operatorA, operatorARole, "Marko", "Marić");
+        UUID link = UUID.randomUUID();
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", link, person, member);
+        UUID second = user("Drugi"), secondRole = role(second, null, "ANGLER");
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)",
+                UUID.randomUUID(), person(operatorA, operatorARole, "Ivan", "Ivić"), second);
+        var caller = new PortalAccounts.Caller(ISSUER, member.toString(), null, false, "Marko");
+        var other = new PortalAccounts.Caller(ISSUER, second.toString(), null, false, "Ivan");
+        var jpeg = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, 1), "jpeg", jpeg);
+        var input = new CatchJournal.Input(null, LocalDate.of(2024, 4, 5), "Šaran", "Kod mosta", 44.2, 17.1,
+                new java.math.BigDecimal("0.560"), null, true, null, List.of(), List.of(Base64.getEncoder().encodeToString(jpeg.toByteArray())));
+        var entry = journal.save(caller, role, null, input);
+        var photo = entry.photos().getFirst();
+        var secondFish = journal.save(caller, role, null, new CatchJournal.Input(null, input.caughtOn(),
+                "šaran", "Kod vrbe", null, null, null, null, true, null, List.of(), List.of()));
+        var stats = journal.overview(caller, role, 2024, 0).stats();
+        assertThat(stats.totalKg()).isEqualByComparingTo("0.56");
+        assertThat(stats.count()).isEqualTo(2);
+        assertThat(stats.speciesCount()).isOne();
+        journal.delete(caller, role, secondFish.id(), secondFish.version());
+        assertThat(journal.photo(caller, role, entry.id(), photo)).isNotEmpty();
+        assertThat(journal.overview(other, secondRole, null, 0).items()).isEmpty();
+        assertThatThrownBy(() -> journal.photo(other, secondRole, entry.id(), photo)).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> journal.delete(other, secondRole, entry.id(), 0)).isInstanceOf(EntityNotFoundException.class);
+        try (Connection c = runtime.getConnection(); var sql = c.createStatement()) {
+            c.setAutoCommit(false);
+            for (var actor : List.of(List.of(operatorA, operatorARole), List.of(second, secondRole))) {
+                operational(c, actor.get(0), actor.get(1));
+                assertThat(count(c, "SELECT count(*) FROM journal.catch_entry WHERE id = '" + entry.id() + "'")).isZero();
+                assertThat(count(c, "SELECT count(*) FROM journal.catch_photo WHERE id = '" + photo + "'")).isZero();
+                assertThat(sql.executeUpdate("DELETE FROM journal.catch_entry WHERE id = '" + entry.id() + "'")).isZero();
+                assertSqlState("42501", () -> sql.executeUpdate("INSERT INTO journal.catch_photo VALUES (gen_random_uuid(), '"
+                        + entry.id() + "', 2, 'x')"));
+                c.rollback();
+            }
+            operational(c, member, role);
+            assertSqlState("23514", () -> sql.executeUpdate("UPDATE journal.catch_entry SET weight_kg = -1 WHERE id = '" + entry.id() + "'"));
+            c.rollback();
+        }
+        var edited = journal.save(caller, role, entry.id(), new CatchJournal.Input(entry.version(), input.caughtOn(),
+                "Klen", "Kod vrbe", null, null, null, null, true, null, entry.photos(), List.of()));
+        assertThat(edited.version()).isEqualTo(1);
+        assertThat(edited.photos()).containsExactly(photo);
+        journal.delete(caller, role, entry.id(), edited.version());
+        assertThat(count(owner, "SELECT count(*) FROM journal.catch_photo WHERE id = '" + photo + "'")).isZero();
+    }
+
+    @Test
+    void anglerSeesOwnSeasonsAndOnlyWithdrawsOwnPendingPortalRequests() throws Exception {
+        var today = LocalDate.now(java.time.ZoneId.of("Europe/Sarajevo"));
+        UUID member = user("Ribolovac"), assignment = role(member, null, "ANGLER");
+        UUID person = person(operatorA, operatorARole, "Marko", "Marić");
+        execute("INSERT INTO people.person_account(id,person_id,user_id,linked_at) VALUES (?,?,?,CURRENT_TIMESTAMP)", UUID.randomUUID(), person, member);
+        var caller = new PortalAccounts.Caller(ISSUER, member.toString(), "marko@example.test", true, "Marko");
+        login(member, "Marko@example.test", true);
+        UUID category = pricedCategory(adminA, adminARole, "Portal");
+        var quote = anglerRequests.preview(caller, assignment, new AnglerMembershipRequests.Selection(category, today.getYear()));
+        var submit = new AnglerMembershipRequests.Submit(category, today.getYear(), quote.feeId(), quote.feeVersion(), null);
+        var sent = anglerRequests.submit(caller, assignment, submit);
+        var other = registry.request(caller(operatorA), operatorARole, new Request(
+                person(operatorA, operatorARole, "Ivan", "Ivić"), category, SEASON, SEASON.plusYears(1), null));
+        assertThat(portal.overview(caller, assignment).memberships()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(sent.id());
+            assertThat(item.withdrawable()).isTrue();
+        });
+        assertThat(registry.get(caller(operatorA), operatorARole, sent.id()).requestedBy()).isEqualTo("Ribolovac");
+        assertThatThrownBy(() -> registry.get(caller(operatorB), operatorBRole, sent.id())).isInstanceOf(EntityNotFoundException.class);
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, member, assignment);
+            assertThat(count(connection, "SELECT count(*) FROM membership.membership WHERE id = '" + other.membership().id() + "'")).isZero();
+            try (var statement = connection.createStatement()) {
+                assertSqlState("42501", () -> statement.executeUpdate("UPDATE membership.membership SET status='APPROVED' WHERE id='" + sent.id() + "'"));
+            } finally { connection.rollback(); }
+        }
+        anglerRequests.withdraw(caller, assignment, sent.id(), new AnglerMembershipRequests.Withdraw(sent.version()));
+        assertThat(registry.get(caller(operatorA), operatorARole, sent.id()).history()).hasSize(2);
+        var second = anglerRequests.submit(caller, assignment, submit);
+        registry.changeStatus(caller(operatorA), operatorARole, second.id(), new ChangeStatus(second.version(), APPROVED, null));
+        var fee = ledger.list(caller(operatorA), operatorARole, null, null, second.id(), 0).items().get(0);
+        assertThat(portal.overview(caller, assignment).memberships()).filteredOn(item -> item.id().equals(second.id()))
+                .singleElement().satisfies(item -> {
+                    assertThat(item.active()).isFalse();
+                    assertThat(item.payment()).isEqualTo(Obligation.State.UNSETTLED);
+                });
+        ledger.record(caller(operatorA), operatorARole, fee.id(), UUID.randomUUID(),
+                new FeeLedger.RecordPayment(Payment.Method.CASH, "100", today, "P-" + UUID.randomUUID().toString().substring(0, 8), null));
+        assertThat(portal.overview(caller, assignment).memberships()).filteredOn(AnglerMemberships.Item::active)
+                .singleElement().satisfies(item -> assertThat(item.paidOn()).isEqualTo(today));
+        var notices = inbox.overview(caller, assignment).items();
+        assertThat(notices).extracting(AnglerInbox.Item::kind).containsExactlyInAnyOrder(
+                AnglerInbox.Kind.MEMBERSHIP_APPROVED, AnglerInbox.Kind.MEMBERSHIP_PAID);
+        assertThat(inbox.read(caller, assignment, notices.stream().map(AnglerInbox.Item::id).toList()).unread()).isZero();
+        assertThat(delivery.deliverNext()).isTrue();
+        verify(mail).send(eq("marko@example.test"), eq("Ribolov – Članstvo je odobreno"), contains("Moja članstva"));
+        login(member, "new@example.test", true);
+        assertThat(delivery.deliverNext()).isTrue();
+        verify(mail).send(eq("new@example.test"), eq("Ribolov – Evidentirana je uplata članarine"), contains("Moja članstva"));
+        assertThat(delivery.deliverNext()).isFalse();
+        login(member, "unknown@example.test", false);
+        assertThat(count(owner, "SELECT count(*) FROM notifications.angler_contact WHERE email = 'new@example.test'")).isZero();
+        UUID next = pricedCategory(adminB, adminBRole, "Novo");
+        var preview = anglerRequests.preview(caller, assignment, new AnglerMembershipRequests.Selection(next, today.getYear() + 1));
+        var nextRequest = anglerRequests.submit(caller, assignment, new AnglerMembershipRequests.Submit(
+                next, today.getYear() + 1, preview.feeId(), preview.feeVersion(), null));
+        assertThat(portal.overview(caller, assignment).memberships()).extracting(AnglerMemberships.Item::organizationId).containsExactly(b, a, a);
+        var card = portal.card(caller, assignment, second.id());
+        assertThat(card.status()).isEqualTo(AnglerMemberships.CardStatus.ACTIVE);
+        assertThat(card.holder()).isEqualTo("Marko Marić");
+        assertThat(card.memberNumber()).matches("[0-9]{8,}");
+        var neighbor = registry.changeStatus(caller(operatorA), operatorARole, other.membership().id(),
+                new ChangeStatus(other.membership().version(), APPROVED, null));
+        assertThat(neighbor.memberNumber()).isNotEqualTo(card.memberNumber());
+        assertThatThrownBy(() -> portal.card(caller, assignment, other.membership().id())).isInstanceOf(EntityNotFoundException.class);
+        assertThatThrownBy(() -> portal.card(caller, assignment, sent.id())).isInstanceOf(EntityNotFoundException.class);
+        var renewed = registry.request(caller(operatorA), operatorARole, new Request(
+                person, category, today.withDayOfYear(1).plusYears(1), today.withDayOfYear(1).plusYears(2), null));
+        registry.changeStatus(caller(operatorA), operatorARole, renewed.membership().id(),
+                new ChangeStatus(renewed.membership().version(), APPROVED, null));
+        assertThat(portal.card(caller, assignment, renewed.membership().id()).memberNumber()).isEqualTo(card.memberNumber());
+        var elsewhere = registry.changeStatus(caller(operatorB), operatorBRole, nextRequest.id(),
+                new ChangeStatus(nextRequest.version(), APPROVED, null));
+        assertThat(elsewhere.memberNumber()).isNotNull().isNotEqualTo(card.memberNumber());
+        assertThat(portal.card(caller, assignment, nextRequest.id()).memberNumber()).isEqualTo(elsewhere.memberNumber());
+        try (var connection = runtime.getConnection()) {
+            connection.setAutoCommit(false);
+            operational(connection, member, assignment);
+            assertThat(count(connection, "SELECT count(*) FROM membership.association_member")).isEqualTo(2);
+            assertThat(count(connection, "SELECT count(*) FROM membership.association_member WHERE member_number = " + neighbor.memberNumber())).isZero();
+            try (var q = connection.createStatement()) {
+                // PostgreSQL rejects an explicit value for GENERATED ALWAYS before checking grants.
+                assertSqlState("428C9", () -> q.executeUpdate("UPDATE membership.association_member SET member_number = 9999"));
+            } finally { connection.rollback(); }
+            operational(connection, member, assignment);
+            try (var q = connection.createStatement()) {
+                assertSqlState("42501", () -> q.executeUpdate("UPDATE membership.association_member SET member_number = DEFAULT"));
+            } finally { connection.rollback(); }
+            operational(connection, operatorB, operatorBRole);
+            assertThat(count(connection, "SELECT count(*) FROM membership.association_member")).isEqualTo(1);
+            try (var q = connection.createStatement()) {
+                assertSqlState("42501", () -> q.executeUpdate("DELETE FROM membership.association_member"));
+            } finally { connection.rollback(); }
+        }
     }
 
     @Test

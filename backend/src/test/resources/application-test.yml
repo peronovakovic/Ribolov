@@ -10,6 +10,8 @@ spring:
       hibernate:
         hbm2ddl:
           create_namespaces: true
+          import_files: favorite-ban-events.sql
+          import_files_sql_extractor: multi-line
   flyway:
     enabled: false
 ribolov:
@@ -19,6 +21,8 @@ ribolov:
   security:
     issuer: https://identity.example.test
     web-client-secret: test-only
+  angler-email:
+    delivery-enabled: false
   invitations:
     signing-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     delivery-enabled: false

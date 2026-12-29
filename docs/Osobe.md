@@ -1,6 +1,6 @@
 # Evidencija osoba i povezivanje naloga
 
-Implementirano 4.12.2026. Ovo je dio cjeline „Osobe i članstvo”: evidencija osoba koju vode službenici udruženja i povezivanje osobe s njenim korisničkim nalogom. Članstvo je opisano u [zasebnom dokumentu](Clanstvo.md). Samostalna registracija nije obuhvaćena; vidi [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Implementirano 4.12.2026. Ovo je dio cjeline „Osobe i članstvo”: evidencija osoba koju vode službenici udruženja i povezivanje osobe s njenim korisničkim nalogom. Članstvo je opisano u [zasebnom dokumentu](Clanstvo.md). Od 24.12.2026. ribolovac može i sam otvoriti profil; vidi [Portal ribolovca](Portal_ribolovca.md#profil).
 
 ## Evidencija osoba
 
@@ -8,7 +8,7 @@ Implementirano 4.12.2026. Ovo je dio cjeline „Osobe i članstvo”: evidencija
 2. Pri unosu sistem traži osobe istog udruženja s istim imenom, prezimenom i datumom rođenja. Poređenje ne razlikuje velika i mala slova, dijakritike ni interpunkciju. Ako takve osobe postoje, unos se zaustavlja i prikazuju se kandidati. Službenik otvara postojeću osobu ili potvrđuje da je riječ o drugoj osobi. Sistem ništa ne spaja sam (OSO-05).
 3. Službenik lično provjerava identitet i bilježi način provjere: lična karta, pasoš, vozačka dozvola ili drugi način uz opis. Čuvaju se vrijeme i nalog službenika; broj i kopija dokumenta se ne čuvaju (OSO-04).
 4. Svaka izmjena podataka traži razlog. Promjena imena, prezimena ili datuma rođenja vraća identitet u stanje „nije potvrđen”, jer se ranija provjera odnosila na prethodne podatke. Prethodne vrijednosti ostaju u historiji.
-5. Udruženje vidi i mijenja samo osobe koje je samo evidentiralo (OSO-06). Historiju promjena pregleda administrator udruženja; operater je ne vidi.
+5. Udruženje vidi i mijenja samo osobe koje je samo evidentiralo, ili koje su mu se same predstavile prvim zahtjevom za dozvolu (OSO-06). Historiju promjena pregleda administrator udruženja; operater je ne vidi.
 
 Pravila unosa:
 
@@ -131,7 +131,7 @@ Veza iz poruke koristi dio adrese `#account=...`, koji se ne šalje serveru kao 
 ## Šta nije obuhvaćeno
 
 - Prikaz vlastitog profila i članstava ribolovcu u portalu. Vlastite dozvole ribolovac vidi od 15.12.2026., kroz [portal ribolovca](Portal_ribolovca.md).
-- Samostalna registracija bez poziva (OSO-02) i izmjene iz korisničkog portala (OSO-09).
+- Izmjene iz korisničkog portala (OSO-09).
 - Fotografija osobe (OSO-01, OSO-04), jer privatna pohrana dokumenata još ne postoji.
 - Povezivanje osobe s drugim udruženjem (OSO-06), spajanje duplikata (OSO-08) i uvoz postojećih evidencija.
 - Privremeni pristup podrške ličnim podacima (IAM-04).

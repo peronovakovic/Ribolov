@@ -56,8 +56,12 @@ public class MembershipEvent {
     protected MembershipEvent() {}
 
     private MembershipEvent(RoleAssignment actor, Action action, String reason, Instant now) {
+        this(actor, actor.getOrganization(), action, reason, now);
+    }
+
+    private MembershipEvent(RoleAssignment actor, Organization organization, Action action, String reason, Instant now) {
         this.actor = Objects.requireNonNull(actor);
-        this.organization = Objects.requireNonNull(actor.getOrganization());
+        this.organization = Objects.requireNonNull(organization);
         this.action = action;
         this.occurredAt = Objects.requireNonNull(now);
         this.reason = reason == null || reason.isBlank() ? null : reason.strip();
@@ -101,7 +105,7 @@ public class MembershipEvent {
     }
 
     public static MembershipEvent requested(RoleAssignment actor, Membership membership, Instant now) {
-        var event = new MembershipEvent(actor, Action.MEMBERSHIP_REQUESTED, null, now);
+        var event = new MembershipEvent(actor, membership.getOrganization(), Action.MEMBERSHIP_REQUESTED, null, now);
         event.membership = membership;
         event.newStatus = membership.getStatus();
         return event;
@@ -109,7 +113,7 @@ public class MembershipEvent {
 
     /** Keeps the previous and the new status, the author, the time and the reason of the change. */
     public static MembershipEvent statusChanged(RoleAssignment actor, Membership membership, MembershipStatus previous, String reason, Instant now) {
-        var event = new MembershipEvent(actor, Action.MEMBERSHIP_STATUS_CHANGED, reason, now);
+        var event = new MembershipEvent(actor, membership.getOrganization(), Action.MEMBERSHIP_STATUS_CHANGED, reason, now);
         event.membership = membership;
         event.previousStatus = Objects.requireNonNull(previous);
         event.newStatus = membership.getStatus();

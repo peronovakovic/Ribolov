@@ -396,11 +396,11 @@ class MembershipTests {
         var membership = new Membership(person, operator, category, SEASON, SEASON.plusYears(1), null, now);
         assertThat(membership.getFee()).isSameAs(fee);
         assertThat(membership.occupies(SEASON, SEASON.plusYears(1))).isFalse();
-        assertThat(membership.change(APPROVED)).isEqualTo(REQUESTED);
+        assertThat(membership.change(APPROVED, now)).isEqualTo(REQUESTED);
         assertThat(membership.occupies(SEASON.plusMonths(11), SEASON.plusYears(2))).isTrue();
         assertThat(membership.occupies(SEASON.plusYears(1), SEASON.plusYears(2))).isFalse();
         assertThat(membership.occupies(SEASON.minusYears(1), SEASON)).isFalse();
-        assertThatThrownBy(() -> membership.change(REJECTED)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> membership.change(REJECTED, now)).isInstanceOf(IllegalStateException.class);
         assertThat(membership.getStatus()).isEqualTo(APPROVED);
     }
 

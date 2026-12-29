@@ -31,10 +31,22 @@ public class PersonRegistration {
     protected PersonRegistration() {}
 
     public PersonRegistration(Person person, RoleAssignment registeredBy, Instant now) {
+        this(person, requireStaff(registeredBy), registeredBy.getOrganization(), now);
+    }
+
+    /** The person introduces themselves to an association with their first request; staff check the identity later. */
+    public static PersonRegistration byPerson(Person person, RoleAssignment angler, Organization organization, Instant now) {
+        if (angler.getRole() != Role.ANGLER) throw new IllegalArgumentException("Osoba se udruženju prijavljuje ulogom ribolovca.");
+        if (organization.getType() != OrganizationType.ASSOCIATION || !organization.isActive())
+            throw new IllegalArgumentException("Osoba se prijavljuje aktivnom udruženju.");
+        return new PersonRegistration(person, angler, organization, now);
+    }
+
+    private PersonRegistration(Person person, RoleAssignment registeredBy, Organization organization, Instant now) {
         this.person = Objects.requireNonNull(person);
-        this.registeredBy = requireStaff(registeredBy);
+        this.registeredBy = registeredBy;
         this.registeredAt = Objects.requireNonNull(now);
-        this.organization = registeredBy.getOrganization();
+        this.organization = organization;
         this.id = UUID.randomUUID();
         person.addRegistration(this);
     }

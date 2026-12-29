@@ -2,9 +2,11 @@
 
 Implementirano 11.12.2026. Ovo je drugi dio cjeline „Dozvole” (korak 3 plana). Službenik udruženja unosi zahtjev za osobu iz evidencije, odobrava ga uz provjeru uslova i evidentira uplatu. Zatim izdaje dozvolu s jedinstvenim brojem (DOZ-04 do DOZ-09). Obaveza i uplata dozvole koriste isti registar kao članarina (UPL-01 do UPL-04). Opoziv i provjera izdate dozvole opisani su u [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md), a zamjena dozvole, povrat i zatvaranje bez izdavanja u [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md). Vidi i [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
 
+Od 24.12.2026. zahtjev šalje i sam ribolovac, sa stranice udruženja, a neplaćen odobren zahtjev ističe automatski (V033, V034). Vidi [zahtjev ribolovca](#zahtjev-ribolovca) i [istek neplaćenog zahtjeva](#istek).
+
 ## Zahtjev
 
-1. Zahtjev unosi administrator ili operater udruženja koje izdaje dozvolu. Osoba mora biti u evidenciji tog udruženja, a ne mora imati korisnički nalog (DOZ-04).
+1. Zahtjev unosi administrator ili operater udruženja koje izdaje dozvolu, ili ga [ribolovac šalje sam](#zahtjev-ribolovca). Kada ga unosi službenik, osoba mora biti u evidenciji tog udruženja, a ne mora imati korisnički nalog (DOZ-04).
 2. Službenik bira osobu, proizvod iz kataloga i dane:
    - dnevna dozvola traži jedan dan;
    - raspon datuma traži prvi i posljednji dan, najviše onoliko dana koliko dopušta verzija proizvoda;
@@ -14,6 +16,21 @@ Implementirano 11.12.2026. Ovo je drugi dio cjeline „Dozvole” (korak 3 plana
 5. Dozvola ne može važiti poslije posljednjeg dana ponude te verzije.
 6. Prije unosa web traži izračun. Prikazuje period, cijenu, osnov oslobađanja za besplatnu dozvolu, područja i uslove korištenja. Izračun ništa ne upisuje.
 7. Izračun i unos provjeravaju iste uslove. Unos ne uspijeva dok neki uslov nije ispunjen, a poruka imenuje prvi takav uslov.
+
+<a id="zahtjev-ribolovca"></a>
+
+## Zahtjev ribolovca
+
+1. Ribolovac uz dozvolu u cjenovniku na stranici udruženja bira „Zatraži dozvolu”. Ako još nema [profil ribolovca](Portal_ribolovca.md#profil), prvo ga otvara.
+2. Bira dane i traži izračun: period, cijenu, područja i uslove korištenja. Zatim šalje zahtjev. Važe isti uslovi kao kada zahtjev unosi službenik (DOZ-04, DOZ-06).
+3. Identitet ne mora biti provjeren pri slanju, ali mora prije odobravanja. Službenik ga lično provjerava, kao i za svaku drugu osobu.
+4. Prvi zahtjev udruženju uvodi osobu u njegovu evidenciju. Do tada udruženje ne vidi njen profil.
+5. Službenik u detaljima zahtjeva vidi da je zahtjev poslan preko portala. Vidi i moguće duplikate u evidenciji svog udruženja. To je samo upozorenje: sistem ništa ne spaja i ništa ne javlja ribolovcu (OSO-05).
+6. Ribolovac povlači zahtjev dok čeka odluku. Povučen zahtjev je otkazan, s razlogom „Zahtjev je povukao podnosilac.”. Zahtjev koji je unio službenik ne može povući.
+7. Poslije odobravanja ribolovac u „Moji zahtjevi” vidi iznos, rok i uputstvo za uplatu udruženja (UPL-02). Uplatu evidentira službenik. Izdata dozvola se pojavljuje u „Moje dozvole”.
+8. Uputstvo za uplatu, do 1000 znakova, unosi administrator udruženja uz podatke organizacije. Dok ga nema, portal upućuje na kontakt udruženja.
+
+Zahtjev se šalje samo u vlastito ime, dok korisnik ne radi u ulozi udruženja.
 
 ## Uslovi
 
@@ -40,7 +57,8 @@ Server provjerava uslove pri unosu, odobravanju i izdavanju (DOZ-06, DOZ-07):
 | Stanje | Značenje | Mogući prelazi |
 | --- | --- | --- |
 | Podnesen | Čeka odluku | Odobren, Odbijen, Otkazan |
-| Odobren | Ima obavezu plaćanja | Dozvola izdata; Otkazan dok nema uplate; Zatvoren bez izdavanja poslije izvršenog povrata |
+| Odobren | Ima obavezu plaćanja | Dozvola izdata; Otkazan dok nema uplate; Istekao kada rok prođe bez uplate; Zatvoren bez izdavanja poslije izvršenog povrata |
+| Istekao | Rok za uplatu je prošao bez evidentirane uplate (od V034) | Dozvola izdata, ako je uplata primljena u roku; Otkazan dok nema uplate; Zatvoren bez izdavanja poslije izvršenog povrata |
 | Dozvola izdata | Dozvola je izdata | — |
 | Odbijen | Odbijen uz razlog | — |
 | Otkazan | Otkazan uz razlog | — |
@@ -53,7 +71,7 @@ Server provjerava uslove pri unosu, odobravanju i izdavanju (DOZ-06, DOZ-07):
 ## Odobravanje i plaćanje
 
 1. Odobravanje ponovo provjerava uslove, uz provjeren identitet (DOZ-06). Zatim otvara obavezu plaćanja na iznos iz zahtjeva (UPL-01).
-2. Rok za uplatu je 48 sati od odobravanja, a najkasnije početak dozvole koja počinje kasnijeg dana. Dozvola od danas plaća se odmah, na šalteru, pa je rok najkasnije njen kraj. Rok je informativan: zahtjev ne ističe sam.
+2. Rok za uplatu je 48 sati od odobravanja, a najkasnije početak dozvole koja počinje kasnijeg dana. Dozvola od danas plaća se odmah, na šalteru, pa je rok najkasnije njen kraj. Poslije roka neplaćen zahtjev [ističe](#istek).
 3. Besplatna dozvola (cijena 0) dobija obavezu koja je oslobođena već pri nastanku. Osnov je osnov oslobađanja iz verzije proizvoda. Uplata se ne evidentira, a dozvola se izdaje odmah, u istoj transakciji s odobravanjem (DOZ-06, KP-43).
 4. Uplatu evidentira administrator ili operater: gotovinu uz broj blagajničke potvrde ili bankovni prenos uz referencu s izvoda (UPL-02). Prima se samo puna uplata na iznos dozvole (UPL-03).
 5. Pravila jedinstvenosti su ista kao kod članarine (UPL-04). Ponovljeno slanje istog obrasca s istim ključem operacije vraća već evidentiranu uplatu. Isti broj potvrde u istoj godini ili ista referenca prenosa se odbijaju.
@@ -61,9 +79,25 @@ Server provjerava uslove pri unosu, odobravanju i izdavanju (DOZ-06, DOZ-07):
 7. Uplata za dozvolu se ne stornira, ni u aplikaciji ni u bazi. Novac se vraća punim povratom koji vodi administrator; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md#povrat). Storno uplate za dozvolu (UPL-06, UPL-08) tek slijedi.
 8. Obaveze dozvola se ne prikazuju u kartici „Članarine”. Stanje plaćanja i uplate vide se uz zahtjev.
 
+<a id="istek"></a>
+
+## Istek neplaćenog zahtjeva
+
+1. Zahtjev kojem je prošao rok, a nema evidentiranu uplatu, prelazi u stanje „Istekao” (DOZ-05, KP-41). To radi pozadinski posao, svakog minuta. Trenutak isteka ostaje zapisan.
+2. Obaveza poslije isteka ostaje otvorena, jer uplata u banci može biti primljena u roku, a evidentirana kasnije:
+   - uplata primljena najkasnije na dan roka omogućava izdavanje, uz ponovnu provjeru svih uslova;
+   - uplata primljena poslije roka ne daje dozvolu. Administrator je vraća punim povratom i zahtjev se zatvara bez izdavanja.
+3. Istekao zahtjev bez uplate službenik može otkazati, čime se zatvara i obaveza.
+4. Istekao zahtjev ne sprečava novi zahtjev za istu dozvolu i period.
+5. Posao se uključuje postavkom `PERMIT_REQUEST_EXPIRY_ENABLED=true`. Podrazumijevano je isključen, a VPS konfiguracija ga uključuje. Dok je isključen, zahtjevi ne ističu.
+
+## Plaćeno, a dozvola nije izdata
+
+Iznad liste zahtjeva stoji spisak plaćenih zahtjeva za koje dozvola nije izdata (KP-44). Za svaki navodi datum uplate, koliko dana čeka i razloge koji sprečavaju izdavanje. Vide ga administrator i operater udruženja.
+
 ## Izdavanje
 
-1. Izdaje se odobren zahtjev koji je plaćen ili oslobođen plaćanja. Server prije izdavanja ponovo provjerava uslove (DOZ-07).
+1. Izdaje se odobren zahtjev koji je plaćen ili oslobođen plaćanja, kao i istekao zahtjev čija je uplata primljena u roku. Server prije izdavanja ponovo provjerava uslove (DOZ-07).
 2. Ako uslov više nije ispunjen, na primjer zbog nove zabrane, dozvola se ne izdaje. Uplata ostaje, a zahtjev ostaje odobren i plaćen, s navedenim razlogom (KP-15). Administrator ga razrješava punim povratom, poslije kojeg je zahtjev zatvoren bez izdavanja; preraspodjela tek slijedi.
 3. Dozvola od danas počinje u trenutku izdavanja. Kasnija dozvola počinje u ponoć prvog dana. Ako je taj dan prošao, dozvola se ne izdaje s izmijenjenim periodom; potreban je novi zahtjev.
 4. Broj je oblika `GGGG-NNNNNN`: godina izdavanja po vremenu Europe/Sarajevo i redni broj u toj godini. Brojevi se dodjeljuju bez praznina, a brojač godine se pri izdavanju zaključava. Zato istovremena izdavanja dobijaju različite brojeve.
@@ -78,7 +112,7 @@ Ko šta smije:
 | Unos, odobravanje, odbijanje, otkazivanje | Da | Da |
 | Evidencija uplate i izdavanje | Da | Da |
 
-Administrator sistema, ribočuvar i analitičari ne vide zahtjeve ni dozvole. Cijenu, pa i besplatnu dozvolu, određuje samo administrator, kroz katalog. Operater ne može spustiti cijenu pojedinačnog zahtjeva.
+Ribolovac šalje, prati i povlači samo vlastite zahtjeve. Uputstvo za uplatu mijenja samo administrator udruženja. Administrator sistema, ribočuvar i analitičari ne vide zahtjeve ni dozvole. Cijenu, pa i besplatnu dozvolu, određuje samo administrator, kroz katalog. Operater ne može spustiti cijenu pojedinačnog zahtjeva.
 
 <a id="odluke"></a>
 
@@ -87,9 +121,10 @@ Administrator sistema, ribočuvar i analitičari ne vide zahtjeve ni dozvole. Ci
 Sljedeće odluke su donesene bez posebne potvrde i lako se mijenjaju prije nastavka:
 
 - **Nema nacrta zahtjeva.** Izračun prije unosa zamjenjuje nacrt iz DOZ-05, a unesen zahtjev je odmah podnesen.
-- **Zahtjev ne ističe sam.** Rok plaćanja je informativan, a stanje „istekao” (DOZ-05, KP-41) zasad ne postoji. Neplaćen zahtjev službenik otkazuje.
+- **Istek ne zatvara obavezu.** Tako se kasnije evidentirana uplata, primljena u roku, i dalje veže za isti zahtjev. Mjerodavan je datum prijema uplate, a ne trenutak evidentiranja.
+- **Uplata poslije roka se vraća.** Dozvola se tada ne izdaje ni uz saglasnost službenika; ribolovac šalje novi zahtjev.
 - **Uplaćeno bez izdavanja nema posebno stanje.** Takav zahtjev ostaje odobren i plaćen, a detalji navode razlog. Od V015 administrator ga punim povratom zatvara bez izdavanja; preraspodjela slijedi.
-- **Zahtjev ne čuva način plaćanja ni kanal nastanka** (DOZ-04). Sve zahtjeve zasad unosi službenik, a način plaćanja je zapisan na uplati.
+- **Zahtjev ne čuva način plaćanja** (DOZ-04); on je zapisan na uplati. Kanal nastanka, službenik ili portal, čuva se od V034. Raniji zahtjevi su označeni kao uneseni kod službenika.
 - **Jedan otvoren zahtjev po proizvodu i periodu.** Tako ista dozvola ne dobija dvije obaveze plaćanja.
 - **Dozvola ne traje poslije ponude.** Ovo odgovara na pitanje otvoreno u [katalogu](Katalog_dozvola.md#odluke). Period dozvole mora stati u ponudu verzije pod kojom je kupljena, a nadležnost se provjerava za cijeli period dozvole.
 - **Članstvo bez prekida.** Proizvod koji traži članstvo traži odobreno i plaćeno ili oslobođeno članstvo za svaki dan dozvole.
@@ -151,6 +186,15 @@ Migracija V013 proširuje `billing.obligation` i `billing.payment` i dodaje `per
   - Dozvolu ne mijenja, a zahtjeve, dozvole i brojeve ne briše.
   - Administrator sistema, ribočuvar i administrativni kontekst ne vide ništa.
 
+Migracija V034 dodaje zahtjevu kanal nastanka i trenutak isteka, a organizaciji uputstvo za uplatu:
+
+- Ribolovac čita samo vlastite zahtjeve, obaveze, uplate, povrate i članstva, uz ponudu udruženja koju vidi i na njegovoj stranici.
+- Zahtjev upisuje samo u svoje ime i za osobu koju predstavlja njegov nalog. Mijenja ga samo povlačenjem, dok je podnesen.
+- U evidenciju udruženja uvodi samo sebe.
+- Službenik vidi ko je njegovom udruženju poslao zahtjev preko portala.
+- Posao za istek radi bez korisnika. Čita i mijenja samo odobrene zahtjeve kojima je rok prošao, a okidač odbija istek prije roka ili uz uplatu.
+- Jedinstveni indeks ne dopušta dva podnesena zahtjeva iz portala za istu osobu, verziju i prvi dan, pa dvostruki klik ostavlja jedan zahtjev.
+
 Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 
 ## API i web
@@ -163,7 +207,10 @@ Aplikacijski sloj provjerava ista pravila, tako da važe i na H2 bez RLS-a.
 - `GET /{id}` za detalje, s obavezom, uplatama, dozvolom i neispunjenim uslovima;
 - `POST /{id}/approval`, `POST /{id}/rejection` i `POST /{id}/cancellation` za odluke;
 - `POST /{id}/payments` za uplatu, sa zaglavljem `Idempotency-Key`; ponovljen ključ vraća 200 umjesto 201;
-- `POST /{id}/permit` za izdavanje.
+- `POST /{id}/permit` za izdavanje;
+- `GET /unissued` za plaćene zahtjeve bez dozvole, s razlozima.
+
+Zahtjevi ribolovca su na `/api/v1/portal/permit-requests`. Pri slanju portal šalje `productVersionId` iz pregleda cijene. Ako se verzija ponude za izabrani dan promijenila, API vraća 409 i traži novi pregled. Vidi [Portal ribolovca](Portal_ribolovca.md#api-i-web).
 
 Datumi zahtjeva razmjenjuju se kao kalendarski datumi, a početak, kraj, rok i izdavanje kao UTC trenuci. Iznos je tekst s decimalnom tačkom.
 
@@ -176,7 +223,7 @@ Odgovori za greške:
 
 Detalji su u [OpenAPI ugovoru](api/openapi.yaml).
 
-Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udruženja. Kartica je za sada skrivena, jer će se dozvola kupovati online kod udruženja; kod i backend ostaju. Razvojni build je prikazuje kada `localStorage` ima `ribolov.deferred-tabs=show`, što koriste UI testovi. Isto važi za karticu „Historija promjena”.
+Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udruženja. Od 24.12.2026. ponovo je vidljiva. Skrivena ostaje samo kartica „Historija promjena”; razvojni build je prikazuje kada `localStorage` ima `ribolov.deferred-tabs=show`, što koriste UI testovi.
 
 - Lista se pretražuje po imenu i stanju i prikazuje osobu, dozvolu s periodom, iznos, stanje i broj izdate dozvole.
 - Novi zahtjev bira osobu iz evidencije i dozvolu u prodaji. Polja za dane zavise od trajanja proizvoda. Prvo dugme računa i provjerava, a drugo unosi prikazani zahtjev. Izabrana dozvola ostaje za sljedeći unos.
@@ -187,19 +234,27 @@ Web ima karticu „Zahtjevi za dozvole” za administratora i operatera udružen
 
 ## Šta nije obuhvaćeno
 
-- Portal ribolovca: samostalan zahtjev, prikaz troškova i pravila ribolovcu prije podnošenja i kanal nastanka (DOZ-04).
-- Automatski istek neplaćenog zahtjeva (DOZ-05, KP-41).
-- Preraspodjela uplate plaćenog zahtjeva bez dozvole i lista takvih zahtjeva (UPL-05, KP-44). Puni povrat i zatvaranje bez izdavanja uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
+- Online plaćanje i podsjetnik prije roka uplate. Odluka, uplata i istek roka vide se u [obavještenjima ribolovca](Portal_ribolovca.md#obavještenja).
+- Preraspodjela uplate plaćenog zahtjeva bez dozvole (UPL-05). Puni povrat i zatvaranje bez izdavanja uvedeni su naknadno; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
 - Manja ili veća neraspoređena uplata (UPL-03, KP-13).
 - Storno uplate za dozvolu (UPL-06, UPL-08). Opoziv i prikaz dozvole kao buduće, važeće, istekle ili opozvane uvedeni su naknadno; vidi [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md). Zamjena dozvole i povrat također; vidi [Zamjena dozvole i povrat](Zamjena_dozvole_i_povrat.md).
-- PDF dozvole, fotografija i slanje e-poštom (DOZ-13, KP-34). Dokument za štampu s QR kodom uveden je naknadno; vidi [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md#dokument-dozvole).
+- Fotografija. Naknadno su uvedeni [dokument za štampu s QR kodom](Dokument_dozvole_i_provjera_na_terenu.md#dokument-dozvole), [preuzimanje PDF-a iz portala](Portal_ribolovca.md#preuzimanje-pdf) i [obavještenja e-poštom](Portal_ribolovca.md#e-posta).
 - Terenski paket i provjera bez mreže. Provjeru koju rade službenici udruženja opisuje [Opoziv i provjera dozvola](Opoziv_i_provjera_dozvola.md#provjera-dozvole), a online provjeru ribočuvara [Dokument dozvole i provjera na terenu](Dokument_dozvole_i_provjera_na_terenu.md#provjera-na-terenu).
 - Dopunski reviri uz postojeću dozvolu (DOZ-09) i lista dozvola pri suspenziji članstva (CLA-05).
 - Događaji zahtjeva i dozvola u administrativnom auditu.
 
 ## Provjera
 
-Lokalno, 11.12.2026.:
+Zahtjev ribolovca i istek, lokalno, 24.12.2026.:
+
+| Provjera | Rezultat |
+| --- | --- |
+| Backend testovi bez PostgreSQL-a | Prošlo 108 |
+| PostgreSQL integracijski testovi (`postgres-it`) | Prošlo 83, na PostgreSQL-u 15 |
+| Vue/TypeScript i produkcijski bundle | Prošlo |
+| Browser scenarij | Prošlo, s kontrolisanim API odgovorima: profil, zahtjev, povlačenje i uputstvo za uplatu na širini telefona, te istek i spisak neizdatih kod službenika |
+
+Prvi dio, lokalno, 11.12.2026.:
 
 | Provjera | Rezultat |
 | --- | --- |

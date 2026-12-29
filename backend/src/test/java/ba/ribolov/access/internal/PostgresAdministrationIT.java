@@ -125,10 +125,10 @@ class PostgresAdministrationIT {
     void staleVersionDoesNotOverwriteDataOrAddAuditEvent() {
         var initial = service.organizations(caller(admin), aContext, "", 0).items().getFirst();
         var updated = service.updateOrganization(caller(admin), aContext, a,
-                new OrganizationManagement.Update(initial.version(), "Novo A", null, null), "Prva izmjena");
+                new OrganizationManagement.Update(initial.version(), "Novo A", null, null, null), "Prva izmjena");
         assertThat(updated.version()).isGreaterThan(initial.version());
         assertThatThrownBy(() -> service.updateOrganization(caller(admin), aContext, a,
-                new OrganizationManagement.Update(initial.version(), "Zastarjelo", null, null), "Druga izmjena"))
+                new OrganizationManagement.Update(initial.version(), "Zastarjelo", null, null, null), "Druga izmjena"))
                 .isInstanceOf(jakarta.persistence.OptimisticLockException.class);
         assertThat(service.events(caller(admin), aContext, 0).items()).hasSize(1);
         assertThat(service.organizations(caller(admin), aContext, "", 0).items().getFirst().name()).isEqualTo("Novo A");
@@ -136,7 +136,7 @@ class PostgresAdministrationIT {
 
     @Test
     void rowPoliciesProtectOtherOrganizationsImmutableColumnsAndAudit() throws Exception {
-        service.updateOrganization(caller(admin), aContext, a, new OrganizationManagement.Update(0L, "Novo A", null, null), "Izmjena");
+        service.updateOrganization(caller(admin), aContext, a, new OrganizationManagement.Update(0L, "Novo A", null, null, null), "Izmjena");
         try (var connection = runtime.getConnection()) {
             connection.setAutoCommit(false);
             identity(connection, admin, aContext, Instant.now());

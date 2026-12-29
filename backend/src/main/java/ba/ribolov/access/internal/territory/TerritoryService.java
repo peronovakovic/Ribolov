@@ -87,6 +87,50 @@ public class TerritoryService {
         var context = authorization.require(caller, contextId, false);
         return areas.history(areaId, scope(context));
     }
+    @Transactional(readOnly = true)
+    public AreaManagement.Guide guide(AdminCaller caller, UUID contextId, UUID jurisdiction) {
+        var context = authorization.require(caller, contextId, false);
+        authorization.association(context);
+        return areas.guide(scope(context), jurisdiction, now());
+    }
+
+    public AreaManagement.Guide saveGuide(AdminCaller caller, UUID contextId, UUID jurisdiction,
+            AreaManagement.Guide guide, String reason) {
+        var context = authorization.require(caller, contextId, true);
+        authorization.association(context);
+        var change = areas.saveGuide(scope(context), jurisdiction, guide, now());
+        record(context, context.getOrganization(), null, AREA_UPDATED, reason,
+                event -> event.linkArea(change.jurisdiction().getArea(), change.jurisdiction()));
+        return change.guide();
+    }
+
+    @Transactional(readOnly = true)
+    public AreaManagement.Schedule schedule(AdminCaller caller, UUID contextId, UUID jurisdiction) {
+        var context = authorization.require(caller, contextId, false);
+        authorization.association(context);
+        return areas.schedule(scope(context), jurisdiction, now());
+    }
+
+    public AreaManagement.EventView publishEvent(AdminCaller caller, UUID contextId, UUID jurisdiction,
+            AreaManagement.Notice notice, String reason) {
+        var context = authorization.require(caller, contextId, true);
+        authorization.association(context);
+        return auditEvent(context, areas.publish(scope(context), jurisdiction, notice, now()), reason);
+    }
+
+    public AreaManagement.EventView withdrawEvent(AdminCaller caller, UUID contextId, UUID jurisdiction,
+            UUID eventId, Long version, String reason) {
+        var context = authorization.require(caller, contextId, true);
+        authorization.association(context);
+        return auditEvent(context, areas.withdraw(scope(context), jurisdiction, eventId, version, now()), reason);
+    }
+
+    private AreaManagement.EventView auditEvent(RoleAssignment context, AreaManagement.ScheduleChange change, String reason) {
+        record(context, context.getOrganization(), null, AREA_UPDATED, reason,
+                event -> event.linkArea(change.jurisdiction().getArea(), change.jurisdiction()));
+        return change.event();
+    }
+
     public AreaManagement.View createArea(AdminCaller caller, UUID contextId, AreaManagement.Create request, String reason) {
         var context = authorization.require(caller, contextId, true); authorization.system(context);
         var result = areas.create(request, now());

@@ -29,7 +29,9 @@ Vrstu fajla određuje njegov sadržaj, a ne ime ili ono što preglednik prijavi.
 
 Dugme **„Dodaj post”** (kvadrat sa znakom plus) stoji u plutajućem panelu na dnu ekrana, desno od kućice za Početnu, kao na Instagramu. Na prelaz mišem piše „Dodaj post”. Desno od njega je dugme **„Moj profil”**, s malom profilnom slikom korisnika (ili inicijalima), koje otvara vlastiti profil; dok je profil otvoren, slika je zaokružena. Vidi se u svim dijelovima aplikacije, pa korisnik post dodaje odakle god da je.
 
-Dugme otvara prozor „Novi post”. Kad korisnik objavi post, prozor se zatvara i otvara se kartica „Web site” sa stranicom udruženja koje je označio, gdje je novi post prvi.
+Dugme otvara prozor „Novi post”. Poslije objavljivanja prozor se zatvara i novi post se prikazuje na vrhu početne stranice.
+
+Ribolovac može napraviti post i iz [privatnog dnevnika ulova](Portal_ribolovca.md#dijeljenje-ulova). Tek poslije pregleda i potvrde preglednik šalje udruženje, tekst i kopije odabranih fotografija ili ilustriranu PNG karticu postojećim pozivom `POST /api/v1/posts`. Privatni identifikatori zapisa i fotografija, bilješka i uloga ribolovca ne šalju se s postom. Lokacija je inicijalno skrivena. Uklanjanje posta i brisanje ulova su nezavisni.
 
 ## Početna stranica
 

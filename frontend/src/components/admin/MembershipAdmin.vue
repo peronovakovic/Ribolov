@@ -308,6 +308,7 @@ onBeforeUnmount(() => controller?.abort())
               <button v-if="obligation" class="text-button" :disabled="busy" @click="emit('openFee', obligation.id)">{{ obligation.state === 'UNSETTLED' ? 'Evidentiraj uplatu' : 'Otvori članarinu' }}</button></li>
             <li><strong>Osoba</strong><span>{{ details.membership.person.lastName }} {{ details.membership.person.firstName }} · rođen/a {{ calendarDate(details.membership.person.birthDate) }}</span>
               <button class="text-button" :disabled="busy" @click="form = 'person'">Podaci o osobi</button></li>
+            <li v-if="details.memberNumber"><strong>Članski broj</strong><span class="identifier">{{ details.memberNumber }}</span></li>
             <li><strong>JMBG</strong><span>{{ details.nationalId ?? 'Nije unesen' }}</span></li>
             <li><strong>Broj lične karte</strong><span>{{ details.identityCardNumber ?? 'Nije unesen' }}</span></li>
             <li v-if="details.note"><strong>Napomena</strong><span>{{ details.note }}</span></li>

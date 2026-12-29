@@ -3,7 +3,6 @@ package ba.ribolov.permits.internal.application;
 import ba.ribolov.access.api.OperationalAccess;
 import ba.ribolov.access.api.Role;
 import ba.ribolov.access.model.RoleAssignment;
-import ba.ribolov.billing.api.MembershipStanding;
 import ba.ribolov.billing.api.PermitCharges;
 import ba.ribolov.billing.model.Obligation;
 import ba.ribolov.billing.model.Refund;
@@ -12,36 +11,31 @@ import ba.ribolov.people.model.Person;
 import ba.ribolov.permits.model.Permit;
 import ba.ribolov.permits.internal.domain.PermitProduct;
 import ba.ribolov.permits.internal.domain.PermitRequest;
+import ba.ribolov.permits.internal.application.PermitConditions.Phase;
+import ba.ribolov.permits.internal.domain.PermitRequest.Channel;
 import ba.ribolov.permits.internal.domain.PermitRequest.StartMode;
 import ba.ribolov.permits.internal.domain.PermitRequest.Status;
 import ba.ribolov.permits.internal.domain.ProductVersion;
 import ba.ribolov.permits.internal.domain.ProductVersion.Duration;
 import ba.ribolov.permits.internal.domain.ProductVersion.Purpose;
-import ba.ribolov.permits.internal.domain.RequestedPeriod;
-import ba.ribolov.rules.api.FishingBans;
-import ba.ribolov.waters.model.AreaJurisdiction;
-import ba.ribolov.waters.model.FishingArea;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.OptimisticLockException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import static ba.ribolov.permits.internal.application.PermitConditions.money;
+import static ba.ribolov.permits.internal.application.PermitConditions.product;
+import static ba.ribolov.permits.internal.application.PermitConditions.refuse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,10 +52,12 @@ public class PermitRequests {
     private static final Set<Role> STAFF = Set.of(Role.ASSOCIATION_ADMIN, Role.OPERATOR);
     private static final ZoneId BUSINESS_ZONE = PermitRequest.BUSINESS_ZONE;
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd.MM.yyyy.");
-    private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("dd.MM.yyyy. 'u' HH:mm").withZone(BUSINESS_ZONE);
     /** DOZ-06: a payment for a later start is due within 48 hours of approval, and before the permit starts. */
     private static final java.time.Duration PAYMENT_WINDOW = java.time.Duration.ofHours(48);
     private static final int PAGE = 50;
+    /** The most payments without a permit shown at once; the oldest come first. */
+    private static final int UNISSUED = 100;
+    private static final String LATE = "Uplata je primljena poslije roka. Dozvola se ne izdaje, nego se uplata vraća.";
     private static final String REFUNDING = "Za uplatu je zatražen ili izvršen povrat, pa se dozvola ne izdaje.";
 
     public record PersonView(UUID id, String firstName, String lastName, LocalDate birthDate) {}
@@ -79,15 +75,20 @@ public class PermitRequests {
      */
     public record RequestView(UUID id, Long version, PersonView person, ProductView product, Status status, StartMode startMode,
                               LocalDate firstDay, LocalDate lastDay, Instant endsAt, String amount, Obligation.State payment,
-                              Instant paymentDueAt, String permitNumber, boolean permitRevoked, Refund.Status refund, Instant submittedAt) {}
+                              Instant paymentDueAt, String permitNumber, boolean permitRevoked, Refund.Status refund, Instant submittedAt,
+                              Channel channel, Instant expiredAt) {}
     /**
      * {@code blockers} say why a submitted request cannot be approved, or an approved one issued, right now; they are
      * checked again on the action itself. {@code permit} is the latest permit of the request; {@code earlierPermits} are
-     * those it replaced, the latest first (DOZ-12).
+     * those it replaced, the latest first (DOZ-12). {@code possibleDuplicates} are other people of the association with the
+     * same name and date of birth, shown while the request waits for a decision; staff decide what they mean.
      */
     public record Details(RequestView request, String submittedBy, String approvedBy, Instant approvedAt, String closedBy, Instant closedAt,
                           String closeReason, String exemptionBasis, String terms, PermitCharges.Settlement settlement, PermitView permit,
-                          List<PermitView> earlierPermits, List<String> blockers) {}
+                          List<PermitView> earlierPermits, List<String> blockers, IdentityStatus identityStatus,
+                          List<PersonView> possibleDuplicates) {}
+    /** A payment that waits for its permit: the day it was collected, whole days since, and why the permit is not issued. */
+    public record Unissued(RequestView request, LocalDate paidOn, long daysWaiting, List<String> blockers) {}
     /** What a request would be, as computed from the product and the chosen days, before it is entered. */
     public record Quote(PersonView person, ProductView product, StartMode startMode, LocalDate firstDay, LocalDate lastDay, Instant endsAt,
                         String amount, String exemptionBasis, String terms) {}
@@ -99,20 +100,13 @@ public class PermitRequests {
     /** {@code repeated} means that the operation key repeated a payment already recorded. */
     public record Recorded(Details details, boolean repeated) {}
 
-    private enum Phase { ENTRY, APPROVAL, ISSUE }
-    private record Draft(Person person, ProductVersion version, RequestedPeriod period) {}
-
     private final EntityManager em;
     private final OperationalAccess access;
     private final PermitCharges charges;
-    private final MembershipStanding standing;
-    private final FishingBans bans;
+    private final PermitConditions conditions;
     private final PermitNumbers numbers;
-    private final Clock clock;
-    public PermitRequests(EntityManager em, OperationalAccess access, PermitCharges charges, MembershipStanding standing, FishingBans bans,
-            PermitNumbers numbers, Clock clock) {
-        this.em = em; this.access = access; this.charges = charges; this.standing = standing; this.bans = bans; this.numbers = numbers;
-        this.clock = clock;
+    PermitRequests(EntityManager em, OperationalAccess access, PermitCharges charges, PermitConditions conditions, PermitNumbers numbers) {
+        this.em = em; this.access = access; this.charges = charges; this.conditions = conditions; this.numbers = numbers;
     }
 
     /** Requests of the association, the latest first, by the holder's name and status. */
@@ -132,6 +126,29 @@ public class PermitRequests {
         var found = query.getResultList();
         var shown = found.stream().limit(PAGE).toList();
         return new Page<>(views(shown), page, found.size() > PAGE);
+    }
+
+    /**
+     * UPL-05: payments of the association whose permit is not issued, the oldest first, with the reason. The list is empty
+     * when every payment has its permit or its refund.
+     */
+    @Transactional(readOnly = true)
+    public List<Unissued> unissued(OperationalAccess.Caller caller, UUID contextId) {
+        var context = access.require(caller, contextId, STAFF);
+        var requests = em.createQuery("select r from Payment y join PermitRequest r on r.obligation = y.obligation join fetch r.person"
+                        + " join fetch r.productVersion v join fetch v.product where r.organization = :organization and r.status in :open"
+                        + " and y.reversedAt is null order by y.collectedOn, y.recordedAt, r.id", PermitRequest.class)
+                .setParameter("organization", context.getOrganization()).setParameter("open", List.of(Status.APPROVED, Status.EXPIRED))
+                .setMaxResults(UNISSUED).getResultList();
+        var shown = views(requests);
+        var result = new ArrayList<Unissued>();
+        for (int i = 0; i < requests.size(); i++) {
+            var settlement = charges.settlement(requests.get(i).getObligation());
+            var paidOn = paidOn(settlement);
+            result.add(new Unissued(shown.get(i), paidOn, java.time.temporal.ChronoUnit.DAYS.between(paidOn, conditions.today()),
+                    List.copyOf(issueBlockers(requests.get(i), settlement))));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -169,7 +186,7 @@ public class PermitRequests {
         var request = own(context, id, true);
         version(confirm.version(), request.getVersion());
         if (request.getStatus() != Status.SUBMITTED) throw new IllegalStateException("Odobrava se samo podnesen zahtjev. Osvježite pregled.");
-        refuse(blockers(request, Phase.APPROVAL));
+        refuse(conditions.blockers(request, Phase.APPROVAL));
         var now = now();
         // Paid within 48 hours and before a later start; a permit starting today is paid and issued at the counter.
         Instant limit = request.getStartMode() == StartMode.ON_DATE ? request.plannedStart() : request.getEndsAt();
@@ -199,17 +216,19 @@ public class PermitRequests {
         if (close == null) throw new IllegalArgumentException("Unesite razlog.");
         var request = own(context, id, true);
         version(close.version(), request.getVersion());
-        if (request.getStatus() == Status.APPROVED) charges.close(context, request.getObligation(), close.reason());
+        if (request.payable()) charges.close(context, request.getObligation(), close.reason());
         request.cancel(context, close.reason(), now());
         em.flush();
         return details(request);
     }
 
-    /** Records the full payment of an approved request; repeating the operation key returns the payment already recorded. */
+    /**
+     * Records the full payment of an approved request, also after its term passed, because the money may have been collected
+     * in time or has to be returned; repeating the operation key returns the payment already recorded. */
     public Recorded pay(OperationalAccess.Caller caller, UUID contextId, UUID id, UUID operationKey, PermitCharges.RecordPayment payment) {
         var context = access.require(caller, contextId, STAFF);
         var request = own(context, id, true);
-        if (request.getStatus() != Status.APPROVED && request.getStatus() != Status.ISSUED)
+        if (!request.payable() && request.getStatus() != Status.ISSUED)
             throw new IllegalStateException("Uplata se evidentira za odobren zahtjev.");
         boolean repeated = charges.record(context, request.getObligation(), operationKey, payment);
         return new Recorded(details(request), repeated);
@@ -227,124 +246,35 @@ public class PermitRequests {
     }
 
     private void issueApproved(RoleAssignment context, PermitRequest request) {
-        if (request.getStatus() != Status.APPROVED) throw new IllegalStateException("Dozvola se izdaje za odobren zahtjev. Osvježite pregled.");
+        if (!request.payable()) throw new IllegalStateException("Dozvola se izdaje za odobren zahtjev. Osvježite pregled.");
         // Locked after the request, so that a payment or a cancellation in progress is decided first.
         var state = charges.lock(request.getObligation());
         if (state != Obligation.State.SETTLED && state != Obligation.State.EXEMPTED)
             throw new IllegalStateException("Dozvola se izdaje kada je uplata evidentirana.");
         if (charges.refunding(request.getObligation())) throw new IllegalStateException(REFUNDING);
-        refuse(blockers(request, Phase.ISSUE));
+        if (request.getStatus() == Status.EXPIRED) {
+            var settlement = charges.settlement(request.getObligation());
+            var paidOn = paidOn(settlement);
+            if (paidOn == null || paidOn.isAfter(settlement.dueDate())) throw new IllegalStateException(LATE);
+        }
+        refuse(conditions.blockers(request, Phase.ISSUE));
         var now = now();
         em.persist(new Permit(request, numbers.next(now), context, now));
         em.flush();
     }
 
-    /** The person, the product version offered on the first day and the period, after the checks made on entry. */
-    private Draft draft(RoleAssignment context, Submit request) {
+    /** A person the association does not keep, or a product of another association, is reported like a missing one. */
+    private PermitConditions.Draft draft(RoleAssignment context, Submit request) {
         if (request == null) throw new IllegalArgumentException("Unesite podatke o zahtjevu.");
         if (request.personId() == null) throw new IllegalArgumentException("Izaberite osobu.");
         if (request.productId() == null) throw new IllegalArgumentException("Izaberite dozvolu.");
-        // A person the association does not keep, or a product of another association, is reported like a missing one.
         var person = em.createQuery("select r.person from PersonRegistration r where r.person.id = :id and r.organization = :organization",
                         Person.class).setParameter("id", request.personId()).setParameter("organization", context.getOrganization())
                 .getResultStream().findFirst().orElseThrow(() -> new EntityNotFoundException("Osoba nije dostupna."));
         var product = em.createQuery("select p from PermitProduct p where p.id = :id and p.organization = :organization", PermitProduct.class)
                 .setParameter("id", request.productId()).setParameter("organization", context.getOrganization())
                 .getResultStream().findFirst().orElseThrow(() -> new EntityNotFoundException("Dozvola nije dostupna."));
-        if (product.isRetired()) throw new IllegalStateException("Dozvola je povučena iz prodaje.");
-        if (request.firstDay() == null) throw new IllegalArgumentException("Unesite prvi dan dozvole.");
-        if (request.firstDay().isBefore(today()))
-            throw new IllegalArgumentException("Dozvola ne može važiti unazad. Prvi dan može biti najranije današnji.");
-        var version = offeredOn(product, request.firstDay());
-        var period = RequestedPeriod.of(version, request.firstDay(), request.lastDay(), today());
-        if (version.getValidUntil() != null && period.endDay().isAfter(version.getValidUntil()))
-            throw new IllegalStateException("Ponuda ove dozvole traje do " + version.getValidUntil().minusDays(1).format(DAY)
-                    + ", pa dozvola ne može važiti duže.");
-        var draft = new Draft(person, version, period);
-        refuse(blockers(draft, Phase.ENTRY));
-        return draft;
-    }
-
-    /** The published version offered on the day: the latest one that starts by then, unless its own offer has ended. */
-    private ProductVersion offeredOn(PermitProduct product, LocalDate day) {
-        var offered = em.createQuery("select v from ProductVersion v where v.product = :product and v.publishedAt is not null"
-                        + " and v.validFrom <= :day order by v.validFrom desc, v.id", ProductVersion.class)
-                .setParameter("product", product).setParameter("day", day).setMaxResults(1).getResultStream().findFirst()
-                .filter(version -> version.getValidUntil() == null || day.isBefore(version.getValidUntil()));
-        return offered.orElseThrow(() -> new IllegalStateException("Ova dozvola nije u ponudi za " + day.format(DAY)));
-    }
-
-    private List<String> blockers(PermitRequest request, Phase phase) {
-        var period = new RequestedPeriod(request.getStartMode(), request.getFirstDay(), request.endDay());
-        return blockers(new Draft(request.getPerson(), request.getProductVersion(), period), phase);
-    }
-
-    /** Every reason why the request cannot go on now; empty when it can. */
-    private List<String> blockers(Draft draft, Phase phase) {
-        var result = new ArrayList<String>();
-        var version = draft.version();
-        var period = draft.period();
-        var person = draft.person();
-        var organization = version.getProduct().getOrganization();
-        var now = now();
-        Instant end = PermitRequest.midnight(period.endDay());
-        Instant planned = PermitRequest.midnight(period.firstDay());
-        // A permit starting today starts when it is issued; until then the check covers the rest of its period from now.
-        Instant start = period.startMode() == StartMode.AT_ISSUE && now.isAfter(planned) ? now : planned;
-        if (phase != Phase.ISSUE && version.getProduct().isRetired()) result.add("Dozvola je povučena iz prodaje.");
-        if (period.startMode() == StartMode.ON_DATE && planned.isBefore(now))
-            result.add("Prvi dan dozvole je prošao. Potreban je novi zahtjev s kasnijim početkom.");
-        else if (!end.isAfter(now)) result.add("Period dozvole je istekao. Potreban je novi zahtjev.");
-        if (phase != Phase.ENTRY && person.getIdentityStatus() != IdentityStatus.VERIFIED)
-            result.add("Identitet osobe nije provjeren. Provjerite ga u podacima o osobi.");
-        if (start.isBefore(end)) {
-            for (var area : uncovered(organization, version.getAreas(), start, end))
-                result.add("Udruženje nema nadležnost nad područjem „" + area.getName() + "” za cijeli period dozvole.");
-            for (var ban : bans.blocking(version.getAreas(), start, end))
-                result.add("Ribolov je zabranjen na području „" + ban.areaName() + "” od " + MOMENT.format(ban.from())
-                        + (ban.until() == null ? " do daljnjeg" : " do " + MOMENT.format(ban.until())) + ". Razlog: " + ban.reason());
-        }
-        if (version.isMembershipRequired() && !standing.activeThroughout(person, organization, period.firstDay(), period.endDay()))
-            result.add("Dozvola traži aktivno članstvo u udruženju za cijeli period (" + period.label() + "). Osoba nema odobreno članstvo"
-                    + " s plaćenom članarinom ili oslobođenjem za taj period.");
-        // DOZ-09: one permit of a product for a person at a time; a revoked permit no longer counts.
-        var existing = em.createQuery("select p from Permit p where p.person = :person and p.product = :product and p.startsAt < :end"
-                        + " and p.endsAt > :start and p.revokedAt is null order by p.startsAt", Permit.class)
-                .setParameter("person", person).setParameter("product", version.getProduct()).setParameter("start", start)
-                .setParameter("end", end).setMaxResults(1).getResultStream().findFirst();
-        existing.ifPresent(permit -> result.add("Osoba već ima dozvolu " + permit.getNumber() + " ove vrste od " + MOMENT.format(permit.getStartsAt())
-                + " do " + MOMENT.format(permit.getEndsAt()) + "."));
-        if (phase == Phase.ENTRY) {
-            long open = em.createQuery("select count(r) from PermitRequest r where r.person = :person and r.productVersion.product = :product"
-                            + " and r.status in :open and r.firstDay < :endDay and r.endsAt > :start", Long.class)
-                    .setParameter("person", person).setParameter("product", version.getProduct())
-                    .setParameter("open", List.of(Status.SUBMITTED, Status.APPROVED)).setParameter("endDay", period.endDay())
-                    .setParameter("start", planned).getSingleResult();
-            if (open > 0) result.add("Za osobu već postoji otvoren zahtjev za ovu dozvolu u tom periodu.");
-        }
-        return result;
-    }
-
-    /** Areas of the coverage that the issuer does not manage without a gap from the start to the end. */
-    private List<FishingArea> uncovered(ba.ribolov.organizations.model.Organization organization, Collection<FishingArea> areas, Instant start, Instant end) {
-        var jurisdictions = em.createQuery("select j from AreaJurisdiction j where j.organization = :organization and j.area in :areas"
-                + " order by j.validFrom, j.id", AreaJurisdiction.class).setParameter("organization", organization).setParameter("areas", areas).getResultList();
-        var result = new ArrayList<FishingArea>();
-        for (var area : areas.stream().sorted(Comparator.comparing(FishingArea::getName)).toList()) {
-            Instant covered = start;
-            for (var jurisdiction : jurisdictions) {
-                if (!jurisdiction.getArea().getId().equals(area.getId())) continue;
-                if (jurisdiction.getValidFrom().isAfter(covered)) break;
-                if (jurisdiction.getValidUntil() == null) { covered = null; break; }
-                if (jurisdiction.getValidUntil().isAfter(covered)) covered = jurisdiction.getValidUntil();
-            }
-            if (covered != null && covered.isBefore(end)) result.add(area);
-        }
-        return result;
-    }
-
-    private static void refuse(List<String> blockers) {
-        if (!blockers.isEmpty()) throw new IllegalStateException(blockers.get(0));
+        return conditions.draft(person, product, request.firstDay(), request.lastDay(), PermitConditions.Reader.STAFF);
     }
 
     /** A request of another association is reported exactly like a missing one. */
@@ -377,7 +307,7 @@ public class PermitRequests {
         return new RequestView(request.getId(), request.getVersion(), person(request.getPerson()), product(request.getProductVersion()),
                 request.getStatus(), request.getStartMode(), request.getFirstDay(), request.endDay().minusDays(1), request.getEndsAt(),
                 money(request.getAmount()), payment, request.getPaymentDueAt(), permit == null ? null : permit.getNumber(),
-                permit != null && permit.getRevokedAt() != null, refund, request.getSubmittedAt());
+                permit != null && permit.getRevokedAt() != null, refund, request.getSubmittedAt(), request.getChannel(), request.getExpiredAt());
     }
     Details details(PermitRequest request) {
         var settlement = request.getObligation() == null ? null : charges.settlement(request.getObligation());
@@ -386,18 +316,40 @@ public class PermitRequests {
                         + " left join fetch r.user where p.request = :request order by p.issuedAt desc, p.id", Permit.class)
                 .setParameter("request", request).getResultList();
         var blockers = new ArrayList<String>();
-        if (request.getStatus() == Status.SUBMITTED) blockers.addAll(blockers(request, Phase.APPROVAL));
-        if (request.getStatus() == Status.APPROVED) {
-            if (settlement != null && settlement.refunds().stream().anyMatch(refund -> refund.status() != Refund.Status.REJECTED)) blockers.add(REFUNDING);
-            blockers.addAll(blockers(request, Phase.ISSUE));
-        }
+        if (request.getStatus() == Status.SUBMITTED) blockers.addAll(conditions.blockers(request, Phase.APPROVAL));
+        if (request.payable()) blockers.addAll(issueBlockers(request, settlement));
         var version = request.getProductVersion();
         var refund = settlement == null || settlement.refunds().isEmpty() ? null : settlement.refunds().get(settlement.refunds().size() - 1).status();
         var view = view(request, settlement == null ? null : settlement.state(), permits.isEmpty() ? null : permits.get(0), refund);
         var shown = permits.stream().map(PermitRequests::permit).toList();
         return new Details(view, name(request.getSubmittedBy()), name(request.getApprovedBy()), request.getApprovedAt(), name(request.getClosedBy()),
                 request.getClosedAt(), request.getCloseReason(), version.getExemptionBasis(), version.getTerms(), settlement,
-                shown.isEmpty() ? null : shown.get(0), shown.isEmpty() ? List.of() : shown.subList(1, shown.size()), List.copyOf(blockers));
+                shown.isEmpty() ? null : shown.get(0), shown.isEmpty() ? List.of() : shown.subList(1, shown.size()), List.copyOf(blockers),
+                request.getPerson().getIdentityStatus(), request.getStatus() == Status.SUBMITTED ? sameData(request) : List.of());
+    }
+    /** Why the permit of an approved request cannot be issued now, apart from a payment that is not recorded yet. */
+    private List<String> issueBlockers(PermitRequest request, PermitCharges.Settlement settlement) {
+        var blockers = new ArrayList<String>();
+        if (settlement != null && settlement.refunds().stream().anyMatch(refund -> refund.status() != Refund.Status.REJECTED)) blockers.add(REFUNDING);
+        if (request.getStatus() == Status.EXPIRED) {
+            var paidOn = settlement == null ? null : paidOn(settlement);
+            if (paidOn == null) blockers.add("Rok za uplatu je istekao. Dozvola se može izdati samo ako je uplata primljena do " + settlement.dueDate().format(DAY));
+            else if (paidOn.isAfter(settlement.dueDate())) blockers.add(LATE);
+        }
+        blockers.addAll(conditions.blockers(request, Phase.ISSUE));
+        return blockers;
+    }
+    private static LocalDate paidOn(PermitCharges.Settlement settlement) {
+        return settlement.payments().stream().filter(payment -> payment.reversedAt() == null).map(PermitCharges.PaymentView::collectedOn)
+                .findFirst().orElse(null);
+    }
+    private List<PersonView> sameData(PermitRequest request) {
+        var person = request.getPerson();
+        return em.createQuery("select p from PersonRegistration g join g.person p where g.organization = :organization and p <> :person"
+                        + " and p.normalizedName = :name and p.birthDate = :birthDate order by g.registeredAt, p.id", Person.class)
+                .setParameter("organization", request.getOrganization()).setParameter("person", person)
+                .setParameter("name", person.getNormalizedName()).setParameter("birthDate", person.getBirthDate())
+                .setMaxResults(10).getResultList().stream().map(PermitRequests::person).toList();
     }
     private static PermitView permit(Permit p) {
         return new PermitView(p.getId(), p.getNumber(), p.getHolderFirstName() + " " + p.getHolderLastName(), p.getStartsAt(), p.getEndsAt(),
@@ -406,16 +358,9 @@ public class PermitRequests {
     private static PersonView person(Person person) {
         return new PersonView(person.getId(), person.getFirstName(), person.getLastName(), person.getBirthDate());
     }
-    private static ProductView product(ProductVersion version) {
-        return new ProductView(version.getProduct().getId(), version.getId(), version.getName(), version.getPurpose(), version.getDuration(),
-                version.isMembershipRequired(), version.getAreas().stream().sorted(Comparator.comparing(FishingArea::getName).thenComparing(FishingArea::getId))
-                .map(area -> new AreaView(area.getId(), area.getName())).toList());
-    }
     private static String name(RoleAssignment assignment) { return assignment == null ? null : assignment.getUser().getDisplayName(); }
-    private static String money(BigDecimal amount) { return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString(); }
     void version(Long expected, Long actual) {
         if (expected == null || !expected.equals(actual)) throw new OptimisticLockException("Podaci su promijenjeni. Osvježite pregled.");
     }
-    private LocalDate today() { return LocalDate.ofInstant(clock.instant(), BUSINESS_ZONE); }
-    private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
+    private Instant now() { return conditions.now(); }
 }

@@ -237,7 +237,8 @@ onBeforeUnmount(() => controller?.abort())
           <h3>Opoziv dozvole broj {{ current.number }} · {{ current.holder }}</h3>
           <p>{{ current.product.name }} · {{ period(current) }} · {{ amountLabel(current.amount) }}</p>
           <div class="admin-notice error"><p>Dozvola prestaje da važi odmah, na svim područjima, i provjera će je prikazivati kao opozvanu. Opoziv se ne može poništiti.
-            Plaćeni iznos se ovim ne vraća: povrat se vodi na zahtjevu za dozvolu i sam opoziva dozvolu kada se odobri. Ribolovac se zasad ne obavještava automatski.
+            Plaćeni iznos se ovim ne vraća. Povrat se vodi na zahtjevu za dozvolu i sam opoziva dozvolu kada se odobri.
+            Ribolovac s povezanim nalogom vidi opoziv u portalu. Sistem pokušava poslati obavještenje na potvrđenu adresu e-pošte.
             Za ispravljeno ime koristite zamjenu dozvole.</p></div>
           <label>Razlog opoziva<textarea v-model="fields.reason" required maxlength="1000" rows="2"></textarea><small>Razlog je vidljiv u provjeri dozvole.</small></label>
           <div class="editor-actions"><button class="primary compact">{{ busy ? 'Opoziv…' : 'Potvrdi opoziv' }}</button>

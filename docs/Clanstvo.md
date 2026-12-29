@@ -1,6 +1,6 @@
 # Članstvo, kategorije i cjenovnik
 
-Implementirano 5.12.2026. Ovo je drugi dio cjeline „Osobe i članstvo”: kategorije članstva s cjenovnikom i članstvo osobe koju udruženje vodi u [evidenciji osoba](Osobe.md). Obaveza i uplata članarine opisane su u dokumentu [Evidencija članarine](Clanarina.md). Članski broj i članska kartica nisu obuhvaćeni; vidi [odluke i pojednostavljenja](#odluke) i [šta nije obuhvaćeno](#sta-nije-obuhvaceno).
+Udruženje vodi članstva osoba iz [evidencije osoba](Osobe.md) po sezonama i kategorijama. Obaveza i uplata članarine opisane su u dokumentu [Evidencija članarine](Clanarina.md). Ribolovac za odobrenu sezonu može prikazati [člansku karticu](Portal_ribolovca.md#clanska-kartica), preuzeti je kao PDF ili je štampati.
 
 ## Član i osoba
 
@@ -52,12 +52,13 @@ Svaka promjena stanja čuva prethodno i novo stanje, vrijeme, razlog i dodjelu u
 
 Odluka je donesena bez posebne potvrde i lako se mijenja prije nastavka:
 
-- **Nema članskog broja.** Projektno pravilo ne dopušta poslovnu šifru bez izričitog zahtjeva, a specifikacija članski broj traži tek na kartici (CLA-04). Verzija cjenovnika također nema svoj broj: članstvo se na cijenu veže JPA relacijom.
+- **Stalni članski broj (CLA-04).** Prvo odobrenje u udruženju dodjeljuje broj u istoj transakciji u kojoj se otvara obaveza. Broj ostaje isti pri obnovi, promjeni kategorije, suspenziji i ponovnom učlanjenju. Ista osoba u drugom udruženju dobija drugi broj. Službenik ga vidi u detaljima članstva.
+- V036 povezuje `membership.association_member` relacijom jedan prema jedan s postojećom registracijom osobe u udruženju. Za već odobrena, suspendovana i prekinuta članstva migracija stvara po jedan zapis za svaku registraciju, bez promjene sezona. Baza dodjeljuje brojeve iz zajedničkog niza. Prikaz ima najmanje osam cifara s vodećim nulama. Broj služi samo za prikaz. Sve veze ostaju preko stranih ključeva, a broj ne daje pristup kartici ili nalogu.
 
 Pojednostavljenja u odnosu na specifikaciju:
 
 - Suspenzija, ukidanje suspenzije i prekid važe od trenutka upisa. Suspenzija s kasnijim efektivnim trenutkom nije podržana; uslov iz CLA-01 da trenutak ne bude prije unosa time je ispunjen.
-- Zahtjev unosi i otkazuje službenik. Ribolovac još ne podnosi niti otkazuje zahtjev iz portala.
+- Od V035 ribolovac kroz [Moja članstva](Portal_ribolovca.md#moja-clanstva) može poslati zahtjev za tekuću ili sljedeću kalendarsku godinu i povući ga do odluke udruženja. Službenik odlučuje o prijemu. Portal ne upisuje brojeve ličnih dokumenata.
 - Članstvo se unosi samo za osobu koju je evidentiralo isto udruženje. Osoba koju vodi drugo udruženje prvo se evidentira i ovdje, što daje dva zapisa osobe dok ne postoji povezivanje iz OSO-06.
 - Kategorija se ne preimenuje. Oznaku da kategorija dopušta oslobađanje od plaćanja administrator zadaje pri unosu i može je promijeniti; vidi [Evidencija članarine](Clanarina.md).
 - Historija kategorija i cjenovnika se čuva, ali još nema svoj ekran. Cjenovnik sam prikazuje ko je i kada unio svaku cijenu.
@@ -124,9 +125,7 @@ Web ima karticu „Članstvo” za administratora i operatera udruženja. Lista 
 
 ## Šta nije obuhvaćeno
 
-- Članski broj i članska kartica (CLA-04).
 - Lista povezanih dozvola pri suspenziji ili prekidu (CLA-05). Dozvole postoje od V013, ali ih suspenzija i prekid članstva još ne prikazuju.
-- Zahtjev i otkazivanje iz portala ribolovca te prikaz vlastitih članstava ribolovcu.
 - Članstvo osobe koju vodi samo drugo udruženje (OSO-06) i uvoz postojećih članstava.
 - Suspenzija s odgođenim početkom, preimenovanje kategorije i ekran historije cjenovnika.
 

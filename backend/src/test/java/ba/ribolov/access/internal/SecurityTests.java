@@ -102,6 +102,20 @@ class SecurityTests {
     }
 
     @Test
+    void anonymousVisitorsSeeOnlyPublishedWatersAndCannotWrite() throws Exception {
+        mvc.perform(get("/api/v1/public/waters").param("search", "Vrbas").param("kind", "RIVER"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.items").isArray()).andExpect(jsonPath("$.page").value(0));
+        mvc.perform(get("/api/v1/public/waters").param("page", "-1")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/public/waters/" + java.util.UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/public/waters/" + java.util.UUID.randomUUID() + "/conditions")).andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/public/waters")).andExpect(status().isForbidden());
+        for (String path : java.util.List.of("site/associations", "portal/permits", "portal/permit-requests",
+                "admin/areas", "people", "posts", "me/profile"))
+            mvc.perform(get("/api/v1/" + path)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void anonymousApiRequestsAreUnauthorizedRatherThanRedirected() throws Exception {
         mvc.perform(get("/api/v1/session")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/mobile/v1/session")).andExpect(status().isUnauthorized());
